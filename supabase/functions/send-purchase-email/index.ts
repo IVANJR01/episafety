@@ -60,7 +60,8 @@ async function sendEmail(
   subject: string,
   html: string,
   attachment?: { filename: string; base64: string },
-  replyTo?: string
+  replyTo?: string,
+  texto?: string
 ): Promise<Response> {
   const apiKey = Deno.env.get("RESEND_API_KEY");
 
@@ -99,6 +100,9 @@ async function sendEmail(
       reply_to: replyTo || undefined,
       subject,
       html,
+      // Versão em texto puro junto do HTML: email só com HTML é sinal clássico
+      // de spam para os filtros.
+      text: texto || undefined,
       attachments: attachment
         ? [{ filename: attachment.filename, content: attachment.base64 }]
         : undefined,
@@ -113,12 +117,33 @@ async function sendEmail(
   return response;
 }
 
+function gerarTextoEmail(s: SolicitacaoEmail, tokenPublico?: string): string {
+  const link = tokenPublico
+    ? `https://safetysolucoes.com/aprovacao-publica?id=${s.solicitacao_id}&token=${tokenPublico}`
+    : `https://safetysolucoes.com/epis/solicitacoes-materiais?empresa_id=${s.empresa_id}&aprovar=${s.solicitacao_id}`;
+  return [
+    "Nova Solicitação de Materiais",
+    "",
+    `Número: ${s.numero_solicitacao}`,
+    `Título: ${s.titulo}`,
+    `Empresa: ${s.empresa_nome || "-"}`,
+    `Setor: ${s.setor || "-"}`,
+    `Solicitante: ${s.solicitante_nome || "-"}`,
+    `Prioridade: ${s.prioridade}`,
+    `Itens: ${s.itens_count}`,
+    "",
+    `Para aprovar ou recusar: ${link}`,
+    "",
+    "SafetySoluções - Sistema de Gestão de Segurança do Trabalho",
+  ].join("\n");
+}
+
 function gerarHtmlEmail(solicitacao: SolicitacaoEmail, temAnexo: boolean, tokenPublico?: string): string {
   const prioridades: Record<string, string> = {
     baixa: "Baixa",
     normal: "Normal",
-    alta: "Alta 🔶",
-    urgente: "Urgente 🔴",
+    alta: "Alta",
+    urgente: "Urgente",
   };
 
   const priorityClass = solicitacao.prioridade === "urgente" ? "color: #dc2626;" : "color: #ff9800;";
@@ -147,7 +172,7 @@ function gerarHtmlEmail(solicitacao: SolicitacaoEmail, temAnexo: boolean, tokenP
     <!-- Header -->
     <div style="background-color: #1f2937; color: white; padding: 30px; border-radius: 8px 8px 0 0; text-align: center;">
       <h1 style="margin: 0; font-size: 24px; font-weight: bold;">
-        📋 Nova Solicitação de Materiais
+        Nova Solicitação de Materiais
       </h1>
     </div>
 
@@ -156,7 +181,7 @@ function gerarHtmlEmail(solicitacao: SolicitacaoEmail, temAnexo: boolean, tokenP
       <!-- Alert if urgent -->
       ${solicitacao.prioridade === "urgente" ? `
       <div style="background-color: #fee2e2; border-left: 4px solid #dc2626; padding: 15px; margin-bottom: 20px; border-radius: 4px;">
-        <p style="margin: 0; color: #991b1b; font-weight: bold;">⚠️ Esta solicitação é URGENTE</p>
+        <p style="margin: 0; color: #991b1b; font-weight: bold;">Esta solicitação é urgente</p>
       </div>
       ` : ""}
 
@@ -225,7 +250,7 @@ function gerarHtmlEmail(solicitacao: SolicitacaoEmail, temAnexo: boolean, tokenP
       <!-- Items Summary -->
       <div style="margin-bottom: 25px;">
         <h3 style="margin: 0 0 15px 0; color: #1f2937; font-size: 16px; font-weight: bold;">
-          📦 Itens Solicitados
+          Itens Solicitados
         </h3>
         <div style="background-color: #f0fdf4; border-left: 4px solid #16a34a; padding: 15px; border-radius: 4px;">
           <p style="margin: 0; color: #166534; font-size: 14px;">
@@ -237,7 +262,7 @@ function gerarHtmlEmail(solicitacao: SolicitacaoEmail, temAnexo: boolean, tokenP
       ${temAnexo ? `
       <div style="margin-bottom: 25px; text-align: center;">
         <p style="margin: 0; color: #374151; font-size: 13px;">
-          📎 O PDF completo desta solicitação está anexado a este email.
+          O PDF completo desta solicitação está anexado a este email.
         </p>
       </div>
       ` : ""}
@@ -247,10 +272,10 @@ function gerarHtmlEmail(solicitacao: SolicitacaoEmail, temAnexo: boolean, tokenP
            clique no email. -->
       <div style="text-align: center; margin: 30px 0;">
         <a href="${linkAprovar}" style="display: inline-block; background-color: #16a34a; color: white; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-weight: bold; font-size: 14px; margin: 0 6px 10px;">
-          ✅ Aprovar
+          Aprovar
         </a>
         <a href="${linkRecusar}" style="display: inline-block; background-color: #dc2626; color: white; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-weight: bold; font-size: 14px; margin: 0 6px 10px;">
-          ❌ Recusar
+          Recusar
         </a>
         <div style="margin-top: 6px;">
           <a href="${baseAprovacao}" style="color: #6b7280; font-size: 12px; text-decoration: underline;">
@@ -262,7 +287,7 @@ function gerarHtmlEmail(solicitacao: SolicitacaoEmail, temAnexo: boolean, tokenP
       <!-- Footer -->
       <div style="margin-top: 30px; padding-top: 20px; border-top: 1px solid #e5e7eb; text-align: center; color: #6b7280; font-size: 12px;">
         <p style="margin: 0 0 5px 0;">
-          EpisaFety - Sistema de Gestão de Segurança Ocupacional
+          SafetySoluções - Sistema de Gestão de Segurança do Trabalho
         </p>
         <p style="margin: 0;">
           Essa é uma notificação automática. Por favor não responda este email.
@@ -293,9 +318,14 @@ Deno.serve(async (req) => {
 
     const anexo = pdfBase64 && pdfFilename ? { filename: pdfFilename, base64: pdfBase64 } : undefined;
     const html = gerarHtmlEmail(solicitacao, !!anexo, tokenPublico);
-    const subject = `[${solicitacao.numero_solicitacao}] ${solicitacao.titulo}${solicitacao.prioridade === "urgente" ? " - 🔴 URGENTE" : ""}`;
+    /*
+     * Assunto sem emoji e sem "URGENTE" em maiúsculas: os dois pesam contra
+     * nos filtros de lixo eletrônico (Outlook principalmente). A urgência
+     * continua destacada dentro do email.
+     */
+    const subject = `${solicitacao.numero_solicitacao} - ${solicitacao.titulo}${solicitacao.prioridade === "urgente" ? " (prioridade urgente)" : ""}`;
 
-    await sendEmail(email, subject, html, anexo, replyTo);
+    await sendEmail(email, subject, html, anexo, replyTo, gerarTextoEmail(solicitacao, tokenPublico));
 
     return new Response(
       JSON.stringify({ success: true, message: "Email enviado com sucesso" }),
