@@ -300,6 +300,19 @@ function gerarHtmlEmail(solicitacao: SolicitacaoEmail, temAnexo: boolean, tokenP
   `.trim();
 }
 
+/**
+ * Título TODO EM MAIÚSCULAS no assunto é um dos sinais que mais pesam para o
+ * Outlook mandar para o lixo eletrônico. No assunto vai com a primeira letra
+ * maiúscula e o resto normal; dentro do email o título fica como foi digitado.
+ */
+function semCaixaAlta(titulo: string): string {
+  const letras = titulo.replace(/[^A-Za-zÀ-ÿ]/g, "");
+  const maiusculas = letras.replace(/[^A-ZÀ-Þ]/g, "").length;
+  if (letras.length < 6 || maiusculas / letras.length < 0.7) return titulo;
+  const minusculo = titulo.toLocaleLowerCase("pt-BR");
+  return minusculo.charAt(0).toLocaleUpperCase("pt-BR") + minusculo.slice(1);
+}
+
 Deno.serve(async (req) => {
   // Handle CORS
   if (req.method === "OPTIONS") {
@@ -323,7 +336,7 @@ Deno.serve(async (req) => {
      * nos filtros de lixo eletrônico (Outlook principalmente). A urgência
      * continua destacada dentro do email.
      */
-    const subject = `${solicitacao.numero_solicitacao} - ${solicitacao.titulo}${solicitacao.prioridade === "urgente" ? " (prioridade urgente)" : ""}`;
+    const subject = `${solicitacao.numero_solicitacao} - ${semCaixaAlta(solicitacao.titulo)}${solicitacao.prioridade === "urgente" ? " (prioridade urgente)" : ""}`;
 
     await sendEmail(email, subject, html, anexo, replyTo, gerarTextoEmail(solicitacao, tokenPublico));
 
