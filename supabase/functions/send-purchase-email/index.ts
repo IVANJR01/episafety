@@ -47,7 +47,13 @@ interface EmailPayload {
  * verificar o domínio não derruba o envio que hoje funciona. Verificado o
  * domínio, definir o secret RESEND_FROM já vale na hora, sem reimplantar.
  */
-const REMETENTE = Deno.env.get("RESEND_FROM") || "EpiSafety <onboarding@resend.dev>";
+const REMETENTE = comNome(Deno.env.get("RESEND_FROM") || "EpiSafety <onboarding@resend.dev>");
+
+/** "sistema@dominio" vira "SafetySoluções <sistema@dominio>" na caixa de entrada. */
+function comNome(remetente: string): string {
+  const r = remetente.trim();
+  return r.includes("<") ? r : `SafetySoluções <${r}>`;
+}
 
 async function sendEmail(
   to: string | string[],
