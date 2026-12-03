@@ -23,6 +23,7 @@ import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import InspecaoImage from "@/components/InspecaoImage";
+import { buscarObrasDaInspecao } from "@/lib/copiaOfflineInspecoes";
 import { uploadInspecaoPhoto, getInspecaoPhotoSignedUrl, getInspecaoPhotoSignedUrls, deleteInspecaoPhoto } from "@/lib/inspecoesStorage";
 import { saveOfflinePhoto, deleteOfflinePhoto } from "@/lib/inspecoesOfflinePhotos";
 import { format } from "date-fns";
@@ -256,10 +257,9 @@ export default function InspecoesSE() {
     const escopo = empresaScopeIds && empresaScopeIds.length > 0 ? empresaScopeIds : (empresaId ? [empresaId] : []);
     if (escopo.length === 0) { setObras([]); return; }
     (async () => {
-      const { data } = await (supabase.from as any)("obras")
-        .select("id,nome,codigo,status")
-        .in("empresa_id", escopo)
-        .order("nome", { ascending: true });
+      // Com cópia no aparelho: sem internet as obras continuam aparecendo
+      // (antes a lista ficava sem nomes de obra e o filtro vazio).
+      const { data } = await buscarObrasDaInspecao(escopo);
       setObras((data || []) as ObraOption[]);
     })();
   }, [empresaId, empresaScopeIds]);
@@ -285,11 +285,14 @@ export default function InspecoesSE() {
       items.map(i => i.obra_id).filter((id): id is string => !!id && !conhecidas.has(id) && !idsTentados.current.has(id)),
     )];
     if (faltando.length === 0) return;
+    // Sem internet não dá para perguntar: não conclui "sem acesso" à toa.
+    if (!isOnline()) return;
     faltando.forEach(id => idsTentados.current.add(id));
     (async () => {
-      const { data } = await (supabase.from as any)("obras")
+      const { data, error } = await (supabase.from as any)("obras")
         .select("id,nome,codigo,status")
         .in("id", faltando);
+      if (error) { faltando.forEach(id => idsTentados.current.delete(id)); return; }
       const achadas = (data || []) as ObraOption[];
       if (achadas.length > 0) setObras(prev => [...prev, ...achadas.filter(a => !prev.some(p => p.id === a.id))]);
       if (achadas.length < faltando.length) setObrasSemAcesso(true);

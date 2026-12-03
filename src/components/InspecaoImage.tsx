@@ -3,6 +3,8 @@ import { ImageOff } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Skeleton } from "@/components/ui/skeleton";
 import { enderecoDaFoto, enderecoGuardado } from "@/lib/inspecoesStorage";
+import { fotoGuardada, guardarFoto } from "@/lib/fotosInspecaoOffline";
+import { getOfflinePhotoBlob, isOfflinePhotoMarker } from "@/lib/inspecoesOfflinePhotos";
 import DriveImage from "@/components/DriveImage";
 
 interface InspecaoImageProps {
@@ -25,7 +27,7 @@ interface InspecaoImageProps {
  * vez dela. O endereço vem em lote e é reaproveitado (src/lib/inspecoesStorage.ts).
  */
 export default function InspecaoImage({ path, legacyUrl, alt, className, thumbnail }: InspecaoImageProps) {
-  const [signedUrl, setSignedUrl] = useState<string | null>(() => (path ? enderecoGuardado(path) : null));
+  const [signedUrl, setSignedUrl] = useState<string | null>(() => (path && navigator.onLine ? enderecoGuardado(path) : null));
   const [visivel, setVisivel] = useState(false);
   const [error, setError] = useState(false);
   const caixa = useRef<HTMLDivElement | null>(null);
@@ -47,16 +49,41 @@ export default function InspecaoImage({ path, legacyUrl, alt, className, thumbna
     setError(false);
     if (!path) { setSignedUrl(null); return; }
     const pronto = enderecoGuardado(path);
-    if (pronto) { setSignedUrl(pronto); return; }
+    if (pronto && navigator.onLine) { setSignedUrl(pronto); return; }
     setSignedUrl(null);
     if (!visivel) return;
-    enderecoDaFoto(path).then((url) => {
+    (async () => {
+      // 1º a cópia no aparelho: abre na hora e funciona sem internet.
+      const local = await fotoGuardada(path);
+      if (!alive) return;
+      if (local) { setSignedUrl(local); return; }
+      if (!navigator.onLine) { setError(true); return; }
+      const url = await enderecoDaFoto(path);
       if (!alive) return;
       setSignedUrl(url);
       if (!url) setError(true);
-    });
+    })();
     return () => { alive = false; };
   }, [path, visivel]);
+
+  // Foto vista com internet fica guardada para a próxima vez sem sinal.
+  const guardarAoCarregar = () => {
+    if (path && signedUrl && !signedUrl.startsWith("blob:")) void guardarFoto(path, signedUrl);
+  };
+
+  // Foto de inspeção registrada sem internet: está no aparelho (IndexedDB).
+  const [fotoPendente, setFotoPendente] = useState<string | null>(null);
+  useEffect(() => {
+    if (path || !isOfflinePhotoMarker(legacyUrl)) { setFotoPendente(null); return; }
+    let alive = true;
+    let url: string | null = null;
+    getOfflinePhotoBlob(legacyUrl).then((blob) => {
+      if (!alive || !blob) return;
+      url = URL.createObjectURL(blob);
+      setFotoPendente(url);
+    });
+    return () => { alive = false; if (url) URL.revokeObjectURL(url); };
+  }, [path, legacyUrl]);
 
   if (path) {
     if (error) {
@@ -81,12 +108,18 @@ export default function InspecaoImage({ path, legacyUrl, alt, className, thumbna
         style={{ imageOrientation: "from-image" }}
         loading="lazy"
         decoding="async"
+        onLoad={guardarAoCarregar}
         onError={() => setError(true)}
       />
     );
   }
 
   if (!legacyUrl) return null;
+
+  if (isOfflinePhotoMarker(legacyUrl)) {
+    if (!fotoPendente) return <Skeleton className={cn("rounded border", className)} />;
+    return <img src={fotoPendente} alt={alt} className={cn("object-cover rounded border", className)} style={{ imageOrientation: "from-image" }} />;
+  }
 
   if (legacyUrl.includes("drive.google.com")) {
     return <DriveImage src={legacyUrl} alt={alt} className={className} thumbnail={thumbnail} />;

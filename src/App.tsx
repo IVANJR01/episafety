@@ -2,6 +2,7 @@ import { Suspense, useEffect, type ReactNode } from "react";
 import { carregarPagina, preCarregarTelas } from "@/lib/carregarPagina";
 import { EsqueletoDePagina } from "@/components/CarregamentoDeTela";
 import { guardarCopiaOfflineEpi } from "@/lib/copiaOfflineEpi";
+import { guardarCopiaOfflineInspecoes } from "@/lib/copiaOfflineInspecoes";
 /*
  * Telas de EPI dentro do arquivo principal, de propósito.
  *
@@ -199,14 +200,18 @@ function DashboardGuard() {
 function ProtectedRoute() {
   const { user, loading, authorized, signOut, modulosPermitidos, isSuperAdmin, isPrincipal, empresaScopeIds, empresaId } = useAuth();
 
-  // Com internet, guarda sozinho os dados da Gestão de EPIs para usar
+  // Com internet, guarda sozinho os dados da Gestão de EPIs e das Inspeções para usar
   // offline: ao entrar, ao trocar de empresa, ao voltar o sinal e a cada
   // 10 minutos com o sistema aberto (src/lib/copiaOfflineEpi.ts).
   const escopoTexto = empresaScopeIds.join(",");
   useEffect(() => {
     if (!user || !escopoTexto) return;
     const escopo = escopoTexto.split(",");
-    const guardar = () => { if (document.visibilityState === "visible") void guardarCopiaOfflineEpi(escopo, empresaId); };
+    const guardar = () => {
+      if (document.visibilityState !== "visible") return;
+      // EPIs primeiro (entregas na obra), depois Inspeções com as fotos.
+      void guardarCopiaOfflineEpi(escopo, empresaId).then(() => guardarCopiaOfflineInspecoes(escopo));
+    };
     const primeira = setTimeout(guardar, 4000);
     const repetir = setInterval(guardar, 10 * 60 * 1000);
     window.addEventListener("online", guardar);
