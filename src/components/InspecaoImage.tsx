@@ -121,7 +121,7 @@ export default function InspecaoImage({ path, legacyUrl, alt, className, thumbna
     return <img src={fotoPendente} alt={alt} className={cn("object-cover rounded border", className)} style={{ imageOrientation: "from-image" }} />;
   }
 
-  if (legacyUrl.includes("drive.google.com")) {
+  if ((legacyUrl as string).includes("drive.google.com")) {
     return <DriveImage src={legacyUrl} alt={alt} className={className} thumbnail={thumbnail} />;
   }
 

@@ -4,6 +4,7 @@ import { getSyncQueue, removeFromSyncQueue, preCacheAllData, SyncOperation } fro
 import { decisaoDaFila } from "@/lib/filaOffline";
 import { useToast } from "@/hooks/use-toast";
 import { uploadInspecaoPhoto } from "@/lib/inspecoesStorage";
+import { consertarFotosPresas } from "@/lib/consertarFotosInspecao";
 import {
   isOfflinePhotoMarker,
   getOfflinePhotoBlob,
@@ -54,7 +55,12 @@ function isBase64DataUrl(value: unknown): value is string {
   return typeof value === "string" && value.startsWith("data:");
 }
 
-async function processPhotoFields(op: SyncOperation): Promise<SyncOperation> {
+/** A foto não subiu ainda: a operação fica na fila para a próxima tentativa. */
+export class FotoAindaNaoEnviada extends Error {
+  constructor() { super("foto ainda não enviada"); }
+}
+
+export async function processPhotoFields(op: SyncOperation): Promise<SyncOperation> {
   if (!op.payload) return op;
 
   const updatedPayload = { ...op.payload };
@@ -87,8 +93,14 @@ async function processPhotoFields(op: SyncOperation): Promise<SyncOperation> {
           // Blob subiu com sucesso — libera espaço no IDB.
           await deleteOfflinePhoto(value);
         } catch (err) {
+          /*
+           * A foto não subiu: a operação INTEIRA espera. Antes devolvia a
+           * operação como estava e o registro era gravado mesmo assim, com
+           * "idbphoto://..." no lugar da foto, e saía da fila — a foto ficava
+           * só no celular e o relatório saía "Sem foto".
+           */
           console.error("[useOfflineSync] Falha ao subir foto IDB da inspeção:", err);
-          return op; // mantém para retry
+          throw new FotoAindaNaoEnviada();
         }
         continue;
       }
@@ -102,7 +114,7 @@ async function processPhotoFields(op: SyncOperation): Promise<SyncOperation> {
           updatedPayload[field] = null;
           changed = true;
         } else {
-          return op; // retry later
+          throw new FotoAindaNaoEnviada();
         }
       }
     }
@@ -122,8 +134,8 @@ async function processPhotoFields(op: SyncOperation): Promise<SyncOperation> {
         updatedPayload[field] = url;
         changed = true;
       } else {
-        // Upload failed — keep base64 so it can retry later
-        return op;
+        // Upload falhou: a operação espera, para não gravar sem a foto.
+        throw new FotoAindaNaoEnviada();
       }
     }
 
@@ -137,7 +149,7 @@ async function processPhotoFields(op: SyncOperation): Promise<SyncOperation> {
             newArr[i] = url;
             changed = true;
           } else {
-            return op; // retry later
+            throw new FotoAindaNaoEnviada();
           }
         }
       }
@@ -155,7 +167,7 @@ export function useOfflineSync() {
   const processQueue = useCallback(async () => {
     if (syncingRef.current || !navigator.onLine) return;
     const queue = getSyncQueue();
-    if (queue.length === 0) return;
+    if (queue.length === 0) { consertarFotosPresas().catch(() => {}); return; }
 
     syncingRef.current = true;
     let synced = 0;
@@ -187,8 +199,11 @@ export function useOfflineSync() {
           removeFromSyncQueue(op.id);
           synced++;
         }
-      } catch {
+      } catch (erro) {
         failed++;
+        // Foto não subiu: para aqui, para as operações seguintes (ex.: a
+        // edição do mesmo registro) não chegarem antes da inclusão dele.
+        if (erro instanceof FotoAindaNaoEnviada) break;
       }
     }
 
@@ -208,6 +223,9 @@ export function useOfflineSync() {
     }
 
     syncingRef.current = false;
+    // Registros que já subiram sem a foto (bug antigo): se a foto está
+    // neste aparelho, envia agora e conserta o registro.
+    consertarFotosPresas().catch(() => {});
   }, [toast]);
 
   useEffect(() => {

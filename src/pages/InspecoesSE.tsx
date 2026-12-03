@@ -24,8 +24,9 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { cn } from "@/lib/utils";
 import InspecaoImage from "@/components/InspecaoImage";
 import { buscarObrasDaInspecao } from "@/lib/copiaOfflineInspecoes";
+import { fotoGuardada } from "@/lib/fotosInspecaoOffline";
 import { uploadInspecaoPhoto, getInspecaoPhotoSignedUrl, getInspecaoPhotoSignedUrls, deleteInspecaoPhoto } from "@/lib/inspecoesStorage";
-import { saveOfflinePhoto, deleteOfflinePhoto } from "@/lib/inspecoesOfflinePhotos";
+import { saveOfflinePhoto, deleteOfflinePhoto, getOfflinePhotoBlob, isOfflinePhotoMarker } from "@/lib/inspecoesOfflinePhotos";
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { isOnline, addToSyncQueue, getCachedData, setCachedData } from "@/lib/offlineStorage";
@@ -1115,7 +1116,7 @@ export default function InspecoesSE() {
 
     // Pre-load all item photos IN PARALLEL with allSettled (never skip slow images)
     const filtered = getFilteredItems(dateRange);
-    const photoCache: Record<string, { antes: string | null; depois: string | null }> = {};
+    const photoCache: Record<string, { antes: string | null; depois: string | null; antesPendente?: boolean; depoisPendente?: boolean }> = {};
     const placeholderDataUrl = generatePlaceholderDataUrl();
 
     /*
@@ -1127,7 +1128,26 @@ export default function InspecoesSE() {
      */
     const caminhos = filtered.flatMap((i) =>
       [i.foto_antes_path, i.foto_depois_path].filter(Boolean) as string[]);
-    const assinadas = await getInspecaoPhotoSignedUrls(caminhos, 900);
+    /*
+     * Primeiro a cópia no aparelho: abre na hora e funciona sem internet.
+     * Só o que não estiver guardado vai ao servidor.
+     */
+    const locais = new Map<string, string>();
+    await Promise.all(caminhos.map(async (c) => { const u = await fotoGuardada(c); if (u) locais.set(c, u); }));
+    const faltamAssinar = caminhos.filter((c) => !locais.has(c));
+    const assinadas = faltamAssinar.length > 0 && isOnline()
+      ? await getInspecaoPhotoSignedUrls(faltamAssinar, 900)
+      : new Map<string, string>();
+    // Foto registrada sem internet e ainda neste aparelho (idbphoto://).
+    const pendentesLocais = new Map<string, string>();
+    for (const i of filtered) {
+      for (const v of [i.foto_antes, i.foto_depois]) {
+        if (isOfflinePhotoMarker(v) && !pendentesLocais.has(v)) {
+          const blob = await getOfflinePhotoBlob(v).catch(() => null);
+          if (blob) pendentesLocais.set(v, URL.createObjectURL(blob));
+        }
+      }
+    }
 
     /*
      * Foto do Google Drive precisa passar pelo proxy.
@@ -1141,7 +1161,8 @@ export default function InspecoesSE() {
      * devolve com CORS. Só não estava sendo usada aqui.
      */
     const resolvePhotoSrc = (path: string | null, legacy: string | null): string | null => {
-      if (path) return assinadas.get(path) || null;
+      if (path) return locais.get(path) || assinadas.get(path) || null;
+      if (isOfflinePhotoMarker(legacy)) return pendentesLocais.get(legacy) || null;
       if (!isValidPdfImageUrl(legacy)) return null;
       return getGDriveImageProxyUrl(legacy) || legacy;
     };
@@ -1174,7 +1195,13 @@ export default function InspecoesSE() {
       photoCache[item.id] = {
         antes: antesSrc ? (antes || placeholderDataUrl) : null,
         depois: depoisSrc ? (depois || placeholderDataUrl) : null,
+        // Foto registrada sem internet que ainda não chegou ao servidor e não
+        // está neste aparelho: dizer isso, e não "Sem foto".
+        antesPendente: !antesSrc && isOfflinePhotoMarker(item.foto_antes),
+        depoisPendente: !depoisSrc && isOfflinePhotoMarker(item.foto_depois),
       };
+      if (!antesSrc && isOfflinePhotoMarker(item.foto_antes)) fotosQueFalharam++;
+      if (!depoisSrc && isOfflinePhotoMarker(item.foto_depois)) fotosQueFalharam++;
     });
     // ======================================================================
     // RELATÓRIO FOTOGRÁFICO DE INSPEÇÕES — formato laudo profissional
@@ -1426,8 +1453,31 @@ export default function InspecoesSE() {
 
     // Helper: draw one inspection block, returns new Y
     const drawBlock = (item: any, idx: number, startY: number): number => {
-      // Bloco começa com estimativa mínima; nova página se necessário
-      let cy = ensureSpace(70, startY);
+      /*
+       * O bloco inteiro (texto + fotos) fica na mesma página.
+       *
+       * Antes só se reservavam 70 mm: o texto começava no fim de uma página e
+       * as fotos iam para a seguinte, deixando meia página em branco e a foto
+       * longe do texto a que ela se refere. Agora mede-se a altura do bloco;
+       * se não cabe no que resta e cabe numa página nova, começa na nova.
+       */
+      const alturaDoBloco = (() => {
+        const linhas = (texto: string | null | undefined, fonte: number, estilo: "normal" | "bold") => {
+          doc.setFont("helvetica", estilo); doc.setFontSize(fonte);
+          return doc.splitTextToSize(texto || "—", contentW).length;
+        };
+        let h = 13 + 4 + 2 * 4 + 2; // cabeçalho + linha de dados (até 2 linhas)
+        if (item.referencia_normativa) {
+          h += 4 + linhas(item.referencia_normativa, 9, "bold") * 4.5 + 2;
+          if (item.trecho_norma) h += linhas(item.trecho_norma, 8.5, "normal") * 4 + 2;
+        }
+        h += 4 + linhas(item.situacao_detectada, 9.5, "normal") * 4.5 + 2;
+        h += 4 + linhas(item.acao_corretiva, 9.5, "normal") * 4.5 + 3;
+        h += 3.5 + 62 + 6 + 10; // fotos + separador
+        return h;
+      })();
+      const cabeNumaPagina = alturaDoBloco <= pageHeight - 14 - 14;
+      let cy = ensureSpace(cabeNumaPagina ? alturaDoBloco : 70, startY);
 
       const obra = obras.find(o => o.id === item.obra_id);
       const obraNome = obra?.nome || item.local || "—";
@@ -1611,8 +1661,9 @@ export default function InspecoesSE() {
       };
 
       const isPend = statusTxt === "PENDENTE";
-      const emptyDepois = isPend ? "Correção ainda não registrada." : "Sem foto";
-      drawPhotoBox("Foto ANTES", cache?.antes || null, MARGIN, cy + 3, photoW, photoH, "Sem foto");
+      const AINDA_NO_CELULAR = "Foto ainda não enviada pelo celular que registrou a inspeção.";
+      const emptyDepois = cache?.depoisPendente ? AINDA_NO_CELULAR : isPend ? "Correção ainda não registrada." : "Sem foto";
+      drawPhotoBox("Foto ANTES", cache?.antes || null, MARGIN, cy + 3, photoW, photoH, cache?.antesPendente ? AINDA_NO_CELULAR : "Sem foto");
       drawPhotoBox("Foto DEPOIS", cache?.depois || null, MARGIN + photoW + gap, cy + 3, photoW, photoH, emptyDepois);
       cy += photoH + 6;
 
@@ -1638,6 +1689,7 @@ export default function InspecoesSE() {
     // Free memory: clear cached Base64 strings
     pdfImageCacheRef.current.clear();
     Object.keys(photoCache).forEach((k) => delete photoCache[k]);
+    pendentesLocais.forEach((u) => URL.revokeObjectURL(u));
 
     /*
      * Falha de foto não pode sair calada.
