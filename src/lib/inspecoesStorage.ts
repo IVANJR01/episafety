@@ -123,3 +123,89 @@ export function isInspecaoStoragePath(value: string | null | undefined): value i
   if (value.startsWith("data:") || value.startsWith("blob:")) return false;
   return /^[0-9a-fA-F-]{8,}\/inspecoes\//.test(value);
 }
+
+/*
+ * ── Fotos da lista de inspeções: uma ida ao servidor, endereço reaproveitado ──
+ *
+ * Cada foto da lista pedia o próprio endereço assinado: 120 apontamentos,
+ * duas fotos cada, e a lista desenhada duas vezes (versão de computador e de
+ * celular, uma escondida) — umas 240 idas ao servidor ao abrir a tela. E o
+ * endereço mudava a cada abertura, então o celular baixava de novo as mesmas
+ * fotos (média de 284 KB cada) em vez de usar as que já tinha.
+ *
+ * Agora: os pedidos feitos no mesmo instante viram UM só (createSignedUrls),
+ * e o endereço fica guardado enquanto vale — a mesma foto tem sempre o mesmo
+ * endereço e o navegador reaproveita o download.
+ */
+const VALIDADE_LISTA_SEG = 60 * 60;
+const MARGEM_MS = 5 * 60 * 1000;
+const CHAVE_SESSAO = "inspecoes:urls-assinadas";
+
+type Guardado = { url: string; expira: number };
+const enderecos = new Map<string, Guardado>();
+const pendentes = new Map<string, Promise<string | null>>();
+let fila: { path: string; ok: (url: string | null) => void }[] = [];
+let agendado = false;
+
+function carregarDaSessao() {
+  try {
+    const bruto = JSON.parse(sessionStorage.getItem(CHAVE_SESSAO) || "{}") as Record<string, Guardado>;
+    for (const [p, g] of Object.entries(bruto)) if (g?.url && g.expira > Date.now() + MARGEM_MS) enderecos.set(p, g);
+  } catch { /* sessão indisponível: só memória */ }
+}
+function salvarNaSessao() {
+  try {
+    const agora = Date.now();
+    const vivos: Record<string, Guardado> = {};
+    for (const [p, g] of enderecos) if (g.expira > agora + MARGEM_MS) vivos[p] = g;
+    sessionStorage.setItem(CHAVE_SESSAO, JSON.stringify(vivos));
+  } catch { /* sem espaço: só memória */ }
+}
+let sessaoLida = false;
+
+/** Endereço ainda válido já guardado para a foto, ou null. */
+export function enderecoGuardado(path: string): string | null {
+  if (!sessaoLida) { sessaoLida = true; carregarDaSessao(); }
+  const g = enderecos.get(path);
+  return g && g.expira > Date.now() + MARGEM_MS ? g.url : null;
+}
+
+async function esvaziarFila(assinar: typeof getInspecaoPhotoSignedUrls) {
+  agendado = false;
+  const lote = fila;
+  fila = [];
+  const mapa = await assinar(lote.map((l) => l.path), VALIDADE_LISTA_SEG);
+  const expira = Date.now() + VALIDADE_LISTA_SEG * 1000;
+  for (const { path, ok } of lote) {
+    const url = mapa.get(path) || null;
+    if (url) enderecos.set(path, { url, expira });
+    pendentes.delete(path);
+    ok(url);
+  }
+  salvarNaSessao();
+}
+
+/**
+ * Endereço assinado da foto, juntando com os outros pedidos do mesmo
+ * instante numa requisição só. Pedidos repetidos da mesma foto esperam o
+ * mesmo resultado.
+ */
+export function enderecoDaFoto(
+  path: string,
+  assinar: typeof getInspecaoPhotoSignedUrls = getInspecaoPhotoSignedUrls,
+): Promise<string | null> {
+  if (!path) return Promise.resolve(null);
+  const pronto = enderecoGuardado(path);
+  if (pronto) return Promise.resolve(pronto);
+  const esperando = pendentes.get(path);
+  if (esperando) return esperando;
+  const promessa = new Promise<string | null>((ok) => {
+    fila.push({ path, ok });
+    if (!agendado) { agendado = true; setTimeout(() => void esvaziarFila(assinar), 25); }
+  });
+  pendentes.set(path, promessa);
+  return promessa;
+}
+
+/** Só para testes. */
+export function __limparEnderecos() { enderecos.clear(); pendentes.clear(); fila = []; agendado = false; }

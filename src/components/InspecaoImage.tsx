@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ImageOff } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Skeleton } from "@/components/ui/skeleton";
-import { getInspecaoPhotoSignedUrl } from "@/lib/inspecoesStorage";
+import { enderecoDaFoto, enderecoGuardado } from "@/lib/inspecoesStorage";
 import DriveImage from "@/components/DriveImage";
 
 interface InspecaoImageProps {
@@ -16,45 +16,60 @@ interface InspecaoImageProps {
 }
 
 /**
- * Renderiza foto de inspeção priorizando o path do Storage privado ou URLs do Google Drive.
+ * Foto de inspeção, priorizando o path do Storage privado ou URLs do Google Drive.
+ *
+ * Só pede o endereço quando a foto está para aparecer na tela (perto da área
+ * visível). A lista é desenhada duas vezes — computador e celular, uma delas
+ * escondida — e com 120 apontamentos isso disparava centenas de pedidos ao
+ * abrir. Escondida ou lá embaixo da lista, a foto não pede nada até chegar a
+ * vez dela. O endereço vem em lote e é reaproveitado (src/lib/inspecoesStorage.ts).
  */
 export default function InspecaoImage({ path, legacyUrl, alt, className, thumbnail }: InspecaoImageProps) {
-  const [signedUrl, setSignedUrl] = useState<string | null>(null);
-  const [loading, setLoading] = useState<boolean>(!!path);
+  const [signedUrl, setSignedUrl] = useState<string | null>(() => (path ? enderecoGuardado(path) : null));
+  const [visivel, setVisivel] = useState(false);
   const [error, setError] = useState(false);
+  const caixa = useRef<HTMLDivElement | null>(null);
+
+  // Perto da tela? (sem IntersectionObserver, carrega direto)
+  useEffect(() => {
+    if (!path || signedUrl) return;
+    const el = caixa.current;
+    if (!el || typeof IntersectionObserver === "undefined") { setVisivel(true); return; }
+    const obs = new IntersectionObserver((entradas) => {
+      if (entradas.some((e) => e.isIntersecting)) { setVisivel(true); obs.disconnect(); }
+    }, { rootMargin: "400px 0px" });
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, [path, signedUrl]);
 
   useEffect(() => {
     let alive = true;
     setError(false);
-    if (!path) {
-      setSignedUrl(null);
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    getInspecaoPhotoSignedUrl(path)
-      .then((url) => {
-        if (!alive) return;
-        setSignedUrl(url);
-        if (!url) setError(true);
-        setLoading(false);
-      })
-      .catch(() => {
-        if (!alive) return;
-        setError(true);
-        setLoading(false);
-      });
-    return () => {
-      alive = false;
-    };
-  }, [path]);
+    if (!path) { setSignedUrl(null); return; }
+    const pronto = enderecoGuardado(path);
+    if (pronto) { setSignedUrl(pronto); return; }
+    setSignedUrl(null);
+    if (!visivel) return;
+    enderecoDaFoto(path).then((url) => {
+      if (!alive) return;
+      setSignedUrl(url);
+      if (!url) setError(true);
+    });
+    return () => { alive = false; };
+  }, [path, visivel]);
 
   if (path) {
-    if (loading) return <Skeleton className={cn("rounded border", className)} />;
-    if (error || !signedUrl) {
+    if (error) {
       return (
         <div className={cn("flex items-center justify-center bg-muted rounded border", className)}>
           <ImageOff className="w-4 h-4 text-muted-foreground" />
+        </div>
+      );
+    }
+    if (!signedUrl) {
+      return (
+        <div ref={caixa} className={cn("rounded border overflow-hidden", className)}>
+          <Skeleton className="w-full h-full min-h-[3rem]" />
         </div>
       );
     }
