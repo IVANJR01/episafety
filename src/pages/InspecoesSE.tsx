@@ -18,13 +18,15 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@/components/ui/table";
 import { toast } from "@/hooks/use-toast";
-import { Plus, Filter, FileDown, Camera, X, Pencil, Trash2, Sparkles, Loader2, ImageIcon, CalendarIcon, Upload, ChevronDown, ChevronUp, AlertTriangle, ShieldCheck, MapPin, CheckCircle2 } from "lucide-react";
+import { Plus, Filter, FileDown, Camera, X, Pencil, Trash2, Sparkles, Loader2, ImageIcon, CalendarIcon, Upload, ChevronDown, ChevronUp, AlertTriangle, ShieldCheck, MapPin, CheckCircle2, RotateCw } from "lucide-react";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import InspecaoImage from "@/components/InspecaoImage";
 import { buscarObrasDaInspecao } from "@/lib/copiaOfflineInspecoes";
 import { fotoGuardada } from "@/lib/fotosInspecaoOffline";
+import { girarFoto90 } from "@/lib/girarFoto";
+import { enderecoDaFoto } from "@/lib/inspecoesStorage";
 import { uploadInspecaoPhoto, getInspecaoPhotoSignedUrl, getInspecaoPhotoSignedUrls, deleteInspecaoPhoto } from "@/lib/inspecoesStorage";
 import { saveOfflinePhoto, deleteOfflinePhoto, getOfflinePhotoBlob, isOfflinePhotoMarker } from "@/lib/inspecoesOfflinePhotos";
 import { format } from "date-fns";
@@ -477,6 +479,28 @@ export default function InspecoesSE() {
       return new File([blob], file.name.replace(/\.\w+$/, ".jpg"), { type: "image/jpeg" });
     } catch {
       return file;
+    }
+  }
+
+  /** "Girar": corrige foto que o celular salvou deitada. */
+  async function girarFotoDoFormulario(type: "antes" | "depois") {
+    const preview = type === "antes" ? fotoAntesPreview : fotoDepoisPreview;
+    const path = type === "antes" ? existingFotoAntesPath : existingFotoDepoisPath;
+    const legado = type === "antes" ? existingFotoAntes : existingFotoDepois;
+    try {
+      let origem = preview;
+      if (!origem && path) origem = (await fotoGuardada(path)) || (await enderecoDaFoto(path));
+      if (!origem && legado && isOfflinePhotoMarker(legado)) {
+        const blob = await getOfflinePhotoBlob(legado);
+        if (blob) origem = URL.createObjectURL(blob);
+      }
+      if (!origem && legado && !legado.includes("drive.google.com")) origem = legado;
+      if (!origem) throw new Error("Foto indisponível agora. Tente com internet.");
+      const { arquivo, dataUrl } = await girarFoto90(origem, `${type}.jpg`);
+      if (type === "antes") { setFotoAntesFile(arquivo); setFotoAntesPreview(dataUrl); }
+      else { setFotoDepoisFile(arquivo); setFotoDepoisPreview(dataUrl); }
+    } catch (e: any) {
+      toast({ title: "Não foi possível girar a foto", description: e?.message, variant: "destructive" });
     }
   }
 
@@ -2237,6 +2261,15 @@ export default function InspecoesSE() {
                       )}
                       <button
                         type="button"
+                        aria-label="Girar foto antes"
+                        title="Girar foto"
+                        className="absolute top-2 left-2 bg-background/90 text-foreground border hover:bg-background rounded-full p-1.5 shadow-md transition-colors"
+                        onClick={() => void girarFotoDoFormulario("antes")}
+                      >
+                        <RotateCw className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
                         aria-label="Remover foto antes"
                         className="absolute top-2 right-2 bg-destructive text-destructive-foreground hover:bg-destructive/90 rounded-full p-1.5 shadow-md transition-colors"
                         onClick={() => { setFotoAntesFile(null); setFotoAntesPreview(null); setExistingFotoAntes(null); setExistingFotoAntesPath(null); }}
@@ -2462,6 +2495,15 @@ export default function InspecoesSE() {
                               ) : (
                                 <InspecaoImage path={existingFotoDepoisPath} legacyUrl={existingFotoDepois} alt="Depois" className="w-full h-24 object-cover rounded-md border" />
                               )}
+                              <button
+                                type="button"
+                                aria-label="Girar foto depois"
+                                title="Girar foto"
+                                className="absolute top-1 left-1 bg-background/90 text-foreground border rounded-full p-1 shadow-sm"
+                                onClick={() => void girarFotoDoFormulario("depois")}
+                              >
+                                <RotateCw className="w-3 h-3" />
+                              </button>
                               <button
                                 type="button"
                                 aria-label="Remover foto depois"
