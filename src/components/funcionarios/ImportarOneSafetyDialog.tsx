@@ -6,7 +6,7 @@
  * só vão ganhar dados que faltam, quantos vêm sem CPF. Ninguém é duplicado e
  * nenhum dado já cadastrado é sobrescrito. Regras em src/lib/importarOneSafety.ts.
  */
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
@@ -22,13 +22,15 @@ interface Props {
   open: boolean;
   onOpenChange: (v: boolean) => void;
   empresaId: string | null;
+  /** Arquivo já escolhido no "Importar" comum (reconhecido como OneSafety). */
+  arquivoInicial?: File | null;
   existentes: FuncionarioExistente[];
   onConcluido: () => void | Promise<unknown>;
 }
 
 const LOTE = 200;
 
-export default function ImportarOneSafetyDialog({ open, onOpenChange, empresaId, existentes, onConcluido }: Props) {
+export default function ImportarOneSafetyDialog({ open, onOpenChange, empresaId, arquivoInicial, existentes, onConcluido }: Props) {
   const { toast } = useToast();
   const arquivo = useRef<HTMLInputElement>(null);
   const [plano, setPlano] = useState<PlanoImportacao | null>(null);
@@ -59,6 +61,11 @@ export default function ImportarOneSafetyDialog({ open, onOpenChange, empresaId,
       toast({ title: "Não foi possível ler o arquivo", description: e?.message, variant: "destructive" });
     }
   };
+
+  useEffect(() => {
+    if (open && arquivoInicial) void lerArquivo(arquivoInicial);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, arquivoInicial]);
 
   const importar = async () => {
     if (!plano || !empresaId) return;

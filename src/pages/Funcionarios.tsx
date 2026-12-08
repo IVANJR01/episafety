@@ -16,6 +16,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import ImportarOneSafetyDialog from "@/components/funcionarios/ImportarOneSafetyDialog";
+import { ehArquivoOneSafety, lerCsv } from "@/lib/importarOneSafety";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Progress } from "@/components/ui/progress";
 import { useToast } from "@/hooks/use-toast";
@@ -101,6 +102,7 @@ export default function Funcionarios() {
   const { canEdit, canCreate, canDelete } = usePermissions("cadastro_funcionarios");
   const { empresaId } = useAuth();
   const [oneSafetyAberto, setOneSafetyAberto] = useState(false);
+  const [arquivoOneSafety, setArquivoOneSafety] = useState<File | null>(null);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Funcionario | null>(null);
   const { form, setForm, resetForm, hasDraft } = useFormDraft("funcionarios", emptyForm);
@@ -284,10 +286,27 @@ export default function Funcionarios() {
     toast({ title: "Funcionário reativado", description: `${f.nome} voltou para a lista de ativos.` });
   };
 
-  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    
+
+    /*
+     * Arquivo do OneSafety pelo "Importar" comum: vai para a importação
+     * própria dele. Lido aqui, o cabeçalho deslocado do OneSafety punha o
+     * CPF fora do lugar e a tela mostrava 1.231 "erros" com CPF vazio e
+     * matrícula "null".
+     */
+    if (/\.csv$/i.test(file.name)) {
+      try {
+        if (ehArquivoOneSafety(lerCsv((await file.text()).slice(0, 4000)))) {
+          if (fileRef.current) fileRef.current.value = "";
+          setArquivoOneSafety(file);
+          setOneSafetyAberto(true);
+          return;
+        }
+      } catch { /* segue a importação comum */ }
+    }
+
     const reader = new FileReader();
     reader.onload = (evt) => {
       try {
@@ -1033,7 +1052,8 @@ export default function Funcionarios() {
       </Dialog>
       <ImportarOneSafetyDialog
         open={oneSafetyAberto}
-        onOpenChange={setOneSafetyAberto}
+        onOpenChange={(v) => { setOneSafetyAberto(v); if (!v) setArquivoOneSafety(null); }}
+        arquivoInicial={arquivoOneSafety}
         empresaId={empresaId}
         existentes={items as any}
         onConcluido={refetch}
