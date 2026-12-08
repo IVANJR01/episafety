@@ -49,7 +49,7 @@ export default function ImportarOneSafetyDialog({ open, onOpenChange, empresaId,
     try {
       const linhas = lerCsv(await f.text());
       if (!ehArquivoOneSafety(linhas)) {
-        toast({ title: "Arquivo não reconhecido", description: "Use o CSV de trabalhadores exportado pelo OneSafety (backup-trabalhador.csv).", variant: "destructive" });
+        toast({ title: "Arquivo não reconhecido", description: "Use o arquivo CSV de trabalhadores exportado do sistema anterior.", variant: "destructive" });
         return;
       }
       const registros = linhasOneSafety(linhas);
@@ -117,9 +117,9 @@ export default function ImportarOneSafetyDialog({ open, onOpenChange, empresaId,
     <Dialog open={open} onOpenChange={fechar}>
       <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Importar do OneSafety</DialogTitle>
+          <DialogTitle>Importar colaboradores</DialogTitle>
           <DialogDescription>
-            Traz os trabalhadores do arquivo exportado pelo OneSafety para a empresa ativa. Você vê a prévia antes de gravar; ninguém é duplicado e nenhum dado já cadastrado é sobrescrito.
+            Arquivo de outro sistema reconhecido. Os colaboradores vão para a empresa ativa. Você vê a prévia antes de gravar; ninguém é duplicado e nenhum dado já cadastrado é sobrescrito.
           </DialogDescription>
         </DialogHeader>
 
@@ -130,8 +130,8 @@ export default function ImportarOneSafetyDialog({ open, onOpenChange, empresaId,
           <button type="button" onClick={() => arquivo.current?.click()}
             className="flex w-full flex-col items-center gap-2 rounded-lg border-2 border-dashed p-8 text-sm text-muted-foreground hover:border-primary/50 hover:bg-primary/5">
             <FileUp className="h-8 w-8" />
-            <span className="font-medium text-foreground">Escolher o arquivo do OneSafety</span>
-            <span>backup-trabalhador.csv</span>
+            <span className="font-medium text-foreground">Escolher o arquivo</span>
+            <span>CSV de trabalhadores exportado do sistema anterior</span>
           </button>
         )}
 
@@ -139,7 +139,7 @@ export default function ImportarOneSafetyDialog({ open, onOpenChange, empresaId,
           <div className="space-y-4">
             <p className="text-sm">
               <strong>{resumo.linhas}</strong> linhas no arquivo = <strong>{resumo.pessoas}</strong> pessoas
-              <span className="text-muted-foreground"> (o OneSafety repete a pessoa em cada projeto em que trabalhou).</span>
+              <span className="text-muted-foreground"> (o arquivo repete a pessoa em cada projeto em que trabalhou).</span>
             </p>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               <Cartao icone={UserPlus} valor={plano.novos.length} rotulo="Novos (serão cadastrados)" cor="text-green-600" />
@@ -149,7 +149,7 @@ export default function ImportarOneSafetyDialog({ open, onOpenChange, empresaId,
             </div>
             {plano.semCpf > 0 && (
               <p className="rounded-md bg-amber-50 p-2 text-xs text-amber-800 dark:bg-amber-950/30 dark:text-amber-300">
-                {plano.semCpf} pessoa(s) vieram sem CPF válido do OneSafety. Entram pelo nome e ficam para completar o CPF depois — sem ele, não dá para gerar a Ficha de EPI com segurança.
+                {plano.semCpf} pessoa(s) vieram sem CPF válido no arquivo. Entram pelo nome e ficam para completar o CPF depois — sem ele, não dá para gerar a Ficha de EPI com segurança.
               </p>
             )}
             {plano.novos.length > 0 && (

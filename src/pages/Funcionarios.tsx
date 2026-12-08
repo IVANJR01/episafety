@@ -668,9 +668,6 @@ export default function Funcionarios() {
             <Button variant="outline" onClick={downloadTemplate}>
               <FileSpreadsheet className="w-4 h-4 mr-2" />Modelo
             </Button>
-            <Button variant="outline" onClick={() => setOneSafetyAberto(true)} title="Trazer trabalhadores exportados do OneSafety">
-              <Upload className="w-4 h-4 mr-2" />OneSafety
-            </Button>
             <input ref={fileRef} type="file" accept=".xlsx,.xls,.csv" className="hidden" onChange={handleFileSelect} />
             <Button onClick={openNew} className="relative">
               <Plus className="w-4 h-4 mr-2" />Novo Funcionário
