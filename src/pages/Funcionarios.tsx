@@ -17,6 +17,7 @@ import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import ImportarOneSafetyDialog from "@/components/funcionarios/ImportarOneSafetyDialog";
 import { ehArquivoOneSafety, lerCsv } from "@/lib/importarOneSafety";
+import { csvEmLinhas, prepararPlanilha, textoDoCsv, type LinhaPreparada } from "@/lib/importarPlanilhaFuncionarios";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Progress } from "@/components/ui/progress";
 import { useToast } from "@/hooks/use-toast";
@@ -37,11 +38,7 @@ interface Funcionario {
 interface Unidade { id: string; nome: string; tipo: string; }
 interface Contrato { id: string; nome: string; unidade_id: string; }
 
-interface ImportRow {
-  nome: string; cpf: string; matricula: string; setor: string; cargo: string; data_admissao: string;
-  unidade: string; contrato: string; unidade_id?: string; contrato_id?: string;
-  valid: boolean; error?: string; action?: "insert" | "update"; existingId?: string;
-}
+type ImportRow = LinhaPreparada;
 
 const emptyForm = { nome: "", matricula: "", setor: "", cargo: "", data_admissao: "", cpf: "", data_demissao: "", unidade_id: "", contrato_id: "", ghe_id: "" };
 
@@ -51,49 +48,6 @@ function formatCPF(value: string): string {
   if (digits.length <= 6) return `${digits.slice(0, 3)}.${digits.slice(3)}`;
   if (digits.length <= 9) return `${digits.slice(0, 3)}.${digits.slice(3, 6)}.${digits.slice(6)}`;
   return `${digits.slice(0, 3)}.${digits.slice(3, 6)}.${digits.slice(6, 9)}-${digits.slice(9)}`;
-}
-
-const EXPECTED_COLUMNS = ["nome", "cpf", "matricula", "setor", "cargo", "data_admissao", "unidade", "contrato"];
-
-function normalizeHeader(h: string): string {
-  const map: Record<string, string> = {
-    "nome": "nome", "nome completo": "nome", "funcionario": "nome", "funcionário": "nome",
-    "cpf": "cpf", "c.p.f": "cpf", "c.p.f.": "cpf",
-    "matricula": "matricula", "matrícula": "matricula", "mat": "matricula", "registro": "matricula",
-    "setor": "setor", "departamento": "setor", "área": "setor", "area": "setor",
-    "cargo": "cargo", "função": "cargo", "funcao": "cargo", "função/cargo": "cargo",
-    "data admissao": "data_admissao", "data admissão": "data_admissao", "data_admissao": "data_admissao",
-    "data de admissão": "data_admissao", "data de admissao": "data_admissao", "admissao": "data_admissao",
-    "admissão": "data_admissao",
-    "unidade": "unidade", "filial": "unidade", "obra": "unidade",
-    "contrato": "contrato",
-  };
-  const normalized = h.trim().toLowerCase().replace(/[_\-]/g, " ");
-  return map[normalized] || normalized;
-}
-
-function parseExcelDate(value: any): string {
-  if (!value) return "";
-  if (typeof value === "number") {
-    // Excel serial date
-    const date = XLSX.SSF.parse_date_code(value);
-    if (date) {
-      return `${date.y}-${String(date.m).padStart(2, "0")}-${String(date.d).padStart(2, "0")}`;
-    }
-  }
-  const str = String(value).trim();
-  // Try DD/MM/YYYY
-  const brMatch = str.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
-  if (brMatch) return `${brMatch[3]}-${brMatch[2].padStart(2, "0")}-${brMatch[1].padStart(2, "0")}`;
-  // Try YYYY-MM-DD
-  const isoMatch = str.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})$/);
-  if (isoMatch) return `${isoMatch[1]}-${isoMatch[2].padStart(2, "0")}-${isoMatch[3].padStart(2, "0")}`;
-  return str;
-}
-
-function validateRow(row: Omit<ImportRow, "valid" | "error">): { valid: boolean; error?: string } {
-  if (!row.nome || !row.nome.trim()) return { valid: false, error: "Nome é obrigatório" };
-  return { valid: true };
 }
 
 export default function Funcionarios() {
@@ -165,6 +119,7 @@ export default function Funcionarios() {
   // Import state
   const [importOpen, setImportOpen] = useState(false);
   const [importRows, setImportRows] = useState<ImportRow[]>([]);
+  const [importInfo, setImportInfo] = useState<{ linhasNoArquivo: number; reconhecidas: string[]; ignoradas: string[] } | null>(null);
   const [importing, setImporting] = useState(false);
   const [importProgress, setImportProgress] = useState(0);
   const [importResult, setImportResult] = useState<{ success: number; errors: number } | null>(null);
@@ -307,116 +262,61 @@ export default function Funcionarios() {
       } catch { /* segue a importação comum */ }
     }
 
-    const reader = new FileReader();
-    reader.onload = (evt) => {
-      try {
-        const data = new Uint8Array(evt.target?.result as ArrayBuffer);
-        const workbook = XLSX.read(data, { type: "array" });
-        const sheet = workbook.Sheets[workbook.SheetNames[0]];
-        const jsonData = XLSX.utils.sheet_to_json<Record<string, any>>(sheet, { defval: "" });
-
-        if (jsonData.length === 0) {
-          toast({ title: "Planilha vazia", description: "Nenhuma linha encontrada.", variant: "destructive" });
+    /*
+     * Excel ou CSV de qualquer sistema: cabeçalhos com outros nomes, "null"
+     * nos campos vazios, ; ou vírgula, mesma pessoa repetida em várias
+     * linhas — tudo tratado em src/lib/importarPlanilhaFuncionarios.ts.
+     */
+    try {
+      const bytes = await file.arrayBuffer();
+      let cruas: Record<string, unknown>[];
+      if (/\.csv$/i.test(file.name) || file.type === "text/csv") {
+        const lido = csvEmLinhas(textoDoCsv(bytes));
+        /*
+         * Linhas com mais campos que o cabeçalho = colunas deslocadas: cada
+         * dado cairia na coluna errada (CPF no lugar da escolaridade etc.).
+         * Melhor parar e dizer do que gravar trocado.
+         */
+        if (lido.camposAMais > Math.max(2, lido.linhas.length * 0.05)) {
+          toast({
+            title: "Colunas desalinhadas no arquivo",
+            description: `${lido.camposAMais} linha(s) têm mais colunas que o cabeçalho — os dados cairiam nas colunas erradas. Abra no Excel, confira o cabeçalho e salve de novo, ou envie o arquivo para o suporte.`,
+            variant: "destructive",
+          });
           return;
         }
-
-        // Map headers
-        const rawHeaders = Object.keys(jsonData[0]);
-        const headerMap: Record<string, string> = {};
-        rawHeaders.forEach(h => {
-          const norm = normalizeHeader(h);
-          if (EXPECTED_COLUMNS.includes(norm)) headerMap[h] = norm;
-        });
-
-        // Guardar nomes, cpfs e matrículas existentes para barrar duplicados
-        const existingCpfSet = new Set<string>();
-        const existingMatriculaSet = new Set<string>();
-        const existingNomeSet = new Set<string>();
-        items.forEach((f: Funcionario) => {
-          if (f.cpf) existingCpfSet.add(f.cpf.replace(/\D/g, ""));
-          if (f.matricula) existingMatriculaSet.add(f.matricula.trim().toLowerCase());
-          if (f.nome) existingNomeSet.add(f.nome.trim().toLowerCase());
-        });
-
-        const seenCpfs = new Set<string>();
-        const seenMatriculas = new Set<string>();
-        const seenNomes = new Set<string>();
-
-        // Build name-to-id maps for unidade/contrato matching
-        const unidadeNameMap = new Map(unidades.map(u => [u.nome.toLowerCase().trim(), u.id]));
-        const contratoNameMap = new Map(contratos.map(c => [c.nome.toLowerCase().trim(), { id: c.id, unidade_id: c.unidade_id }]));
-
-        const rows: ImportRow[] = jsonData.map(raw => {
-          const mapped: any = { nome: "", cpf: "", matricula: "", setor: "", cargo: "", data_admissao: "", unidade: "", contrato: "" };
-          Object.entries(headerMap).forEach(([orig, norm]) => {
-            let val = raw[orig] != null ? String(raw[orig]).trim() : "";
-            if (norm === "data_admissao") val = parseExcelDate(raw[orig]);
-            if (norm === "cpf" && val) val = formatCPF(val);
-            mapped[norm] = val;
-          });
-
-          // Resolve unidade name to ID
-          let resolvedUnidadeId: string | undefined;
-          if (mapped.unidade) {
-            resolvedUnidadeId = unidadeNameMap.get(mapped.unidade.toLowerCase().trim());
-          }
-
-          // Resolve contrato name to ID
-          let resolvedContratoId: string | undefined;
-          if (mapped.contrato) {
-            const contratoMatch = contratoNameMap.get(mapped.contrato.toLowerCase().trim());
-            if (contratoMatch) {
-              resolvedContratoId = contratoMatch.id;
-              // If no unidade specified, infer from contrato
-              if (!resolvedUnidadeId) resolvedUnidadeId = contratoMatch.unidade_id;
-            }
-          }
-
-          let validation = validateRow(mapped);
-          let action: "insert" | "update" = "insert";
-          let existingId: string | undefined;
-
-          if (validation.valid) {
-            const nomeNorm = (mapped.nome || "").trim().toLowerCase();
-            const matriculaNorm = (mapped.matricula || "").trim().toLowerCase();
-            const cpfDigits = mapped.cpf ? mapped.cpf.replace(/\D/g, "") : "";
-
-            let duplicatedError = "";
-
-            if (nomeNorm && (existingNomeSet.has(nomeNorm) || seenNomes.has(nomeNorm))) {
-              duplicatedError = "Nome já cadastrado/duplicado";
-            } else if (matriculaNorm && (existingMatriculaSet.has(matriculaNorm) || seenMatriculas.has(matriculaNorm))) {
-              duplicatedError = "Matrícula já cadastrada/duplicada";
-            } else if (cpfDigits && cpfDigits.length >= 11 && (existingCpfSet.has(cpfDigits) || seenCpfs.has(cpfDigits))) {
-              duplicatedError = "CPF já cadastrado/duplicado";
-            }
-
-            if (duplicatedError) {
-              validation = { valid: false, error: duplicatedError };
-            } else {
-              if (nomeNorm) seenNomes.add(nomeNorm);
-              if (matriculaNorm) seenMatriculas.add(matriculaNorm);
-              if (cpfDigits && cpfDigits.length >= 11) seenCpfs.add(cpfDigits);
-            }
-          }
-
-          return { ...mapped, ...validation, action, existingId, unidade_id: resolvedUnidadeId, contrato_id: resolvedContratoId };
-        });
-
-        setImportRows(rows);
-        setImportResult(null);
-        setImportOpen(true);
-      } catch {
-        toast({ title: "Erro ao ler arquivo", description: "Verifique se o arquivo é uma planilha válida (.xlsx, .xls, .csv)", variant: "destructive" });
+        cruas = lido.linhas;
+      } else {
+        const workbook = XLSX.read(new Uint8Array(bytes), { type: "array" });
+        const sheet = workbook.Sheets[workbook.SheetNames[0]];
+        cruas = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: "", raw: true });
       }
-    };
-    reader.readAsArrayBuffer(file);
-    // Reset input
-    if (fileRef.current) fileRef.current.value = "";
+      if (cruas.length === 0) {
+        toast({ title: "Planilha vazia", description: "Nenhuma linha encontrada.", variant: "destructive" });
+        return;
+      }
+      const resultado = prepararPlanilha(cruas, (items || []) as any, unidades, contratos as any);
+      if (!resultado.colunasReconhecidas.includes("nome")) {
+        toast({
+          title: "Coluna de nome não encontrada",
+          description: `Colunas do arquivo: ${Object.keys(cruas[0]).slice(0, 8).join(", ")}. Use uma coluna "Nome" (ou baixe o Modelo).`,
+          variant: "destructive",
+        });
+        return;
+      }
+      setImportInfo({ linhasNoArquivo: resultado.linhasNoArquivo, reconhecidas: resultado.colunasReconhecidas, ignoradas: resultado.colunasIgnoradas });
+      setImportRows(resultado.linhas);
+      setImportResult(null);
+      setImportOpen(true);
+    } catch {
+      toast({ title: "Erro ao ler arquivo", description: "Verifique se o arquivo é uma planilha válida (.xlsx, .xls, .csv)", variant: "destructive" });
+    } finally {
+      if (fileRef.current) fileRef.current.value = "";
+    }
   };
 
   const handleImport = async () => {
-    const validRows = importRows.filter(r => r.valid);
+    const validRows = importRows.filter(r => r.valid && r.action !== "igual");
     if (validRows.length === 0) return;
 
     setImporting(true);
@@ -428,30 +328,27 @@ export default function Funcionarios() {
     let successCount = 0;
     let errorCount = 0;
 
-    // Bulk insert new rows
-    if (toInsert.length > 0) {
-      const payloads = toInsert.map(r => ({
+    // Novos, em lotes
+    const LOTE = 200;
+    for (let i = 0; i < toInsert.length; i += LOTE) {
+      const payloads = toInsert.slice(i, i + LOTE).map(r => ({
         nome: r.nome, cpf: r.cpf || null, matricula: r.matricula || null,
         setor: r.setor || null, cargo: r.cargo || null, data_admissao: r.data_admissao || null,
+        data_nascimento: r.data_nascimento || null, pis: r.pis || null, cbo: r.cbo || null,
         unidade_id: r.unidade_id || null, contrato_id: r.contrato_id || null,
         empresa_id: empresaId,
       }));
-      const { error, data: inserted } = await (supabase.from as any)("funcionarios").insert(payloads).select();
-      if (!error) successCount += inserted?.length || toInsert.length;
-      else errorCount += toInsert.length;
+      const { error } = await (supabase.from as any)("funcionarios").insert(payloads);
+      if (!error) successCount += payloads.length;
+      else errorCount += payloads.length;
+      setImportProgress(10 + Math.round(((i + payloads.length) / Math.max(1, toInsert.length)) * 50));
     }
 
-    setImportProgress(50);
-
-    // Update existing rows
-    if (toUpdate.length > 0) {
-      for (const r of toUpdate) {
-        const { error } = await (supabase.from as any)("funcionarios")
-          .update({ nome: r.nome, matricula: r.matricula || null, setor: r.setor || null, cargo: r.cargo || null, data_admissao: r.data_admissao || null, unidade_id: r.unidade_id || null, contrato_id: r.contrato_id || null })
-          .eq("id", r.existingId);
-        if (!error) successCount++;
-        else errorCount++;
-      }
+    // Já cadastrados: só completa o que está vazio no cadastro (nada é sobrescrito)
+    for (const r of toUpdate) {
+      const { error } = await (supabase.from as any)("funcionarios").update(r.campos || {}).eq("id", r.existingId);
+      if (!error) successCount++;
+      else errorCount++;
     }
 
     setImportProgress(100);
@@ -517,7 +414,9 @@ export default function Funcionarios() {
     XLSX.writeFile(wb, "modelo_funcionarios.xlsx");
   };
 
-  const validCount = importRows.filter(r => r.valid).length;
+  const validCount = importRows.filter(r => r.valid && r.action !== "igual").length;
+  const iguaisCount = importRows.filter(r => r.valid && r.action === "igual").length;
+  const juntadasCount = importRows.reduce((t, r) => t + (r.juntadas > 1 ? r.juntadas - 1 : 0), 0);
   const insertCount = importRows.filter(r => r.valid && r.action === "insert").length;
   const updateCount = importRows.filter(r => r.valid && r.action === "update").length;
   const invalidCount = importRows.filter(r => !r.valid).length;
@@ -987,12 +886,26 @@ export default function Funcionarios() {
                       <span className="font-medium">{invalidCount}</span> com erro
                     </span>
                   )}
-                  <span className="text-muted-foreground">Total: {importRows.length}</span>
+                  {iguaisCount > 0 && (
+                    <span className="flex items-center gap-1.5 text-muted-foreground">
+                      <CheckCircle2 className="w-4 h-4" />
+                      <span className="font-medium">{iguaisCount}</span> já cadastrado(s)
+                    </span>
+                  )}
+                  <span className="text-muted-foreground">{importInfo?.linhasNoArquivo ?? importRows.length} linhas no arquivo = {importRows.length} pessoas</span>
                 </div>
                 <Button variant="ghost" size="sm" onClick={downloadTemplate} className="text-xs">
                   <Download className="w-3.5 h-3.5 mr-1" />Modelo
                 </Button>
               </div>
+
+              {(juntadasCount > 0 || (importInfo?.ignoradas.length ?? 0) > 0) && (
+                <div className="rounded-md bg-muted/50 p-2 text-xs text-muted-foreground space-y-0.5">
+                  {juntadasCount > 0 && <p>{juntadasCount} linha(s) repetiam a mesma pessoa (mesmo CPF ou nome) e foram juntadas — não é erro.</p>}
+                  {importInfo && <p>Colunas usadas: {importInfo.reconhecidas.join(", ")}.{importInfo.ignoradas.length > 0 && ` Ignoradas: ${importInfo.ignoradas.slice(0, 8).join(", ")}${importInfo.ignoradas.length > 8 ? "…" : ""}.`}</p>}
+                  <p>Quem já está cadastrado não é duplicado nem sobrescrito: só ganha os dados que faltam.</p>
+                </div>
+              )}
 
               {importing && (
                 <div className="space-y-2">
@@ -1026,9 +939,14 @@ export default function Funcionarios() {
                         <TableCell className="text-xs font-mono">{r.matricula || "—"}</TableCell>
                         <TableCell className="text-xs">{r.setor || "—"}</TableCell>
                         <TableCell className="text-xs">{r.cargo || "—"}</TableCell>
-                        <TableCell className="text-xs font-mono">{r.data_admissao || "—"}</TableCell>
+                        <TableCell className="text-xs font-mono">{r.data_admissao ? r.data_admissao.split("-").reverse().join("/") : "—"}</TableCell>
                         <TableCell className="text-xs">
-                          {r.error ? <span className="text-destructive">{r.error}</span> : r.action === "update" ? <span className="text-blue-500">Atualizar</span> : <span className="text-green-600">Novo</span>}
+                          {r.error ? <span className="text-destructive">{r.error}</span>
+                            : r.action === "update" ? <span className="text-blue-500">Completar {Object.keys(r.campos || {}).length} dado(s)</span>
+                            : r.action === "igual" ? <span className="text-muted-foreground">Já cadastrado</span>
+                            : <span className="text-green-600">Novo</span>}
+                          {r.aviso && <span className="block text-amber-600">{r.aviso}</span>}
+                          {r.juntadas > 1 && <span className="block text-muted-foreground">{r.juntadas} linhas juntadas</span>}
                         </TableCell>
                       </TableRow>
                     ))}
