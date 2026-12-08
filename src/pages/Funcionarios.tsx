@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import ImportarOneSafetyDialog from "@/components/funcionarios/ImportarOneSafetyDialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Progress } from "@/components/ui/progress";
 import { useToast } from "@/hooks/use-toast";
@@ -99,6 +100,7 @@ export default function Funcionarios() {
   const { data: items, loading, add, update, remove, refetch } = useSupabaseCrud<Funcionario>("funcionarios", "nome", true);
   const { canEdit, canCreate, canDelete } = usePermissions("cadastro_funcionarios");
   const { empresaId } = useAuth();
+  const [oneSafetyAberto, setOneSafetyAberto] = useState(false);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Funcionario | null>(null);
   const { form, setForm, resetForm, hasDraft } = useFormDraft("funcionarios", emptyForm);
@@ -647,6 +649,9 @@ export default function Funcionarios() {
             <Button variant="outline" onClick={downloadTemplate}>
               <FileSpreadsheet className="w-4 h-4 mr-2" />Modelo
             </Button>
+            <Button variant="outline" onClick={() => setOneSafetyAberto(true)} title="Trazer trabalhadores exportados do OneSafety">
+              <Upload className="w-4 h-4 mr-2" />OneSafety
+            </Button>
             <input ref={fileRef} type="file" accept=".xlsx,.xls,.csv" className="hidden" onChange={handleFileSelect} />
             <Button onClick={openNew} className="relative">
               <Plus className="w-4 h-4 mr-2" />Novo Funcionário
@@ -1026,6 +1031,13 @@ export default function Funcionarios() {
           )}
         </DialogContent>
       </Dialog>
+      <ImportarOneSafetyDialog
+        open={oneSafetyAberto}
+        onOpenChange={setOneSafetyAberto}
+        empresaId={empresaId}
+        existentes={items as any}
+        onConcluido={refetch}
+      />
     </div>
   );
 }
