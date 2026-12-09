@@ -19,11 +19,14 @@
 --   service_role    servidor (ignora RLS por natureza)
 --
 -- Esperado DEPOIS do Bloco 2:
---   anon / sem_empresa: lê 0, inclui = negado
---   teste_ativo:        lê 1 (só a da própria empresa), inclui na própria = ok
+--   anon / sem_empresa: lê 0 de outra empresa e 0 da de teste; inclui = negado
+--   teste_ativo:        lê 0 de outra empresa e ≥1 da de teste; inclui = ok
 --   outra empresa:      lê 0, altera 0, apaga 0, inclui = negado
---   service_role:       lê 2
+--   service_role:       lê todas (ignora RLS)
 --   teste_inativo:      ainda lê a própria empresa (M1, Bloco 6)
+--
+-- As contagens "da empresa de teste" crescem ao longo do teste porque cada
+-- perfil que consegue incluir deixa mais uma linha — tudo desfeito no fim.
 --
 -- O resultado sai na mensagem de erro final "RESULTADO BLOCO 2".
 -- =============================================================================
@@ -78,8 +81,10 @@ BEGIN
     PERFORM set_config('request.jwt.claims', '{"role":"anon"}', true);
     PERFORM set_config('role', 'anon', true);
     BEGIN
-      EXECUTE format('SELECT count(*) FROM public.%I', _t) INTO _n;
-      _res := _res || format(E'\n  anon: lê %s', _n);
+      EXECUTE format('SELECT count(*) FROM public.%I WHERE empresa_id <> $1', _t) INTO _n USING c_teste;
+      _res := _res || format(E'\n  anon: lê de outra empresa %s', _n);
+      EXECUTE format('SELECT count(*) FROM public.%I WHERE empresa_id = $1', _t) INTO _n USING c_teste;
+      _res := _res || format(' | lê da empresa de teste %s', _n);
     EXCEPTION WHEN insufficient_privilege THEN _res := _res || E'\n  anon: lê NEGADO'; END;
     BEGIN
       EXECUTE _ins USING c_teste;
@@ -93,8 +98,10 @@ BEGIN
         RESET role;
         PERFORM set_config('request.jwt.claims', json_build_object('sub', _uid, 'role', 'authenticated')::text, true);
         PERFORM set_config('role', 'authenticated', true);
-        EXECUTE format('SELECT count(*) FROM public.%I', _t) INTO _n;
-        _res := _res || format(E'\n  %s: lê %s', _nome, _n);
+        EXECUTE format('SELECT count(*) FROM public.%I WHERE empresa_id <> $1', _t) INTO _n USING c_teste;
+        _res := _res || format(E'\n  %s: lê de outra empresa %s', _nome, _n);
+        EXECUTE format('SELECT count(*) FROM public.%I WHERE empresa_id = $1', _t) INTO _n USING c_teste;
+        _res := _res || format(' | lê da empresa de teste %s', _n);
         BEGIN
           EXECUTE _ins USING c_teste;
           _res := _res || ' | inclui na empresa de teste: ok';
