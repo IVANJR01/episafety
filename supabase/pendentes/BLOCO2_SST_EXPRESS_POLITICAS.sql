@@ -18,9 +18,15 @@
 -- coletas de campo e ASO: só usuário LOGADO, e só na EMPRESA ATIVA dele, que
 -- precisa ser uma empresa autorizada para ele (is_active_empresa).
 --
--- Sem WITH CHECK de propósito: numa política FOR ALL sem WITH CHECK o
--- Postgres usa a mesma condição do USING para as linhas novas/alteradas.
--- Assim o rollback volta o texto exatamente ao que era.
+-- Sem WITH CHECK escrito, de propósito: numa política FOR ALL sem WITH CHECK
+-- o Postgres aplica a MESMA condição do USING às linhas incluídas e ao
+-- resultado das alterações (documentação do CREATE POLICY). Ou seja, o
+-- INSERT e o UPDATE só passam se a linha final for da empresa ativa — o que
+-- foi comprovado em homologação (inclusão em outra empresa e "mover" uma
+-- linha para outra empresa: negados). Escrever o WITH CHECK não mudaria o
+-- comportamento e impediria o rollback de voltar o texto exatamente ao que
+-- era (o ALTER POLICY não consegue remover um WITH CHECK).
+-- A política "ver" é só SELECT, e SELECT não admite WITH CHECK.
 --
 -- service_role (servidor) ignora RLS e continua com acesso total.
 --
@@ -67,8 +73,19 @@ BEGIN
     END IF;
   END LOOP;
 
-  -- Guarda a impressão digital de TODAS as outras políticas, para provar
-  -- no fim que nenhuma outra mudou.
+  -- Guarda impressões digitais para provar no fim que nada além das 6
+  -- políticas mudou: as outras políticas, as permissões de tabela (GRANT)
+  -- e as permissões de execução de funções.
+  PERFORM set_config('bloco2.hash_grants', (
+    SELECT md5(string_agg(table_schema||'.'||table_name||'|'||grantee||'|'||privilege_type, E'\n'
+                          ORDER BY table_schema, table_name, grantee, privilege_type))
+      FROM information_schema.role_table_grants
+     WHERE table_schema IN ('public','storage')), true);
+  PERFORM set_config('bloco2.hash_funcoes', (
+    SELECT md5(string_agg(p.oid::regprocedure::text||'|'||coalesce(p.proacl::text,''), E'\n'
+                          ORDER BY p.oid::regprocedure::text))
+      FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+     WHERE n.nspname = 'public'), true);
   PERFORM set_config('bloco2.hash_outras', (
     SELECT md5(string_agg(schemaname||'.'||tablename||'.'||policyname||'|'||cmd||'|'||
                           array_to_string(roles, ',')||'|'||coalesce(qual,'')||'|'||coalesce(with_check,''),
@@ -127,6 +144,20 @@ BEGIN
      WHERE schemaname IN ('public','storage')
        AND tablename NOT IN ('sst_inventario_riscos','sst_plano_acao','sst_documento_historico')) THEN
     RAISE EXCEPTION 'Outra política mudou durante o Bloco 2. Tudo desfeito.';
+  END IF;
+  IF current_setting('bloco2.hash_grants', true) IS DISTINCT FROM (
+    SELECT md5(string_agg(table_schema||'.'||table_name||'|'||grantee||'|'||privilege_type, E'\n'
+                          ORDER BY table_schema, table_name, grantee, privilege_type))
+      FROM information_schema.role_table_grants
+     WHERE table_schema IN ('public','storage')) THEN
+    RAISE EXCEPTION 'Permissão de tabela (GRANT) mudou durante o Bloco 2. Tudo desfeito.';
+  END IF;
+  IF current_setting('bloco2.hash_funcoes', true) IS DISTINCT FROM (
+    SELECT md5(string_agg(p.oid::regprocedure::text||'|'||coalesce(p.proacl::text,''), E'\n'
+                          ORDER BY p.oid::regprocedure::text))
+      FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+     WHERE n.nspname = 'public') THEN
+    RAISE EXCEPTION 'Permissão de função mudou durante o Bloco 2. Tudo desfeito.';
   END IF;
 END $$;
 

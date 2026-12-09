@@ -1,0 +1,137 @@
+HOMOLOGAÇÃO LOCAL DO BLOCO 2 — 09/12/2026 23:18 UTC
+Postgres 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1) descartável, porta local, sem ligação com o Supabase. Só dados fictícios.
+
+### 0. Monta o ambiente (supabase/tests/homologacao/bloco2_ambiente.sql)
+ok
+
+### 1. Estado inicial (igual a produção)
+sst_documento_historico | Usuários podem editar historico | ALL | public | USING true | CHECK (nenhum: usa o USING)
+sst_documento_historico | Usuários podem ver historico | SELECT | public | USING true | CHECK (nenhum: usa o USING)
+sst_inventario_riscos | Usuários podem editar inventário | ALL | public | USING true | CHECK (nenhum: usa o USING)
+sst_inventario_riscos | Usuários podem ver inventário | SELECT | public | USING true | CHECK (nenhum: usa o USING)
+sst_plano_acao | Usuários podem editar plano | ALL | public | USING true | CHECK (nenhum: usa o USING)
+sst_plano_acao | Usuários podem ver plano | SELECT | public | USING true | CHECK (nenhum: usa o USING)
+ASSINATURAS ANTES: politicas_todas=202d798971585d0425034c35870814c4 | outras_politicas=bb692dc33b982ac316d2bd71f7941bca | grants=b001cfe60ab366044b47d77d9c7c8ce8 | acl_funcoes=d7d06a73714a9b7d389e9032ebb03e9b
+linhas: inventario=0 plano=0 historico=0
+
+### 2. Teste por perfil ANTES da correção
+ERROR:  RESULTADO BLOCO 2 (tudo desfeito):
+== sst_inventario_riscos
+  anon: lê de outra empresa 1 | lê da empresa de teste 1 | inclui PERMITIDO
+  sem_empresa: lê de outra empresa 1 | lê da empresa de teste 2 | inclui na empresa de teste: ok
+  teste_ativo: lê de outra empresa 1 | lê da empresa de teste 3 | inclui na empresa de teste: ok
+  teste_inativo: lê de outra empresa 1 | lê da empresa de teste 4 | inclui na empresa de teste: ok
+  outra empresa: lê 1 | altera 1 | apaga 1 | inclui PERMITIDO
+  service_role: lê 5 (linha da outra + linhas da empresa de teste)
+== sst_plano_acao
+  anon: lê de outra empresa 1 | lê da empresa de teste 1 | inclui PERMITIDO
+  sem_empresa: lê de outra empresa 1 | lê da empresa de teste 2 | inclui na empresa de teste: ok
+  teste_ativo: lê de outra empresa 1 | lê da empresa de teste 3 | inclui na empresa de teste: ok
+  teste_inativo: lê de outra empresa 1 | lê da empresa de teste 4 | inclui na empresa de teste: ok
+  outra empresa: lê 1 | altera 1 | apaga 1 | inclui PERMITIDO
+  service_role: lê 5 (linha da outra + linhas da empresa de teste)
+== sst_documento_historico
+  anon: lê de outra empresa 1 | lê da empresa de teste 1 | inclui PERMITIDO
+  sem_empresa: lê de outra empresa 1 | lê da empresa de teste 2 | inclui na empresa de teste: ok
+  teste_ativo: lê de outra empresa 1 | lê da empresa de teste 3 | inclui na empresa de teste: ok
+  teste_inativo: lê de outra empresa 1 | lê da empresa de teste 4 | inclui na empresa de teste: ok
+  outra empresa: lê 1 | altera 1 | apaga 1 | inclui PERMITIDO
+  service_role: lê 5 (linha da outra + linhas da empresa de teste)
+linhas: inventario=0 plano=0 historico=0
+
+### 3. Aplica o Bloco 2
+aplicado sem erro
+sst_documento_historico | Usuários podem editar historico | ALL | authenticated | USING is_active_empresa(auth.uid(), empresa_id) | CHECK (nenhum: usa o USING)
+sst_documento_historico | Usuários podem ver historico | SELECT | authenticated | USING is_active_empresa(auth.uid(), empresa_id) | CHECK (nenhum: usa o USING)
+sst_inventario_riscos | Usuários podem editar inventário | ALL | authenticated | USING is_active_empresa(auth.uid(), empresa_id) | CHECK (nenhum: usa o USING)
+sst_inventario_riscos | Usuários podem ver inventário | SELECT | authenticated | USING is_active_empresa(auth.uid(), empresa_id) | CHECK (nenhum: usa o USING)
+sst_plano_acao | Usuários podem editar plano | ALL | authenticated | USING is_active_empresa(auth.uid(), empresa_id) | CHECK (nenhum: usa o USING)
+sst_plano_acao | Usuários podem ver plano | SELECT | authenticated | USING is_active_empresa(auth.uid(), empresa_id) | CHECK (nenhum: usa o USING)
+ASSINATURAS DEPOIS: politicas_todas=a73e0b5708f8f4dd1ed6849fdae4daed | outras_politicas=bb692dc33b982ac316d2bd71f7941bca | grants=b001cfe60ab366044b47d77d9c7c8ce8 | acl_funcoes=d7d06a73714a9b7d389e9032ebb03e9b
+linhas: inventario=0 plano=0 historico=0
+
+### 4. Teste por perfil DEPOIS da correção
+ERROR:  RESULTADO BLOCO 2 (tudo desfeito):
+== sst_inventario_riscos
+  anon: lê de outra empresa 0 | lê da empresa de teste 0 | inclui negado
+  sem_empresa: lê de outra empresa 0 | lê da empresa de teste 0 | inclui na empresa de teste: negado
+  teste_ativo: lê de outra empresa 0 | lê da empresa de teste 1 | inclui na empresa de teste: ok
+  teste_inativo: lê de outra empresa 0 | lê da empresa de teste 2 | inclui na empresa de teste: ok
+  outra empresa: lê 0 | altera 0 | apaga 0 | inclui negado
+  service_role: lê 4 (linha da outra + linhas da empresa de teste)
+== sst_plano_acao
+  anon: lê de outra empresa 0 | lê da empresa de teste 0 | inclui negado
+  sem_empresa: lê de outra empresa 0 | lê da empresa de teste 0 | inclui na empresa de teste: negado
+  teste_ativo: lê de outra empresa 0 | lê da empresa de teste 1 | inclui na empresa de teste: ok
+  teste_inativo: lê de outra empresa 0 | lê da empresa de teste 2 | inclui na empresa de teste: ok
+  outra empresa: lê 0 | altera 0 | apaga 0 | inclui negado
+  service_role: lê 4 (linha da outra + linhas da empresa de teste)
+== sst_documento_historico
+  anon: lê de outra empresa 0 | lê da empresa de teste 0 | inclui negado
+  sem_empresa: lê de outra empresa 0 | lê da empresa de teste 0 | inclui na empresa de teste: negado
+  teste_ativo: lê de outra empresa 0 | lê da empresa de teste 1 | inclui na empresa de teste: ok
+  teste_inativo: lê de outra empresa 0 | lê da empresa de teste 2 | inclui na empresa de teste: ok
+  outra empresa: lê 0 | altera 0 | apaga 0 | inclui negado
+  service_role: lê 4 (linha da outra + linhas da empresa de teste)
+linhas: inventario=0 plano=0 historico=0
+
+### 5. Casos extras: WITH CHECK, service_role, super admin
+ERROR:  RESULTADO CASOS EXTRAS (tudo desfeito):
+== sst_inventario_riscos
+  ativo inclui na própria: ok | move para outra empresa: negado (WITH CHECK ok) | altera a própria: 1 | apaga a própria: 1
+  service_role inclui em outra: ok | altera: 1 | apaga: 1
+  super admin sem empresa ativa: lê 0 | com empresa de teste ativa: lê da teste 1, da outra 0
+== sst_plano_acao
+  ativo inclui na própria: ok | move para outra empresa: negado (WITH CHECK ok) | altera a própria: 1 | apaga a própria: 1
+  service_role inclui em outra: ok | altera: 1 | apaga: 1
+  super admin sem empresa ativa: lê 0 | com empresa de teste ativa: lê da teste 1, da outra 0
+== sst_documento_historico
+  ativo inclui na própria: ok | move para outra empresa: negado (WITH CHECK ok) | altera a própria: 1 | apaga a própria: 1
+  service_role inclui em outra: ok | altera: 1 | apaga: 1
+  super admin sem empresa ativa: lê 0 | com empresa de teste ativa: lê da teste 1, da outra 0
+linhas: inventario=0 plano=0 historico=0
+
+### 6. Segunda aplicação (a trava deve barrar)
+ERROR:  Políticas de sst_inventario_riscos mudaram desde a auditoria. Nada foi alterado.
+ASSINATURAS: politicas_todas=a73e0b5708f8f4dd1ed6849fdae4daed | outras_politicas=bb692dc33b982ac316d2bd71f7941bca | grants=b001cfe60ab366044b47d77d9c7c8ce8 | acl_funcoes=d7d06a73714a9b7d389e9032ebb03e9b
+
+### 7. Rollback
+rollback sem erro
+sst_documento_historico | Usuários podem editar historico | ALL | public | USING true | CHECK (nenhum: usa o USING)
+sst_documento_historico | Usuários podem ver historico | SELECT | public | USING true | CHECK (nenhum: usa o USING)
+sst_inventario_riscos | Usuários podem editar inventário | ALL | public | USING true | CHECK (nenhum: usa o USING)
+sst_inventario_riscos | Usuários podem ver inventário | SELECT | public | USING true | CHECK (nenhum: usa o USING)
+sst_plano_acao | Usuários podem editar plano | ALL | public | USING true | CHECK (nenhum: usa o USING)
+sst_plano_acao | Usuários podem ver plano | SELECT | public | USING true | CHECK (nenhum: usa o USING)
+ASSINATURAS APÓS ROLLBACK: politicas_todas=202d798971585d0425034c35870814c4 | outras_politicas=bb692dc33b982ac316d2bd71f7941bca | grants=b001cfe60ab366044b47d77d9c7c8ce8 | acl_funcoes=d7d06a73714a9b7d389e9032ebb03e9b
+linhas: inventario=0 plano=0 historico=0
+
+### 8. Teste por perfil APÓS o rollback (deve voltar ao estado do passo 2)
+ERROR:  RESULTADO BLOCO 2 (tudo desfeito):
+== sst_inventario_riscos
+  anon: lê de outra empresa 1 | lê da empresa de teste 1 | inclui PERMITIDO
+  sem_empresa: lê de outra empresa 1 | lê da empresa de teste 2 | inclui na empresa de teste: ok
+  teste_ativo: lê de outra empresa 1 | lê da empresa de teste 3 | inclui na empresa de teste: ok
+  teste_inativo: lê de outra empresa 1 | lê da empresa de teste 4 | inclui na empresa de teste: ok
+  outra empresa: lê 1 | altera 1 | apaga 1 | inclui PERMITIDO
+  service_role: lê 5 (linha da outra + linhas da empresa de teste)
+== sst_plano_acao
+  anon: lê de outra empresa 1 | lê da empresa de teste 1 | inclui PERMITIDO
+  sem_empresa: lê de outra empresa 1 | lê da empresa de teste 2 | inclui na empresa de teste: ok
+  teste_ativo: lê de outra empresa 1 | lê da empresa de teste 3 | inclui na empresa de teste: ok
+  teste_inativo: lê de outra empresa 1 | lê da empresa de teste 4 | inclui na empresa de teste: ok
+  outra empresa: lê 1 | altera 1 | apaga 1 | inclui PERMITIDO
+  service_role: lê 5 (linha da outra + linhas da empresa de teste)
+== sst_documento_historico
+  anon: lê de outra empresa 1 | lê da empresa de teste 1 | inclui PERMITIDO
+  sem_empresa: lê de outra empresa 1 | lê da empresa de teste 2 | inclui na empresa de teste: ok
+  teste_ativo: lê de outra empresa 1 | lê da empresa de teste 3 | inclui na empresa de teste: ok
+  teste_inativo: lê de outra empresa 1 | lê da empresa de teste 4 | inclui na empresa de teste: ok
+  outra empresa: lê 1 | altera 1 | apaga 1 | inclui PERMITIDO
+  service_role: lê 5 (linha da outra + linhas da empresa de teste)
+linhas: inventario=0 plano=0 historico=0
+
+### 9. Falha proposital no meio do teste
+ERROR:  division by zero
+PL/pgSQL function inline_code_block line 94 at PERFORM
+linhas: inventario=0 plano=0 historico=0
