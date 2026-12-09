@@ -2,7 +2,7 @@
 -- BLOCO 2 — Fecha as três tabelas do SST Express para quem é de fora
 -- =============================================================================
 --
--- ⚠️  AGUARDANDO APROVAÇÃO. NÃO APLICAR antes do OK do responsável.
+-- APLICADA em 09/12/2026 (23:21 UTC), com aprovação expressa do responsável.
 --
 -- Falha C2 (auditoria de 09/12/2026): as tabelas
 --   sst_inventario_riscos, sst_plano_acao, sst_documento_historico
@@ -30,7 +30,8 @@
 --
 -- service_role (servidor) ignora RLS e continua com acesso total.
 --
--- Desfazer: supabase/pendentes/BLOCO2_ROLLBACK.sql
+-- Desfazer: supabase/rollback/20261209232135_bloco2_sst_express_politicas.sql
+-- (reabre a falha C2 — só em emergência)
 -- =============================================================================
 
 BEGIN;

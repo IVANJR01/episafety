@@ -14,7 +14,6 @@ há a chave pública, que lê e grava linhas mas não altera estrutura).
 | `DIAGNOSTICO_INSPECOES_CG3.sql` | **Só consulta, não altera nada.** Mostra o que existe de verdade: inspeções por empresa e por local, quais têm foto, fotos no Storage e obras cadastradas. Rode primeiro. |
 | `FOTOS_INSPECOES_CG3.sql` | Grava as 22 fotos das inspeções da CG3, recuperadas de dentro do relatório em PDF. Cada imagem vai no próprio registro (campo `foto_antes`), que a tela e o PDF já sabem exibir. Só preenche quem está sem foto. |
 | `RESTAURAR_INSPECOES_BARROCAS.sql` | Grava as **22 inspeções** da CG3 (Barrocas 6, Alojamento Alto Rodrigues 9, Mossoró 5, Estreito 2) na CG3 ENGENHARIA. O texto veio do relatório original em PDF de 07/07/2026, não da cópia do código — que tinha só 15 e não trazia a nº 22, de Barrocas. As 22 fotos "ANTES" também foram recuperadas do PDF e entregues em arquivo à parte; precisam ser anexadas pela tela. |
-| `BLOCO2_SST_EXPRESS_POLITICAS.sql` | ⚠️ **AGUARDANDO APROVAÇÃO — não aplicar.** Fecha as 3 tabelas do SST Express (inventário, plano de ação, histórico) para visitante e para outras empresas (correção C2). Desfazer: `BLOCO2_ROLLBACK.sql`. |
 
 > O bucket `solicitacoes-materiais-imagens` já foi criado (confirmado no banco
 > em 29/07), então `APLICAR_BUCKET_IMAGENS.sql` saiu daqui.
@@ -36,6 +35,7 @@ entender que ainda falta rodar alguma coisa.
 | 29/07/2026 | `20260729120000_solicitacoes_materiais_rls_empresa_ativa.sql` | RLS da solicitação de materiais alinhada ao modelo de empresa ativa |
 | 29/07/2026 | `20260729180000_bucket_solicitacoes_materiais_imagens.sql` | Criou o bucket das imagens da solicitação de materiais |
 | 09/12/2026 | `20261209224956_bloco1_revogar_funcoes_abertas.sql` | Bloco 1 (C1): tirou de visitantes e usuários logados a execução de 6 funções perigosas. Desfazer: `supabase/rollback/` |
+| 09/12/2026 | `20261209232135_bloco2_sst_express_politicas.sql` | Bloco 2 (C2): SST Express (inventário, plano de ação, histórico) só para logado na empresa ativa. Desfazer: `supabase/rollback/` |
 
 ## Quando surgir uma nova
 
