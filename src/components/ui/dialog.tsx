@@ -69,7 +69,12 @@ const DialogHeader = ({ className, ...props }: React.HTMLAttributes<HTMLDivEleme
   <div
     className={cn(
       // No mobile: header fica sticky no topo com fundo opaco.
-      "sticky top-0 z-10 -mx-4 -mt-4 flex flex-col space-y-1.5 border-b bg-background px-4 py-3 text-center",
+      //
+      // `-top-4` é o par do `-mt-4`, como no rodapé: o sticky ancora na caixa
+      // de PADDING do diálogo, então com `top-0` o cabeçalho era empurrado
+      // 1rem para baixo da sua posição e cobria a primeira linha do
+      // formulário (o rótulo do primeiro campo aparecia cortado).
+      "sticky -top-4 z-10 -mx-4 -mt-4 flex flex-col space-y-1.5 border-b bg-background px-4 py-3 text-center",
       "sm:static sm:mx-0 sm:mt-0 sm:border-0 sm:p-0 sm:text-left",
       className,
     )}

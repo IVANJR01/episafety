@@ -259,8 +259,10 @@ export function ordenarPorCodigoGes<T extends { id: string; nome?: string | null
   const peso = (s: T) => {
     const codigo = limpo(codigoDoItem(s.id));
     if (!codigo) return Number.POSITIVE_INFINITY;
-    const n = Number(codigo);
-    return Number.isFinite(n) ? n : Number.MAX_SAFE_INTEGER;
+    // "03" e "GES-03" são o mesmo número: a tela do setor gravava com o
+    // prefixo, e sem reconhecê-lo a lista saía em ordem de nome.
+    const m = codigo.match(/^(?:GES[\s-]*)?(\d+)$/i);
+    return m ? Number(m[1]) : Number.MAX_SAFE_INTEGER;
   };
   return [...(itens || [])].sort((a, b) => {
     const pa = peso(a); const pb = peso(b);
@@ -302,4 +304,20 @@ export function nomesUnicos(nomes?: (string | null | undefined)[]): string[] {
     saida.push(nome);
   }
   return saida;
+}
+
+/**
+ * O código do próximo grupo: "GES-" + o maior número já usado + 1.
+ *
+ * Os códigos gravados vêm em dois formatos ("03" e "GES-03"), porque a tela
+ * de GES e a do setor numeravam cada uma do seu jeito. Os dois contam para a
+ * sequência, senão o grupo novo repetiria um número que já existe.
+ */
+export function proximoCodigoGes(codigos?: (string | null | undefined)[]): string {
+  const maior = (codigos || []).reduce((max, c) => {
+    // O último grupo de dígitos: "GES-03" → 3, "03" → 3.
+    const n = Number(String(c ?? "").match(/(\d+)\D*$/)?.[1] ?? 0);
+    return Number.isFinite(n) && n > max ? n : max;
+  }, 0);
+  return `GES-${String(maior + 1).padStart(2, "0")}`;
 }

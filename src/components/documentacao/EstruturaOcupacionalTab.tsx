@@ -17,7 +17,7 @@ import { EnderecoEstruturado, formatarEndereco } from "@/types/sst";
 import { mensagemErro } from "@/lib/erroSupabase";
 import { caracteristicasAmbiente, ordenarPorCodigoGes } from "@/lib/sstEstrutura";
 import { exportarFuncoes } from "@/lib/exportarFuncoes";
-import { GruposDoSetorDialog } from "./GruposDoSetorDialog";
+import { GesFormDialog } from "./GesFormDialog";
 import { GesExposicoesTab } from "./GesExposicoesTab";
 import { Building2, LayoutGrid, Workflow, Briefcase, Layers, ClipboardPaste, Plus, Edit2, Loader2, Trash2, AlertTriangle, Users, Download, Sparkles, FolderOpen, ChevronLeft, ChevronRight, ListTree, AlertCircle } from "lucide-react";
 
@@ -253,18 +253,11 @@ export function EstruturaOcupacionalTab({ only, abaInicial }: EstruturaProps = {
     }
   }, [searchParams, abaInicial, only]);
 
-  // Modal de GES criado e gerido dentro do Setor
-  const [openGesSetorModal, setOpenGesSetorModal] = useState(false);
-  const [gesSetorFormData, setGesSetorFormData] = useState<{
-    id?: string;
-    codigo: string;
-    nome: string;
-    descricao?: string;
-    setor_id: string;
-  }>({ codigo: "", nome: "", descricao: "", setor_id: "" });
-  const [gesSetorFuncoesSelecionadas, setGesSetorFuncoesSelecionadas] = useState<string[]>([]);
-  const [salvandoGesSetor, setSalvandoGesSetor] = useState(false);
-  const [erroGesSetor, setErroGesSetor] = useState("");
+  // Formulário de grupo (GES) aberto de dentro do setor. É o MESMO
+  // formulário da aba GES — antes eram dois, com regras diferentes.
+  const [formGes, setFormGes] = useState<{ aberto: boolean; ges: any | null; setorId: string | null }>({
+    aberto: false, ges: null, setorId: null,
+  });
 
   /**
    * Com `only`, a seção vem SEMPRE da prop — nunca do estado.
@@ -292,8 +285,6 @@ export function EstruturaOcupacionalTab({ only, abaInicial }: EstruturaProps = {
     id: "",
     nome: "",
   });
-
-  const [setorDosGrupos, setSetorDosGrupos] = useState<{ id: string; nome: string } | null>(null);
 
   // Cadastro de funções em lote: digitar oito cargos um a um, abrindo e
   // fechando o mesmo formulário, é o tipo de trabalho que a tela devia poupar.
@@ -613,111 +604,27 @@ export function EstruturaOcupacionalTab({ only, abaInicial }: EstruturaProps = {
     }
   };
 
-  const abrirModalGesSetor = (setorId: string, ges?: any) => {
-    setErroGesSetor("");
-    if (ges) {
-      const funcs = (gheFuncoes as any[])
-        .filter((v) => v.ghe_id === ges.id && v.funcao_id)
-        .map((v) => v.funcao_id);
-      setGesSetorFormData({
-        id: ges.id,
-        codigo: ges.codigo || "",
-        nome: ges.nome || "",
-        descricao: ges.criterio_agrupamento || ges.descricao || "",
-        setor_id: setorId,
-      });
-      setGesSetorFuncoesSelecionadas(funcs);
-    } else {
-      const proximoNum = gesList.reduce((max: number, g: any) => {
-        const num = Number(String(g.codigo || "").replace(/\D/g, ""));
-        return isNaN(num) ? max : Math.max(max, num);
-      }, 0) + 1;
-      const codigoSugerido = `GES-${String(proximoNum).padStart(2, "0")}`;
-      const setorNome = setores.find((s) => s.id === setorId)?.nome || "";
+  const abrirGesDoSetor = (setorId: string, ges?: any) =>
+    setFormGes({ aberto: true, ges: ges ?? null, setorId });
 
-      setGesSetorFormData({
-        codigo: codigoSugerido,
-        nome: `GES ${setorNome}`,
-        descricao: `Trabalhadores do setor ${setorNome}, expostos às mesmas condições ambientais e operacionais.`,
-        setor_id: setorId,
-      });
-      const funcoesDesteSetor = funcoes.filter((f: any) => f.setor_id === setorId).map((f: any) => f.id);
-      setGesSetorFuncoesSelecionadas(funcoesDesteSetor);
-    }
-    setOpenGesSetorModal(true);
-  };
-
-  const handleSalvarGesSetor = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setErroGesSetor("");
-
-    const nomeTrim = (gesSetorFormData.nome || "").trim();
-    if (!nomeTrim) {
-      setErroGesSetor("O nome do GES é obrigatório.");
-      return;
-    }
-    const codigoTrim = (gesSetorFormData.codigo || "").trim();
-    if (!codigoTrim) {
-      setErroGesSetor("O código do GES é obrigatório.");
-      return;
-    }
-
-    // Regra de Unicidade: no mesmo setor, não permitir duplicar código ou nome
-    const vinculosDesteSetor = (gheSetores as any[]).filter((v) => v.setor_id === gesSetorFormData.setor_id);
-    const gesExistentesNoSetor = vinculosDesteSetor
-      .map((v) => gesList.find((g: any) => g.id === v.ghe_id))
-      .filter(Boolean);
-
-    const duplicadoNome = gesExistentesNoSetor.find(
-      (g: any) => g.id !== gesSetorFormData.id && normalizar(g.nome) === normalizar(nomeTrim),
-    );
-    if (duplicadoNome) {
-      setErroGesSetor(`Já existe um GES chamado "${nomeTrim}" neste setor.`);
-      return;
-    }
-
-    const duplicadoCodigo = gesExistentesNoSetor.find(
-      (g: any) => g.id !== gesSetorFormData.id && normalizar(g.codigo) === normalizar(codigoTrim),
-    );
-    if (duplicadoCodigo) {
-      setErroGesSetor(`O código "${codigoTrim}" já está em uso neste setor.`);
-      return;
-    }
-
-    setSalvandoGesSetor(true);
-    try {
-      const setorNome = setores.find((s) => s.id === gesSetorFormData.setor_id)?.nome || "";
-      const salvo: any = await saveGes({
-        id: gesSetorFormData.id,
-        codigo: codigoTrim,
-        nome: nomeTrim,
-        criterio_agrupamento: gesSetorFormData.descricao || null,
-        _silencioso: false,
-      } as any);
-
-      await vincularGesSetor({
-        ges_id: salvo.id,
-        setor_id: gesSetorFormData.setor_id,
-        nome: setorNome,
-      });
-
-      await definirFuncoesDoGes({
-        ges_id: salvo.id,
-        funcao_ids: gesSetorFuncoesSelecionadas,
-      });
-
-      toast({
-        title: "GES salvo com sucesso!",
-        description: `${codigoTrim} — ${nomeTrim} configurado para o setor ${setorNome}.`,
-      });
-      setOpenGesSetorModal(false);
-    } catch (err) {
-      console.error(err);
-      setErroGesSetor(mensagemErro(err, "GES"));
-    } finally {
-      setSalvandoGesSetor(false);
-    }
-  };
+  /** Códigos dos GES de cada setor: pelo vínculo do setor ou pelas funções dele. */
+  const codigosGesPorSetor = useMemo(() => {
+    const setorDaFuncao = new Map((funcoes as any[]).map((f) => [f.id, f.setor_id]));
+    const ids = new Map<string, Set<string>>();
+    const add = (sid?: string | null, gid?: string | null) => {
+      if (!sid || !gid) return;
+      if (!ids.has(sid)) ids.set(sid, new Set());
+      ids.get(sid)!.add(gid);
+    };
+    (gheSetores as any[]).forEach((v) => add(v.setor_id, v.ghe_id));
+    (gheFuncoes as any[]).forEach((v) => add(setorDaFuncao.get(v.funcao_id), v.ghe_id));
+    const mapa = new Map<string, string[]>();
+    ids.forEach((gids, sid) => {
+      const cods = (gesList as any[]).filter((g) => gids.has(g.id)).map((g) => g.codigo || "GES");
+      if (cods.length) mapa.set(sid, cods.sort((a, b) => a.localeCompare(b, "pt-BR", { numeric: true })));
+    });
+    return mapa;
+  }, [funcoes, gheSetores, gheFuncoes, gesList]);
 
   const handleExcluirGesDoSetor = (gesId: string, gesNome: string) => {
     setDeleteConfirm({
@@ -904,270 +811,185 @@ export function EstruturaOcupacionalTab({ only, abaInicial }: EstruturaProps = {
               if (!setorAtual) return null;
               
               const ambienteAtual = ambientes.find(a => a.id === setorAtual.ambiente_id);
-              const processosDoSetor = processos.filter(p => p.setor_id === setorDetalheId);
               const funcoesDoSetor = funcoes.filter(f => f.setor_id === setorDetalheId);
-              const vinculos = (gheSetores as any[]).filter((v) => v.setor_id === setorDetalheId);
-              const gesDoSetor = vinculos
-                .map((v) => gesList.find((g: any) => g.id === v.ghe_id))
-                .filter(Boolean);
+              // Os grupos do setor: os ligados a ele e os que têm alguma função
+              // dele. Só pelo vínculo, um grupo criado na aba GES com funções
+              // deste setor não aparecia aqui.
+              const idsFuncoesDoSetor = new Set(funcoesDoSetor.map((f: any) => f.id));
+              const idsGes = new Set<string>([
+                ...(gheSetores as any[]).filter((v) => v.setor_id === setorDetalheId).map((v) => v.ghe_id),
+                ...(gheFuncoes as any[]).filter((v) => idsFuncoesDoSetor.has(v.funcao_id)).map((v) => v.ghe_id),
+              ]);
+              const gesDoSetor = ordenarPorCodigoGes(
+                (gesList as any[]).filter((g) => idsGes.has(g.id)),
+                (id) => (gesList as any[]).find((g: any) => g.id === id)?.codigo,
+              );
+              const gesDaFuncao = (fid: string) => {
+                const v = (gheFuncoes as any[]).find((x) => x.funcao_id === fid);
+                return v ? (gesList as any[]).find((g) => g.id === v.ghe_id) : null;
+              };
+              const semGes = funcoesDoSetor.filter((f: any) => !gesDaFuncao(f.id)).length;
 
               const totalTrabalhadoresSetor = contagemTrabalhadoresPorSetor.get(normalizar(setorAtual.nome)) || 0;
 
               return (
                 <div className="space-y-6 animate-in fade-in duration-300">
-                  {/* Navegação de retorno e cabeçalho do Setor */}
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b pb-4">
-                    <div className="space-y-1">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => setSetorDetalheId(null)}
-                        className="-ml-2 text-muted-foreground hover:text-foreground h-8 px-2 gap-1"
-                      >
-                        <ChevronLeft className="w-4 h-4" /> Voltar para Setores
-                      </Button>
-                      <div className="flex items-center gap-2.5 pt-1">
-                        <div className="p-2 bg-primary/10 rounded-lg text-primary">
-                          <LayoutGrid className="w-5 h-5" />
-                        </div>
-                        <div>
-                          <h2 className="text-xl font-bold tracking-tight text-foreground">{setorAtual.nome}</h2>
-                          <div className="flex items-center gap-2 text-xs text-muted-foreground mt-0.5">
-                            <span className="font-medium text-foreground">{gesDoSetor.length} {gesDoSetor.length === 1 ? "GES" : "GES"}</span>
-                            <span>·</span>
-                            <span className="font-medium text-foreground">{funcoesDoSetor.length} {funcoesDoSetor.length === 1 ? "função" : "funções"}</span>
-                            <span>·</span>
-                            <span className="font-medium text-foreground">{totalTrabalhadoresSetor} {totalTrabalhadoresSetor === 1 ? "colaborador" : "colaboradores"}</span>
-                          </div>
-                        </div>
+                  {/* Cabeçalho: voltar, nome, números e um botão só. */}
+                  <div className="space-y-2 border-b pb-4">
+                    <Button
+                      variant="ghost" size="sm"
+                      onClick={() => setSetorDetalheId(null)}
+                      className="-ml-2 h-8 gap-1 px-2 text-muted-foreground hover:text-foreground"
+                    >
+                      <ChevronLeft className="w-4 h-4" /> Setores
+                    </Button>
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <h2 className="text-xl font-bold tracking-tight text-foreground">{setorAtual.nome}</h2>
+                        <p className="mt-0.5 text-xs text-muted-foreground">
+                          {gesDoSetor.length} GES · {funcoesDoSetor.length} {funcoesDoSetor.length === 1 ? "função" : "funções"} · {totalTrabalhadoresSetor} {totalTrabalhadoresSetor === 1 ? "colaborador" : "colaboradores"}
+                        </p>
                       </div>
-                    </div>
-                    <div className="flex items-center gap-2">
                       <Button variant="outline" size="sm" onClick={() => handleOpenModal("setor", setorAtual)}>
-                        <Edit2 className="w-4 h-4 mr-1.5" /> Editar Nome do Setor
+                        <Edit2 className="w-4 h-4 mr-1.5" /> Editar setor
                       </Button>
                     </div>
                   </div>
 
-                  {/* BLOCO 1: GES DO SETOR (O Coração da Estrutura) */}
-                  <div className="space-y-3">
+                  {/* 1. GRUPOS (GES) */}
+                  <section className="space-y-2">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <h3 className="text-base font-bold text-foreground flex items-center gap-2">
-                          <Layers className="w-4 h-4 text-primary" />
-                          GES deste Setor
-                          <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-semibold text-muted-foreground">
-                            {gesDoSetor.length}
-                          </span>
-                        </h3>
-                        <p className="text-xs text-muted-foreground">
-                          Grupos de Exposição Similar específicos de {setorAtual.nome}.
-                        </p>
-                      </div>
-                      <Button onClick={() => abrirModalGesSetor(setorAtual.id)} size="sm">
-                        <Plus className="w-4 h-4 mr-1" /> Novo GES neste Setor
+                      <h3 className="flex items-center gap-2 font-semibold text-foreground">
+                        <Layers className="w-4 h-4 text-primary" /> Grupos de exposição (GES)
+                      </h3>
+                      <Button onClick={() => abrirGesDoSetor(setorAtual.id)} size="sm">
+                        <Plus className="w-4 h-4 mr-1" /> Novo GES
                       </Button>
                     </div>
 
                     {gesDoSetor.length === 0 ? (
-                      <Card className="border-dashed p-6 text-center bg-muted/20">
-                        <div className="max-w-md mx-auto space-y-2.5">
-                          <Layers className="w-8 h-8 text-muted-foreground/40 mx-auto" />
-                          <h4 className="font-semibold text-sm text-foreground">Nenhum GES cadastrado para {setorAtual.nome}</h4>
-                          <p className="text-xs text-muted-foreground">
-                            O setor existe perfeitamente sem GES. Quando quiser definir riscos e exposições, crie o primeiro grupo e selecione as funções expostas.
-                          </p>
-                          <Button onClick={() => abrirModalGesSetor(setorAtual.id)} size="sm" className="mt-1">
-                            <Plus className="w-4 h-4 mr-1" /> Criar Primeiro GES
-                          </Button>
-                        </div>
+                      <Card className="border-dashed p-6 text-center text-sm text-muted-foreground">
+                        Nenhum GES ainda. Clique em “Novo GES” e marque as funções.
                       </Card>
                     ) : (
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      <Card className="divide-y overflow-hidden">
                         {gesDoSetor.map((ges: any) => {
-                          const funcsIds = new Set(
-                            (gheFuncoes as any[])
-                              .filter((v) => v.ghe_id === ges.id && v.funcao_id)
-                              .map((v) => v.funcao_id),
-                          );
-                          const funcoesDesteGes = funcoes.filter((f: any) => funcsIds.has(f.id));
+                          const funcoesDesteGes = funcoes.filter((f: any) =>
+                            (gheFuncoes as any[]).some((v) => v.ghe_id === ges.id && v.funcao_id === f.id));
                           const trabalhadoresDesteGes = contagemTrabalhadoresPorGes.get(ges.id) || Number(ges.trabalhadores || 0);
-
                           return (
-                            <Card key={ges.id} className="border hover:border-primary/50 transition-all p-3.5 space-y-2.5">
-                              <div className="flex items-start justify-between gap-2">
-                                <div className="space-y-1 min-w-0">
-                                  <div className="flex items-center gap-1.5 flex-wrap">
-                                    <Badge variant="outline" className="font-mono text-xs font-bold text-primary border-primary/30">
-                                      {ges.codigo || "GES"}
+                            <div key={ges.id} className="flex flex-col gap-2 p-3 sm:flex-row sm:items-center sm:gap-4">
+                              <div className="min-w-0 flex-1 space-y-1">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="font-mono text-xs font-semibold text-primary">{ges.codigo || "GES"}</span>
+                                  <span className="font-semibold text-foreground break-words">{ges.nome}</span>
+                                  {funcoesDesteGes.length === 0 && (
+                                    <Badge variant="outline" className="border-red-200 bg-red-50 text-[11px] font-normal text-red-700">
+                                      Sem funções
                                     </Badge>
-                                    <h4 className="font-bold text-sm text-foreground truncate">{ges.nome}</h4>
-                                  </div>
-                                  <div className="flex items-center gap-3 text-xs text-muted-foreground">
-                                    <span className="flex items-center gap-1">
-                                      <Briefcase className="w-3.5 h-3.5" />
-                                      {funcoesDesteGes.length} {funcoesDesteGes.length === 1 ? "função" : "funções"}
-                                    </span>
-                                    <span>·</span>
-                                    <span className="flex items-center gap-1 font-medium text-foreground">
-                                      <Users className="w-3.5 h-3.5 text-primary" />
-                                      {trabalhadoresDesteGes} {trabalhadoresDesteGes === 1 ? "trabalhador" : "trabalhadores"}
-                                    </span>
-                                  </div>
+                                  )}
                                 </div>
-                                <div className="flex items-center gap-1 shrink-0">
-                                  <Button
-                                    variant="ghost"
-                                    size="sm"
-                                    onClick={() => navigate(`/cadastro/ghe/${ges.id}/estrutura`)}
-                                    title="Estrutura de perigos, riscos e EPIs deste GES"
-                                    className="h-8 w-8 p-0"
-                                  >
-                                    <ListTree className="w-4 h-4 text-primary" />
-                                  </Button>
-                                  <Button
-                                    variant="ghost"
-                                    size="sm"
-                                    onClick={() => abrirModalGesSetor(setorAtual.id, ges)}
-                                    title="Editar nome e funções deste GES"
-                                    className="h-8 w-8 p-0"
-                                  >
-                                    <Edit2 className="w-4 h-4 text-muted-foreground" />
-                                  </Button>
-                                  <Button
-                                    variant="ghost"
-                                    size="sm"
-                                    onClick={() => handleExcluirGesDoSetor(ges.id, ges.nome)}
-                                    title="Excluir este GES"
-                                    className="h-8 w-8 p-0 text-destructive hover:text-destructive"
-                                  >
-                                    <Trash2 className="w-4 h-4" />
-                                  </Button>
-                                </div>
+                                <p className="text-xs text-muted-foreground">
+                                  {funcoesDesteGes.length > 0
+                                    ? funcoesDesteGes.map((f: any) => f.nome).join(", ")
+                                    : "Edite e marque as funções deste grupo."}
+                                  {trabalhadoresDesteGes > 0 && <> · <span className="text-foreground">{trabalhadoresDesteGes} trab.</span></>}
+                                </p>
                               </div>
-
-                              {/* Funções do GES */}
-                              <div className="pt-2 border-t text-xs">
-                                <span className="text-muted-foreground block text-[11px] mb-1">Funções vinculadas:</span>
-                                {funcoesDesteGes.length === 0 ? (
-                                  <span className="text-amber-600 italic">Nenhuma função vinculada a este GES.</span>
-                                ) : (
-                                  <div className="flex flex-wrap gap-1">
-                                    {funcoesDesteGes.map((f: any) => (
-                                      <span key={f.id} className="inline-block bg-muted px-2 py-0.5 rounded text-[11px] text-foreground">
-                                        {f.nome}
-                                      </span>
-                                    ))}
-                                  </div>
-                                )}
+                              <div className="flex shrink-0 items-center gap-1">
+                                <Button
+                                  variant="outline" size="sm" className="h-8 gap-1.5 text-xs"
+                                  onClick={() => navigate(`/cadastro/ghe/${ges.id}/estrutura`)}
+                                >
+                                  <ListTree className="h-3.5 w-3.5" /> Riscos e EPIs
+                                </Button>
+                                <Button variant="ghost" size="sm" className="h-8 w-8 p-0" title="Editar GES" aria-label="Editar GES"
+                                  onClick={() => abrirGesDoSetor(setorAtual.id, ges)}>
+                                  <Edit2 className="h-4 w-4 text-muted-foreground" />
+                                </Button>
+                                <Button variant="ghost" size="sm" className="h-8 w-8 p-0" title="Excluir GES" aria-label="Excluir GES"
+                                  onClick={() => handleExcluirGesDoSetor(ges.id, ges.nome)}>
+                                  <Trash2 className="h-4 w-4 text-red-600" />
+                                </Button>
                               </div>
-                            </Card>
+                            </div>
                           );
                         })}
-                      </div>
+                      </Card>
                     )}
-                  </div>
+                  </section>
 
-                  {/* BLOCO 2: FUNÇÕES DO SETOR */}
-                  <div className="space-y-3 pt-4 border-t">
+                  {/* 2. FUNÇÕES */}
+                  <section className="space-y-2">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
-                        <h3 className="text-base font-bold text-foreground flex items-center gap-2">
-                          <Briefcase className="w-4 h-4 text-primary" />
-                          Funções do Setor
-                          <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-semibold text-muted-foreground">
-                            {funcoesDoSetor.length}
-                          </span>
+                        <h3 className="flex items-center gap-2 font-semibold text-foreground">
+                          <Briefcase className="w-4 h-4 text-primary" /> Funções
                         </h3>
-                        <p className="text-xs text-muted-foreground">
-                          Cargos e funções alocados em {setorAtual.nome}.
-                        </p>
+                        {semGes > 0 && (
+                          <p className="text-xs text-amber-700">{semGes} sem GES — inclua num grupo acima.</p>
+                        )}
                       </div>
                       <Button
                         onClick={() => handleOpenModal("funcao", { setor_id: setorAtual.id })}
-                        variant="outline"
-                        size="sm"
+                        variant="outline" size="sm"
                       >
-                        <Plus className="w-4 h-4 mr-1" /> Nova Função neste Setor
+                        <Plus className="w-4 h-4 mr-1" /> Nova função
                       </Button>
                     </div>
 
                     {funcoesDoSetor.length === 0 ? (
-                      <Card className="border-dashed p-6 text-center bg-muted/10">
-                        <p className="text-xs text-muted-foreground">
-                          Nenhuma função cadastrada neste setor ainda. Clique em "Nova Função" para adicionar.
-                        </p>
+                      <Card className="border-dashed p-6 text-center text-sm text-muted-foreground">
+                        Nenhuma função neste setor.
                       </Card>
                     ) : (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                      <Card className="divide-y overflow-hidden">
                         {funcoesDoSetor.map((f: any) => {
-                          const vinculoGes = (gheFuncoes as any[]).find((v) => v.funcao_id === f.id);
-                          const gesDestaFuncao = vinculoGes ? gesList.find((g: any) => g.id === vinculoGes.ghe_id) : null;
-
+                          const g = gesDaFuncao(f.id);
                           return (
-                            <Card key={f.id} className="p-3 flex items-center justify-between gap-2 border">
-                              <div className="min-w-0 space-y-0.5">
-                                <span className="font-semibold text-xs text-foreground block truncate">{f.nome}</span>
-                                <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
-                                  {f.cbo && <span>CBO: {f.cbo}</span>}
-                                  {gesDestaFuncao ? (
-                                    <Badge variant="outline" className="text-[10px] py-0 px-1.5 font-mono text-primary">
-                                      {gesDestaFuncao.codigo || gesDestaFuncao.nome}
-                                    </Badge>
-                                  ) : (
-                                    <span className="text-amber-600 text-[10px]">Sem GES</span>
-                                  )}
-                                </div>
+                            <div key={f.id} className="flex items-center gap-3 px-3 py-2">
+                              <div className="min-w-0 flex-1">
+                                <span className="block truncate text-sm text-foreground">{f.nome}</span>
+                                {f.cbo && <span className="text-[11px] text-muted-foreground">CBO {f.cbo}</span>}
                               </div>
-                              <div className="flex items-center gap-1 shrink-0">
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  onClick={() => handleOpenModal("funcao", f)}
-                                  className="h-7 w-7 p-0"
-                                  title="Editar função"
-                                >
-                                  <Edit2 className="w-3.5 h-3.5 text-muted-foreground" />
+                              {g ? (
+                                <span className="shrink-0 font-mono text-[11px] text-primary">{g.codigo || "GES"}</span>
+                              ) : (
+                                <span className="shrink-0 text-[11px] text-amber-700">Sem GES</span>
+                              )}
+                              <div className="flex shrink-0 items-center">
+                                <Button variant="ghost" size="sm" className="h-7 w-7 p-0" title="Editar função" aria-label="Editar função"
+                                  onClick={() => handleOpenModal("funcao", f)}>
+                                  <Edit2 className="h-3.5 w-3.5 text-muted-foreground" />
                                 </Button>
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  onClick={() => setDeleteConfirm({ open: true, type: "funcao", id: f.id, nome: f.nome })}
-                                  className="h-7 w-7 p-0 text-destructive hover:text-destructive"
-                                  title="Excluir função"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
+                                <Button variant="ghost" size="sm" className="h-7 w-7 p-0" title="Excluir função" aria-label="Excluir função"
+                                  onClick={() => setDeleteConfirm({ open: true, type: "funcao", id: f.id, nome: f.nome })}>
+                                  <Trash2 className="h-3.5 w-3.5 text-red-600" />
                                 </Button>
                               </div>
-                            </Card>
+                            </div>
                           );
                         })}
-                      </div>
+                      </Card>
                     )}
-                  </div>
+                  </section>
 
-                  {/* BLOCO 3: AMBIENTE E PROCESSOS (Opcional, em detalhes colapsáveis) */}
-                  <details className="border rounded-lg p-3 bg-muted/10 text-xs text-muted-foreground group">
-                    <summary className="font-semibold text-foreground cursor-pointer flex items-center justify-between">
-                      <span>Ambiente físico e processos do setor (Opcional)</span>
-                      <span className="text-[11px] text-primary group-open:rotate-180 transition-transform">▼</span>
-                    </summary>
-                    <div className="mt-3 space-y-3 pt-3 border-t">
-                      <div className="flex items-center justify-between">
-                        <span className="font-medium text-foreground">Ambiente de Trabalho:</span>
-                        <Button variant="ghost" size="sm" onClick={() => handleOpenModal("setor", setorAtual)} className="h-7 text-xs">
-                          <Edit2 className="w-3.5 h-3.5 mr-1" /> Editar Ambiente
-                        </Button>
-                      </div>
+                  {/* 3. AMBIENTE (opcional, fechado) */}
+                  <details className="rounded-lg border p-3 text-xs text-muted-foreground">
+                    <summary className="cursor-pointer font-medium text-foreground">Ambiente físico (opcional)</summary>
+                    <div className="mt-3 space-y-2">
                       {ambienteAtual ? (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-2.5 bg-background rounded border text-xs">
+                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                           <div><strong>Tipo:</strong> {ambienteAtual.tipo_ambiente || "Próprio"}</div>
-                          <div><strong>Pé-direito:</strong> {ambienteAtual.pe_direito ? `${ambienteAtual.pe_direito} m` : "Não informado"}</div>
-                          <div className="sm:col-span-2"><strong>Descrição:</strong> {ambienteAtual.descricao || "Não informada"}</div>
+                          <div><strong>Pé-direito:</strong> {ambienteAtual.pe_direito ? `${ambienteAtual.pe_direito} m` : "—"}</div>
+                          <div className="sm:col-span-2"><strong>Descrição:</strong> {ambienteAtual.descricao || "—"}</div>
                         </div>
                       ) : (
-                        <p className="italic">Nenhum detalhe físico de ambiente preenchido.</p>
+                        <p>Não preenchido.</p>
                       )}
+                      <Button variant="ghost" size="sm" onClick={() => handleOpenModal("setor", setorAtual)} className="h-7 px-2 text-xs">
+                        <Edit2 className="w-3.5 h-3.5 mr-1" /> Editar ambiente
+                      </Button>
                     </div>
                   </details>
                 </div>
@@ -1207,26 +1029,10 @@ export function EstruturaOcupacionalTab({ only, abaInicial }: EstruturaProps = {
                     rotulo: "GES",
                     classe: "whitespace-nowrap align-top",
                     celula: (set) => {
-                      const ids = new Set((gheSetores as any[])
-                        .filter((v) => v.setor_id === set.id).map((v) => v.ghe_id));
-                      const grupos = gesList.filter((g: any) => ids.has(g.id));
-                      if (!grupos.length) {
-                        return (
-                          <Badge variant="outline" className="text-amber-700 border-amber-300 bg-amber-50/50 text-[11px] font-normal">
-                            0 GES · Sem GES
-                          </Badge>
-                        );
-                      }
-                      return (
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <Badge variant="secondary" className="font-semibold text-xs">
-                            {grupos.length} {grupos.length === 1 ? "GES" : "GES"}
-                          </Badge>
-                          <span className="text-xs text-muted-foreground font-mono">
-                            ({grupos.map((g: any) => g.codigo || g.nome).join(", ")})
-                          </span>
-                        </div>
-                      );
+                      const cods = codigosGesPorSetor.get(set.id);
+                      return cods
+                        ? <span className="font-mono text-xs text-primary">{cods.join(", ")}</span>
+                        : <span className="text-xs text-amber-700">Sem GES</span>;
                     },
                   },
                   {
@@ -1256,12 +1062,13 @@ export function EstruturaOcupacionalTab({ only, abaInicial }: EstruturaProps = {
                       title="Abrir setor para gerenciar GES e Funções"
                     >
                       <FolderOpen className="w-3.5 h-3.5" />
-                      Abrir setor
+                      Abrir
                     </Button>
                     <Button
                       variant="ghost"
                       size="sm"
                       aria-label="Duplicar setor"
+                      title="Duplicar setor"
                       onClick={() => duplicarSetor(set.id)}
                       disabled={duplicandoId === set.id}
                       className="h-8 w-8 p-0"
@@ -1436,12 +1243,6 @@ export function EstruturaOcupacionalTab({ only, abaInicial }: EstruturaProps = {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-
-      <GruposDoSetorDialog
-        setor={setorDosGrupos}
-        open={!!setorDosGrupos}
-        onOpenChange={(aberto) => { if (!aberto) setSetorDosGrupos(null); }}
-      />
 
       {/* CONFIRMATION DIALOG DE EXCLUSÃO */}
       <AlertDialog open={deleteConfirm.open} onOpenChange={(open) => setDeleteConfirm({ ...deleteConfirm, open })}>
@@ -1812,124 +1613,12 @@ export function EstruturaOcupacionalTab({ only, abaInicial }: EstruturaProps = {
         </DialogContent>
       </Dialog>
 
-      <GruposDoSetorDialog
-        setor={setorDosGrupos}
-        open={!!setorDosGrupos}
-        onOpenChange={(open) => { if (!open) setSetorDosGrupos(null); }}
+      <GesFormDialog
+        open={formGes.aberto}
+        ges={formGes.ges}
+        setorId={formGes.setorId}
+        onOpenChange={(aberto) => setFormGes((f) => ({ ...f, aberto }))}
       />
-
-      {/* Modal de Criação e Edição de GES contextualizado no Setor */}
-      <Dialog open={openGesSetorModal} onOpenChange={setOpenGesSetorModal}>
-        <DialogContent className="sm:max-w-[550px]">
-          <DialogHeader>
-            <DialogTitle>
-              {gesSetorFormData.id ? "Editar GES" : "Novo GES"} — Setor {setores.find(s => s.id === gesSetorFormData.setor_id)?.nome}
-            </DialogTitle>
-            <DialogDescription>
-              Defina o código sequencial, nome do grupo e selecione as funções que compartilham as mesmas exposições.
-            </DialogDescription>
-          </DialogHeader>
-
-          <form onSubmit={handleSalvarGesSetor} className="space-y-4 pt-1">
-            {erroGesSetor && (
-              <div className="p-3 bg-destructive/10 border border-destructive/20 rounded-lg text-xs text-destructive flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0" />
-                <span>{erroGesSetor}</span>
-              </div>
-            )}
-
-            <div className="grid grid-cols-3 gap-3">
-              <div>
-                <Label htmlFor="gesCodigo" className="text-xs font-semibold">Código Interno *</Label>
-                <Input
-                  id="gesCodigo"
-                  value={gesSetorFormData.codigo}
-                  onChange={(e) => setGesSetorFormData({ ...gesSetorFormData, codigo: e.target.value })}
-                  placeholder="ex: GES-01"
-                  className="mt-1 font-mono text-xs"
-                  required
-                />
-              </div>
-              <div className="col-span-2">
-                <Label htmlFor="gesNome" className="text-xs font-semibold">Nome do GES *</Label>
-                <Input
-                  id="gesNome"
-                  value={gesSetorFormData.nome}
-                  onChange={(e) => setGesSetorFormData({ ...gesSetorFormData, nome: e.target.value })}
-                  placeholder="ex: Costura Produção"
-                  className="mt-1 text-xs"
-                  required
-                />
-              </div>
-            </div>
-
-            <div>
-              <Label htmlFor="gesDescricao" className="text-xs font-semibold">Descrição / Critério de Agrupamento</Label>
-              <Textarea
-                id="gesDescricao"
-                value={gesSetorFormData.descricao}
-                onChange={(e) => setGesSetorFormData({ ...gesSetorFormData, descricao: e.target.value })}
-                placeholder="Descreva as condições ou atividades compartilhadas pelo grupo..."
-                className="mt-1 text-xs"
-                rows={2}
-              />
-            </div>
-
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <Label className="text-xs font-semibold">
-                  Funções vinculadas ({gesSetorFuncoesSelecionadas.length} de {funcoes.filter((f: any) => f.setor_id === gesSetorFormData.setor_id).length} selecionadas)
-                </Label>
-                <span className="text-[11px] text-muted-foreground">Marque quem tem a mesma exposição</span>
-              </div>
-              <div className="max-h-48 overflow-y-auto border rounded-lg p-2 space-y-1 bg-muted/20">
-                {funcoes.filter((f: any) => f.setor_id === gesSetorFormData.setor_id).length === 0 ? (
-                  <p className="text-xs text-muted-foreground italic py-3 text-center">
-                    Nenhuma função cadastrada neste setor ainda. Você poderá adicioná-las e vinculá-las depois.
-                  </p>
-                ) : (
-                  funcoes.filter((f: any) => f.setor_id === gesSetorFormData.setor_id).map((f: any) => {
-                    const selecionada = gesSetorFuncoesSelecionadas.includes(f.id);
-                    return (
-                      <label
-                        key={f.id}
-                        className={`flex items-center gap-2.5 p-2 rounded-md text-xs cursor-pointer transition-colors ${
-                          selecionada ? "bg-primary/10 text-primary font-medium border border-primary/20" : "hover:bg-muted text-foreground"
-                        }`}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={selecionada}
-                          onChange={(e) => {
-                            if (e.target.checked) {
-                              setGesSetorFuncoesSelecionadas([...gesSetorFuncoesSelecionadas, f.id]);
-                            } else {
-                              setGesSetorFuncoesSelecionadas(gesSetorFuncoesSelecionadas.filter(id => id !== f.id));
-                            }
-                          }}
-                          className="rounded border-input text-primary focus:ring-primary h-4 w-4"
-                        />
-                        <span className="flex-1">{f.nome}</span>
-                        {f.cbo && <span className="text-[10px] text-muted-foreground font-mono">CBO {f.cbo}</span>}
-                      </label>
-                    );
-                  })
-                )}
-              </div>
-            </div>
-
-            <DialogFooter className="gap-2 sm:gap-0 pt-2">
-              <Button type="button" variant="outline" onClick={() => setOpenGesSetorModal(false)} disabled={salvandoGesSetor}>
-                Cancelar
-              </Button>
-              <Button type="submit" disabled={salvandoGesSetor}>
-                {salvandoGesSetor && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
-                {gesSetorFormData.id ? "Atualizar GES" : "Criar GES"}
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }

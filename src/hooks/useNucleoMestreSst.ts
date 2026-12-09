@@ -603,7 +603,9 @@ export function useNucleoMestreSst() {
    * inventário e no quadro de EPIs.
    */
   const definirFuncoesDoGesMutation = useMutation({
-    mutationFn: async ({ ges_id, funcao_ids }: { ges_id: string; funcao_ids: string[] }) => {
+    mutationFn: async (
+      { ges_id, funcao_ids }: { ges_id: string; funcao_ids: string[]; _silencioso?: boolean },
+    ) => {
       if (!activeEmpresaId) throw new Error("Nenhuma empresa ativa selecionada.");
       // `supabase.from(...)` sempre chamado como método: guardar a função numa
       // variável (`const de = supabase.from`) a desprende do cliente, e lá
@@ -645,9 +647,13 @@ export function useNucleoMestreSst() {
       }));
       if (error) throw error;
     },
-    onSuccess: () => {
+    onSuccess: (_data, variaveis) => {
       queryClient.invalidateQueries({ queryKey: ["supabase", "ghe_funcoes"] });
-      toast({ title: "Sucesso", description: "Funções do grupo atualizadas." });
+      // O formulário de grupo dá um aviso só, no fim; três toasts seguidos
+      // ("GES salvo", "Funções atualizadas"…) eram ruído.
+      if (!variaveis?._silencioso) {
+        toast({ title: "Sucesso", description: "Funções do grupo atualizadas." });
+      }
     },
     onError: (err: any) => {
       toast({ title: "Erro ao atualizar funções do grupo", description: err.message, variant: "destructive" });

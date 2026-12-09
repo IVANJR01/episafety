@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   criterioAgrupamentoSugerido, criterioDoGrupo, ehCriterioEscritoPeloSistema, setoresDoGrupo, nomeDoGrupo,
-  ordenarPorCodigoGes, nomesUnicos,
+  ordenarPorCodigoGes, nomesUnicos, proximoCodigoGes,
 } from "./sstEstrutura";
 
 /**
@@ -305,5 +305,27 @@ describe("nomesUnicos", () => {
   it("vazio, nulo e indefinido somem em vez de virar linha em branco", () => {
     expect(nomesUnicos(["Gerente", "", null, undefined, "   "])).toEqual(["Gerente"]);
     expect(nomesUnicos()).toEqual([]);
+  });
+});
+
+describe("proximoCodigoGes", () => {
+  it("segue a maior numeração, nos dois formatos gravados", () => {
+    expect(proximoCodigoGes(["01", "GES-03", "GES-02"])).toBe("GES-04");
+  });
+  it("começa em GES-01 quando não há grupo", () => {
+    expect(proximoCodigoGes([])).toBe("GES-01");
+    expect(proximoCodigoGes([null, "", "Manutenção"])).toBe("GES-01");
+  });
+});
+
+describe("ordenarPorCodigoGes com prefixo", () => {
+  it("ordena GES-03, 01 e GES-02 pelo número", () => {
+    const itens = [
+      { id: "a", nome: "Zeta", codigo: "GES-03" },
+      { id: "b", nome: "Beta", codigo: "01" },
+      { id: "c", nome: "Alfa", codigo: "GES-02" },
+    ];
+    const ordem = ordenarPorCodigoGes(itens, (id) => itens.find((i) => i.id === id)?.codigo);
+    expect(ordem.map((i) => i.codigo)).toEqual(["01", "GES-02", "GES-03"]);
   });
 });

@@ -26,8 +26,7 @@ export default function EstruturaOcupacionalPage() {
           Estrutura Ocupacional & GES
         </h1>
         <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
-          Cadastre e gerencie os estabelecimentos, setores, funções e grupos homogêneos de exposição (GES) da empresa.
-          Estes dados mestres são utilizados por todos os módulos do sistema.
+          Setores, funções e grupos de exposição (GES) da empresa — usados no PGR, PCMSO, ASO e EPIs.
         </p>
       </div>
 
