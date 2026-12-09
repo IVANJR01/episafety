@@ -7,6 +7,8 @@ import { linhasDaFicha } from "@/lib/fichaEpiLinhas";
 import { calcularCodigosDaFicha } from "@/lib/codigoAssinatura";
 import { assinaturaDeitadaDataUrl } from "@/lib/assinaturaDeitada";
 import { COLUNAS_DA_LISTA_DE_ENTREGAS, completarImagens } from "@/lib/entregasLeves";
+import { assinaturaEmArquivo, dataUrlDaAssinatura } from "@/lib/assinaturasImportadas";
+import ImportarHistoricoEpiDialog from "@/components/entregas/ImportarHistoricoEpiDialog";
 import { useState, useRef, useMemo, useCallback, useEffect } from "react";
 import { useFormDraft } from "@/hooks/useFormDraft";
 import { Plus, Trash2, FileText, Search, Loader2, PenLine, CheckCircle2, AlertCircle, ScanFace, ShieldCheck, Camera, WifiOff, RotateCcw, Link } from "lucide-react";
@@ -52,7 +54,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Badge } from "@/components/ui/badge";
 import { StatusBadge, type StatusTone } from "@/components/ui/status-badge";
 import { ListSkeleton } from "@/components/ui/list-skeleton";
-import { CloudOff, PackageOpen } from "lucide-react";
+import { CloudOff, PackageOpen, Upload } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import SignatureCanvas, { type SignatureCanvasRef } from "@/components/SignatureCanvas";
 import FullscreenSignature from "@/components/FullscreenSignature";
@@ -181,7 +183,8 @@ export default function Entregas() {
   const podeDevolver = pode("registrar_devolucao");
   const podeDesfazerDevolucao = pode("desfazer_devolucao");
   const podeLinkAssinatura = pode("link_assinatura");
-  const { user, empresaId, contratoId } = useAuth();
+  const { user, empresaId, contratoId, isSuperAdmin, isPrincipal } = useAuth();
+  const [historicoAberto, setHistoricoAberto] = useState(false);
 
 
   const offlinePendingIds = useMemo(() => {
@@ -1349,7 +1352,20 @@ export default function Entregas() {
           return data || [];
         })
       : doTrabalhador;
-    if (funcEntregas.length === 0) { toast({ title: "Nenhuma entrega encontrada para este funcionário", variant: "destructive" }); return; }
+    /*
+     * Histórico trazido do sistema anterior (tabela entregas_importadas):
+     * entra na mesma ficha, na ordem das datas. Excluídas lá ficam fora —
+     * são só trilha de auditoria.
+     */
+    let historico: any[] = [];
+    if (isOnline()) {
+      const { data: imp } = await (supabase.from as any)("entregas_importadas")
+        .select("id, data_entrega, quantidade, tipo, epi_id, epi_nome, ca, validade_ca, data_devolucao, assinatura, assinatura_origem_url")
+        .eq("funcionario_id", fichaFuncId).is("excluido_em", null)
+        .order("data_entrega", { ascending: true });
+      historico = imp || [];
+    }
+    if (funcEntregas.length === 0 && historico.length === 0) { toast({ title: "Nenhuma entrega encontrada para este funcionário", variant: "destructive" }); return; }
 
     // Fetch current unit, then resolve parent (empresa mãe) for header
     let emp: any = {};
@@ -1402,6 +1418,30 @@ export default function Entregas() {
       };
     });
 
+    for (const h of historico) {
+      const epiObj = h.epi_id ? epis.find(ep => ep.id === h.epi_id) : null;
+      entregasData.push({
+        id: h.id,
+        data: String(h.data_entrega).slice(0, 10),
+        created_at: h.data_entrega,
+        quantidade: h.quantidade,
+        epi_nome: h.epi_nome || epiObj?.nome || "—",
+        epi_ca: h.ca || epiObj?.ca || null,
+        epi_descricao: epiObj?.descricao || null,
+        epi_validade: h.validade_ca || epiObj?.validade || null,
+        observacao: null,
+        tipo: h.tipo,
+        status: h.data_devolucao ? "devolvido" : "ativo",
+        data_devolucao: h.data_devolucao ? String(h.data_devolucao).slice(0, 10) : null,
+        // Assinatura ainda não guardada aqui (link do sistema anterior): conta
+        // como assinada, com a imagem "no servidor", em vez de "pendente".
+        assinatura_colaborador: h.assinatura || (h.assinatura_origem_url ? "__IMAGEM_NO_SERVIDOR__" : null),
+        foto_reconhecimento: null,
+        importada: true,
+      } as any);
+    }
+    entregasData.sort((a: any, b: any) => String(a.created_at).localeCompare(String(b.created_at)));
+
     // Pre-load photos + logo as base64 for PDF embedding
     const fotosBase64 = await preloadFotosReconhecimento(entregasData);
     if (emp.logo_url && !emp.logo_url.startsWith("data:")) {
@@ -1411,12 +1451,22 @@ export default function Entregas() {
 
     // Códigos de verificação das assinaturas. Calculados aqui porque usam
     // `crypto.subtle`, que é assíncrono, e montar o PDF é síncrono.
-    const codigosAssinatura = await calcularCodigosDaFicha(entregasData);
+    const codigosAssinatura = (await calcularCodigosDaFicha(entregasData)).map((c, i) =>
+      // Assinatura colhida no sistema anterior: o código de conferência é
+      // deste sistema e não valeria para ela — a ficha diz a procedência.
+      (entregasData[i] as any).importada && entregasData[i].assinatura_colaborador ? "ASSINADO NO SISTEMA ANTERIOR" : c);
 
     // Assinaturas recortadas e deitadas para o papel — depois dos códigos,
     // que valem sobre a imagem como foi gravada.
-    const assinaturasDeitadas = await Promise.all(entregasData.map((e) =>
-      e.assinatura_colaborador?.startsWith("data:image") ? assinaturaDeitadaDataUrl(e.assinatura_colaborador) : Promise.resolve(null)));
+    const assinaturasDeitadas = await Promise.all(entregasData.map(async (e) => {
+      if (e.assinatura_colaborador?.startsWith("data:image")) return assinaturaDeitadaDataUrl(e.assinatura_colaborador);
+      // Assinatura do histórico importado, guardada como arquivo.
+      if (assinaturaEmArquivo(e.assinatura_colaborador) && isOnline()) {
+        const img = await dataUrlDaAssinatura(e.assinatura_colaborador);
+        return img ? assinaturaDeitadaDataUrl(img) : null;
+      }
+      return null;
+    }));
 
     const doc = gerarFichaEPI({
       empresa: { nome: emp.nome || "", cnpj: emp.cnpj || "", endereco: emp.endereco || "", logo_url: emp.logo_url || null },
@@ -1570,6 +1620,11 @@ export default function Entregas() {
             {podeFicha && (
               <Button variant="outline" onClick={() => openFicha()} className="text-xs sm:text-sm">
                 <FileText className="w-4 h-4 mr-1 sm:mr-2" />Ficha
+              </Button>
+            )}
+            {(isSuperAdmin || isPrincipal) && (
+              <Button variant="outline" onClick={() => setHistoricoAberto(true)} className="text-xs sm:text-sm" title="Trazer entregas e assinaturas do sistema anterior">
+                <Upload className="w-4 h-4 mr-1 sm:mr-2" />Importar histórico
               </Button>
             )}
             {/* No celular esta ação vira o botão flutuante lá embaixo — perto
@@ -2512,6 +2567,7 @@ export default function Entregas() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <ImportarHistoricoEpiDialog open={historicoAberto} onOpenChange={setHistoricoAberto} empresaId={empresaId} />
     </div>
   );
 }

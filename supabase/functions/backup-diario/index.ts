@@ -3,7 +3,7 @@
  *
  * Modos (corpo JSON `{ modo }`):
  *  - "completo": todas as tabelas do esquema public + contas de usuário
- *    (sem senha), um arquivo .json por tabela, um resumo.json, limpeza dos
+ *    (sem senha), um arquivo .json.gz (compactado) por tabela, um resumo.json, limpeza dos
  *    dias com mais de 30 dias, e depois a cópia dos arquivos;
  *  - "arquivos": só continua a cópia espelho dos arquivos (lote limitado
  *    por tempo e tamanho; o que sobrar vai na próxima execução);
@@ -61,6 +61,21 @@ async function autorizado(req: Request, admin: SupabaseClient): Promise<boolean>
 
 const enc = new TextEncoder();
 
+/*
+ * Compactação gzip nativa (CompressionStream roda em código nativo, não no
+ * JavaScript — não estoura o limite de processador que derrubou o zip).
+ * Sem ela cada dia ocupava ~35 MB (só o audit_log, 25 MB): 30 dias passavam
+ * de 1 GB, o limite do armazenamento. Compactado fica em poucos MB por dia.
+ */
+async function gzip(texto: string): Promise<Uint8Array> {
+  const fluxo = new Blob([texto]).stream().pipeThrough(new CompressionStream("gzip"));
+  return new Uint8Array(await new Response(fluxo).arrayBuffer());
+}
+async function textoDoArquivo(blob: Blob, nome: string): Promise<string> {
+  if (!nome.endsWith(".gz")) return await blob.text();
+  return await new Response(blob.stream().pipeThrough(new DecompressionStream("gzip"))).text();
+}
+
 /**
  * A tabela inteira, como o TEXTO JSON que a API devolve, em páginas de
  * 1000 linhas. As páginas são emendadas como texto ("[a,b]" + "[c]" →
@@ -107,10 +122,12 @@ async function backupDasTabelas(admin: SupabaseClient, dia: string, inicio: numb
     if (Date.now() - inicio > TEMPO_MAX_MS) { falhas[t] = "sem tempo nesta execução"; continue; }
     try {
       const { texto, linhas: n } = await lerTabelaComoTexto(t);
-      const up = await admin.storage.from(PASTA).upload(`${base}/tabelas/${t}.json`, enc.encode(texto), {
-        contentType: "application/json", upsert: true,
+      const up = await admin.storage.from(PASTA).upload(`${base}/tabelas/${t}.json.gz`, await gzip(texto), {
+        contentType: "application/gzip", upsert: true,
       });
       if (up.error) throw new Error(up.error.message);
+      // Refeito no mesmo dia por uma versão anterior: some o .json sem compactar.
+      await admin.storage.from(PASTA).remove([`${base}/tabelas/${t}.json`]).catch(() => {});
       contagem[t] = n;
       linhas += n;
     } catch (e) {
@@ -158,6 +175,36 @@ async function limparDiasAntigos(admin: SupabaseClient, hoje: string) {
     apagados.push(d);
   }
   return apagados;
+}
+
+/**
+ * Compacta os dias guardados antes da compactação existir (.json → .json.gz).
+ * Retomável: cada execução faz o que cabe no tempo e para.
+ */
+async function compactarDiasAntigos(admin: SupabaseClient, inicio: number) {
+  const { data: dias } = await admin.rpc("backup_pastas_diarias");
+  let arquivos = 0, antes = 0, depois = 0;
+  const erros: string[] = [];
+  for (const d of ((dias as string[]) || []).filter((x) => /^\d{4}-\d{2}-\d{2}$/.test(x)).sort()) {
+    const { data: tabs } = await admin.storage.from(PASTA).list(`diario/${d}/tabelas`, { limit: 1000 });
+    for (const t of (tabs || []).filter((x) => x.name.endsWith(".json"))) {
+      if (Date.now() - inicio > TEMPO_MAX_MS) return { arquivos, antes, depois, terminou: false, erros };
+      const c = `diario/${d}/tabelas/${t.name}`;
+      try {
+        const b = await admin.storage.from(PASTA).download(c);
+        if (b.error || !b.data) throw new Error(b.error?.message || "não baixou");
+        const texto = await b.data.text();
+        const gz = await gzip(texto);
+        const up = await admin.storage.from(PASTA).upload(`${c}.gz`, gz, { contentType: "application/gzip", upsert: true });
+        if (up.error) throw new Error(up.error.message);
+        await admin.storage.from(PASTA).remove([c]);
+        arquivos++; antes += b.data.size; depois += gz.length;
+      } catch (e) {
+        erros.push(`${c}: ${(e as Error).message}`);
+      }
+    }
+  }
+  return { arquivos, antes, depois, terminou: true, erros: erros.slice(0, 20) };
 }
 
 /** Copia para arquivos/<pasta>/<nome> o que é novo ou mudou desde a última cópia. */
@@ -229,18 +276,24 @@ async function enviarAoDrive(admin: SupabaseClient, inicio: number) {
       const texto = async (c: string) => {
         const r = await admin.storage.from(PASTA).download(c);
         if (r.error || !r.data) throw new Error(`${c}: ${r.error?.message}`);
-        return (await r.data.text()).trim();
+        return (await textoDoArquivo(r.data, c)).trim();
       };
       const { data: tabs } = await admin.storage.from(PASTA).list(`diario/${d}/tabelas`, { limit: 1000 });
       const partes: string[] = [];
-      for (const t of tabs || []) {
-        partes.push(`${JSON.stringify(t.name.replace(/\.json$/, ""))}:${await texto(`diario/${d}/tabelas/${t.name}`)}`);
+      // Dias antigos têm .json; os novos, .json.gz. Se houver os dois, vale o .gz.
+      const vistos = new Set<string>();
+      const ordenados = [...(tabs || [])].sort((a, b) => Number(b.name.endsWith(".gz")) - Number(a.name.endsWith(".gz")));
+      for (const t of ordenados) {
+        const nomeTabela = t.name.replace(/\.json(\.gz)?$/, "");
+        if (vistos.has(nomeTabela)) continue;
+        vistos.add(nomeTabela);
+        partes.push(`${JSON.stringify(nomeTabela)}:${await texto(`diario/${d}/tabelas/${t.name}`)}`);
       }
       let usuarios = "[]";
       try { usuarios = await texto(`diario/${d}/usuarios.json`); } catch { /* dia sem usuários */ }
       const corpo = `{"dia":${JSON.stringify(d)},"resumo":${await texto(`diario/${d}/resumo.json`)},` +
         `"usuarios":${usuarios},"tabelas":{${partes.join(",")}}}`;
-      const id = await enviarArquivo(token, pastaDias, `backup-${d}.json`, enc.encode(corpo), "application/json", ja?.drive_id);
+      const id = await enviarArquivo(token, pastaDias, `backup-${d}.json.gz`, await gzip(corpo), "application/gzip", ja?.drive_id);
       await marcar(`dia:${d}`, id, new Date().toISOString());
       dias++;
     } catch (e) {
@@ -321,6 +374,7 @@ Deno.serve(async (req) => {
   try { const b = await req.json(); modo = b?.modo || "completo"; diaPedido = b?.dia; } catch { /* sem corpo */ }
 
   if (modo === "links") return json(cors, await links(admin, diaPedido));
+  if (modo === "compactar") return json(cors, { ok: true, ...(await compactarDiasAntigos(admin, Date.now())) });
 
   const inicio = Date.now();
   if (modo === "drive") {

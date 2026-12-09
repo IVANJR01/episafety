@@ -2,6 +2,7 @@ import jsPDF from "jspdf";
 import { encaixar } from "@/lib/assinaturaDeitada";
 import { dataHoraComSegundos } from "./codigoAssinatura";
 import { imagemSoNoServidor } from "./cacheOfflineLeve";
+import { assinaturaEmArquivo } from "./assinaturasImportadas";
 
 interface EmpresaData {
   nome: string;
@@ -35,6 +36,8 @@ interface EntregaItem {
   data_devolucao: string | null;
   assinatura_colaborador: string | null;
   foto_reconhecimento?: string | null;
+  /** Entrega trazida do sistema anterior (histórico importado). */
+  importada?: boolean;
 }
 
 interface FichaData {
@@ -505,7 +508,8 @@ export function gerarFichaEPI(data: FichaData) {
           doc.text(desc, cx, cy + 4, { align: "center" });
           doc.setTextColor(0);
         }
-      } else if (imagemSoNoServidor(entrega.assinatura_colaborador)) {
+      } else if (imagemSoNoServidor(entrega.assinatura_colaborador)
+        || (assinaturaEmArquivo(entrega.assinatura_colaborador) && !data.assinaturasDeitadas?.[idx])) {
         /*
          * Ficha gerada sem internet: a cópia do aparelho não guarda a
          * imagem da assinatura (não cabia). Caixa em branco seria lida como
@@ -543,10 +547,20 @@ export function gerarFichaEPI(data: FichaData) {
       doc.setFontSize(8);
       doc.setFont("helvetica", "bold");
       doc.setTextColor(180, 0, 0);
-      doc.text("PENDENTE", cx, y + ROW_H / 2 - 1, { align: "center" });
-      doc.setFontSize(5.5);
-      doc.setFont("helvetica", "normal");
-      doc.text("entrega sem assinatura do trabalhador", cx, y + ROW_H / 2 + 3, { align: "center" });
+      if (entrega.importada) {
+        // Histórico do sistema anterior: lá ela já veio sem assinatura.
+        // "PENDENTE" sugeriria que ainda dá para colher no SafetySoluções.
+        doc.setFontSize(6.5);
+        doc.text("SEM ASSINATURA", cx, y + ROW_H / 2 - 1, { align: "center" });
+        doc.setFontSize(5);
+        doc.setFont("helvetica", "normal");
+        doc.text("no sistema anterior", cx, y + ROW_H / 2 + 3, { align: "center" });
+      } else {
+        doc.text("PENDENTE", cx, y + ROW_H / 2 - 1, { align: "center" });
+        doc.setFontSize(5.5);
+        doc.setFont("helvetica", "normal");
+        doc.text("entrega sem assinatura do trabalhador", cx, y + ROW_H / 2 + 3, { align: "center" });
+      }
       doc.setTextColor(0);
     }
 

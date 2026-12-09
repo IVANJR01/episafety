@@ -162,3 +162,35 @@ describe("RODAPE_ASSINATURA — geometria do rodapé da célula", () => {
     expect(RODAPE_ASSINATURA.separador - RODAPE_ASSINATURA.data).toBeGreaterThanOrEqual(1.6);
   });
 });
+
+describe("ficha de EPI — histórico importado do sistema anterior", () => {
+  const gerar = (assinatura: string | null, codigo: string | null) => {
+    const doc = gerarFichaEPI({
+      empresa: { nome: "EMPRESA", cnpj: null, endereco: null, logo_url: null },
+      funcionario: { nome: "FULANO", cargo: null, setor: null, cpf: null, matricula: null, data_admissao: null },
+      entregas: [{
+        id: "imp", data: "2022-05-03", created_at: "2022-05-03T15:00:00.000Z",
+        quantidade: 1, epi_nome: "LUVA", epi_ca: "12345", epi_descricao: null,
+        epi_validade: null, observacao: null, tipo: "entrega", status: "ativo",
+        data_devolucao: null, assinatura_colaborador: assinatura, importada: true,
+      }],
+      fotosBase64: new Map(),
+      codigosAssinatura: [codigo],
+    });
+    return trechosDoPdf(new Uint8Array(doc.output("arraybuffer")));
+  };
+
+  it("sem assinatura no sistema anterior não aparece como PENDENTE", () => {
+    const t = gerar(null, null);
+    expect(t).toContain("SEM ASSINATURA");
+    expect(t).toContain("no sistema anterior");
+    expect(t).not.toContain("PENDENTE");
+  });
+
+  it("assinatura guardada como arquivo, sem a imagem em mãos: diz que está assinado, não deixa caixa vazia", () => {
+    const t = gerar("arquivo:assinaturas-entregas/e1/x.jpg", "ASSINADO NO SISTEMA ANTERIOR");
+    expect(t).toContain("ASSINADO");
+    expect(t).toContain("ASSINADO NO SISTEMA ANTERIOR");
+    expect(t).not.toContain("PENDENTE");
+  });
+});
