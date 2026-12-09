@@ -142,9 +142,11 @@ async function resilientSaveItem<T extends { id?: string }>(
         }
       } else if (res.error) {
         console.warn(`Legacy save to ${legacyTableName} failed:`, res.error.message);
+        ultimoErro = res.error;
       }
     } catch (e: any) {
       console.warn(`Legacy save to ${legacyTableName} failed:`, e?.message);
+      ultimoErro = e;
     }
   }
 
@@ -508,7 +510,10 @@ export function useNucleoMestreSst() {
           codigo: g.codigo || `GES-${Math.floor(100 + Math.random() * 900)}`,
           nome: g.nome || "Novo GES",
           descricao: g.criterio_agrupamento || g.descricao || null,
-          quantidade_trabalhadores: g.quantidade_trabalhadores ?? null,
+          // ghe_ges chama a coluna de `trabalhadores_expostos`. Mandar
+          // `quantidade_trabalhadores` (que ela não tem) fazia o espelho falhar
+          // calado, e as funções do grupo davam erro de chave estrangeira.
+          trabalhadores_expostos: g.trabalhadores ?? g.quantidade_trabalhadores ?? g.qtd_trabalhadores ?? null,
           status: "ativo",
         }),
         // Sempre espelha em ghe_ges: o módulo ASO/RH (funcionarios.ghe_id -> ghe_ges)
