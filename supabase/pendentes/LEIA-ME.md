@@ -9,6 +9,7 @@ há a chave pública, que lê e grava linhas mas não altera estrutura).
 
 | Arquivo | O que faz |
 |---|---|
+| `BLOCO3_EXTINTORES_POLITICAS.sql` | **AGUARDANDO APROVAÇÃO.** Bloco 3 (A1): extintores, inspeções, manutenções e cadastros de apoio só para quem está logado na empresa ativa autorizada; visitante deixa de ler (o QR Code público continua pela função própria). Desfazer: `BLOCO3_ROLLBACK.sql`. Evidências: `supabase/tests/resultados/2026-12-09_bloco3_*` |
 | `APLICAR_BUCKET_SST_DOCUMENTOS.sql` | Cria o bucket `sst-documentos` e alinha as permissões para PDFs e XMLs do PGR, LTCAT, PPP e eSocial. Sem ele, gerar o PDF oficial devolve **"Bucket not found"**. |
 | `APLICAR_BUCKET_LOGO.sql` | Cria o bucket `company-logos` e alinha as permissões dele ao modelo de empresa ativa. Sem ele, enviar a logo em Empresas / Unidades devolve **"Bucket not found"**. |
 | `DIAGNOSTICO_INSPECOES_CG3.sql` | **Só consulta, não altera nada.** Mostra o que existe de verdade: inspeções por empresa e por local, quais têm foto, fotos no Storage e obras cadastradas. Rode primeiro. |

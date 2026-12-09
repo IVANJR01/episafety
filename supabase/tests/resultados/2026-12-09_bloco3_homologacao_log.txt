@@ -1,0 +1,169 @@
+HOMOLOGAÇÃO LOCAL DO BLOCO 3 (extintores) — execução 2 (versão final do SQL) — 09/12/2026 23:32 UTC
+Postgres 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1) descartável, sem ligação com o Supabase. Só dados fictícios (empresas A e B).
+
+### 0. Monta o ambiente (supabase/tests/homologacao/bloco3_ambiente.sql)
+ok
+
+### 1. Estado inicial (igual a produção)
+extintor_inspecoes | ext_inspecoes_all_auth | ALL | authenticated | USING true | CHECK true
+extintor_inspecoes | ext_inspecoes_anon_read | SELECT | anon | USING true | CHECK -
+extintor_manutencoes | ext_manutencoes_all_auth | ALL | authenticated | USING true | CHECK true
+extintor_manutencoes | ext_manutencoes_anon_read | SELECT | anon | USING true | CHECK -
+extintores | extintores_all_auth | ALL | authenticated | USING true | CHECK true
+extintores | extintores_anon_read | SELECT | anon | USING true | CHECK -
+extintores_cadastros_apoio | ext_apoio_all_auth | ALL | authenticated | USING true | CHECK true
+ASSINATURAS ANTES: politicas_todas=44f92cf7dd6c91dce7bde1e79f670180 | outras_politicas=a663c073311414a6a5fabc55adb3e311 | grants=89600a49efa651ad1e283335cdb15a51 | acl_funcoes=4110300b15b2d1a907b27ff186f74e16 | opcoes_view=(nenhuma)
+linhas: extintores=2 inspecoes=2 manutencoes=2 apoio=2 conformidades=0
+
+### 2. Testes ANTES da correção
+ERROR:  RESULTADO BLOCO 3 (tudo desfeito):
+== visitante: extintores A=1 B=1; inspecoes A=1 B=1; manutencoes A=1 B=1; cadastros_apoio A=0 B=0; vw_situacao A=1 B=1;
+   incluir extintor em B: negado | alterar extintor de B: 0 | apagar apoio de B: 0 | incluir inspeção em B: negado
+   incluir extintor em A: negado | inspeção NÃO CONFORME em A: negado (new row violates row-level security policy for table "conformidades") | manutenção em A: negado
+   inspeção "de A" no extintor de B: negado
+   QR do extintor de B pela função pública: encontrado=true
+== logado sem empresa: extintores A=1 B=1; inspecoes A=1 B=1; manutencoes A=1 B=1; cadastros_apoio A=1 B=1; vw_situacao A=1 B=1;
+   incluir extintor em B: PERMITIDO | alterar extintor de B: 1 | apagar apoio de B: 1 | incluir inspeção em B: PERMITIDO
+   incluir extintor em A: ok | mover para B: PERMITIDO | inspeção NÃO CONFORME em A: negado (new row violates row-level security policy for table "conformidades") | manutenção em A: ok
+   inspeção "de A" no extintor de B: PERMITIDO
+   QR do extintor de B pela função pública: encontrado=true
+== ativo empresa A: extintores A=1 B=3; inspecoes A=2 B=2; manutencoes A=2 B=1; cadastros_apoio A=1 B=0; vw_situacao A=1 B=3;
+   incluir extintor em B: PERMITIDO | alterar extintor de B: 1 | apagar apoio de B: 0 | incluir inspeção em B: PERMITIDO
+   incluir extintor em A: ok | mover para B: PERMITIDO | inspeção NÃO CONFORME em A: ok (extintor ficou NAO_CONFORME) | manutenção em A: ok
+   inspeção "de A" no extintor de B: PERMITIDO
+   QR do extintor de B pela função pública: encontrado=true
+== inativo empresa A: extintores A=1 B=5; inspecoes A=4 B=3; manutencoes A=3 B=1; cadastros_apoio A=1 B=0; vw_situacao A=1 B=5;
+   incluir extintor em B: PERMITIDO | alterar extintor de B: 1 | apagar apoio de B: 0 | incluir inspeção em B: PERMITIDO
+   incluir extintor em A: ok | mover para B: PERMITIDO | inspeção NÃO CONFORME em A: ok (extintor ficou NAO_CONFORME) | manutenção em A: ok
+   inspeção "de A" no extintor de B: PERMITIDO
+   QR do extintor de B pela função pública: encontrado=true
+== ativo empresa B: extintores A=1 B=7; inspecoes A=6 B=4; manutencoes A=4 B=1; cadastros_apoio A=1 B=0; vw_situacao A=1 B=7;
+   incluir extintor em B: PERMITIDO | alterar extintor de B: 1 | apagar apoio de B: 0 | incluir inspeção em B: PERMITIDO
+   incluir extintor em A: ok | mover para B: PERMITIDO | inspeção NÃO CONFORME em A: negado (new row violates row-level security policy for table "conformidades") | manutenção em A: ok
+   inspeção "de A" no extintor de B: PERMITIDO
+   QR do extintor de B pela função pública: encontrado=true
+== super admin (A ativa): extintores A=1 B=9; inspecoes A=7 B=5; manutencoes A=5 B=1; cadastros_apoio A=1 B=0; vw_situacao A=1 B=9;
+   incluir extintor em B: PERMITIDO | alterar extintor de B: 1 | apagar apoio de B: 0 | incluir inspeção em B: PERMITIDO
+   incluir extintor em A: ok | mover para B: PERMITIDO | inspeção NÃO CONFORME em A: ok (extintor ficou NAO_CONFORME) | manutenção em A: ok
+   inspeção "de A" no extintor de B: PERMITIDO
+   QR do extintor de B pela função pública: encontrado=true
+== service_role: extintores A=1 B=11; inspecoes A=9 B=6; manutencoes A=6 B=1; cadastros_apoio A=1 B=0; vw_situacao A=1 B=11;
+   incluir extintor em B: PERMITIDO | alterar extintor de B: 1 | apagar apoio de B: 0 | incluir inspeção em B: PERMITIDO
+   incluir extintor em A: ok | mover para B: PERMITIDO | inspeção NÃO CONFORME em A: ok (extintor ficou NAO_CONFORME) | manutenção em A: ok
+   inspeção "de A" no extintor de B: PERMITIDO
+   QR do extintor de B pela função pública: encontrado=true
+linhas: extintores=2 inspecoes=2 manutencoes=2 apoio=2 conformidades=0
+
+### 3. Aplica o Bloco 3
+aplicado sem erro
+extintor_inspecoes | ext_inspecoes_all_auth | ALL | authenticated | USING is_active_empresa(auth.uid(), empresa_id) | CHECK (is_active_empresa(auth.uid(), empresa_id) AND (EXISTS ( SELECT 1
+   FROM extintores e
+  WHERE ((e.id = extintor_inspecoes.extintor_id) AND (e.empresa_id = extintor_inspecoes.empresa_id)))))
+extintor_inspecoes | ext_inspecoes_anon_read | SELECT | anon | USING false | CHECK -
+extintor_manutencoes | ext_manutencoes_all_auth | ALL | authenticated | USING is_active_empresa(auth.uid(), empresa_id) | CHECK (is_active_empresa(auth.uid(), empresa_id) AND (EXISTS ( SELECT 1
+   FROM extintores e
+  WHERE ((e.id = extintor_manutencoes.extintor_id) AND (e.empresa_id = extintor_manutencoes.empresa_id)))))
+extintor_manutencoes | ext_manutencoes_anon_read | SELECT | anon | USING false | CHECK -
+extintores | extintores_all_auth | ALL | authenticated | USING is_active_empresa(auth.uid(), empresa_id) | CHECK is_active_empresa(auth.uid(), empresa_id)
+extintores | extintores_anon_read | SELECT | anon | USING false | CHECK -
+extintores_cadastros_apoio | ext_apoio_all_auth | ALL | authenticated | USING is_active_empresa(auth.uid(), empresa_id) | CHECK is_active_empresa(auth.uid(), empresa_id)
+ASSINATURAS DEPOIS: politicas_todas=0836193b6eaeb8060c4624848f8e51f5 | outras_politicas=a663c073311414a6a5fabc55adb3e311 | grants=89600a49efa651ad1e283335cdb15a51 | acl_funcoes=4110300b15b2d1a907b27ff186f74e16 | opcoes_view={security_invoker=on}
+linhas: extintores=2 inspecoes=2 manutencoes=2 apoio=2 conformidades=0
+
+### 4. Testes DEPOIS da correção
+ERROR:  RESULTADO BLOCO 3 (tudo desfeito):
+== visitante: extintores A=0 B=0; inspecoes A=0 B=0; manutencoes A=0 B=0; cadastros_apoio A=0 B=0; vw_situacao A=0 B=0;
+   incluir extintor em B: negado | alterar extintor de B: 0 | apagar apoio de B: 0 | incluir inspeção em B: negado
+   incluir extintor em A: negado | inspeção NÃO CONFORME em A: negado (new row violates row-level security policy for table "conformidades") | manutenção em A: negado
+   inspeção "de A" no extintor de B: negado
+   QR do extintor de B pela função pública: encontrado=true
+== logado sem empresa: extintores A=0 B=0; inspecoes A=0 B=0; manutencoes A=0 B=0; cadastros_apoio A=0 B=0; vw_situacao A=0 B=0;
+   incluir extintor em B: negado | alterar extintor de B: 0 | apagar apoio de B: 0 | incluir inspeção em B: negado
+   incluir extintor em A: negado | inspeção NÃO CONFORME em A: negado (new row violates row-level security policy for table "conformidades") | manutenção em A: negado
+   inspeção "de A" no extintor de B: negado
+   QR do extintor de B pela função pública: encontrado=true
+== ativo empresa A: extintores A=1 B=0; inspecoes A=1 B=0; manutencoes A=1 B=0; cadastros_apoio A=1 B=0; vw_situacao A=1 B=0;
+   incluir extintor em B: negado | alterar extintor de B: 0 | apagar apoio de B: 0 | incluir inspeção em B: negado
+   incluir extintor em A: ok | mover para B: negado | inspeção NÃO CONFORME em A: ok (extintor ficou NAO_CONFORME) | manutenção em A: ok
+   inspeção "de A" no extintor de B: negado
+   QR do extintor de B pela função pública: encontrado=true
+== inativo empresa A: extintores A=2 B=0; inspecoes A=2 B=0; manutencoes A=2 B=0; cadastros_apoio A=1 B=0; vw_situacao A=2 B=0;
+   incluir extintor em B: negado | alterar extintor de B: 0 | apagar apoio de B: 0 | incluir inspeção em B: negado
+   incluir extintor em A: ok | mover para B: negado | inspeção NÃO CONFORME em A: ok (extintor ficou NAO_CONFORME) | manutenção em A: ok
+   inspeção "de A" no extintor de B: negado
+   QR do extintor de B pela função pública: encontrado=true
+== ativo empresa B: extintores A=0 B=1; inspecoes A=0 B=1; manutencoes A=0 B=1; cadastros_apoio A=0 B=1; vw_situacao A=0 B=1;
+   incluir extintor em B: PERMITIDO | alterar extintor de B: 1 | apagar apoio de B: 1 | incluir inspeção em B: PERMITIDO
+   incluir extintor em A: negado | inspeção NÃO CONFORME em A: negado (new row violates row-level security policy for table "conformidades") | manutenção em A: negado
+   inspeção "de A" no extintor de B: negado
+   QR do extintor de B pela função pública: encontrado=true
+== super admin (A ativa): extintores A=3 B=0; inspecoes A=3 B=0; manutencoes A=3 B=0; cadastros_apoio A=1 B=0; vw_situacao A=3 B=0;
+   incluir extintor em B: negado | alterar extintor de B: 0 | apagar apoio de B: 0 | incluir inspeção em B: negado
+   incluir extintor em A: ok | mover para B: negado | inspeção NÃO CONFORME em A: ok (extintor ficou NAO_CONFORME) | manutenção em A: ok
+   inspeção "de A" no extintor de B: negado
+   QR do extintor de B pela função pública: encontrado=true
+== service_role: extintores A=4 B=2; inspecoes A=4 B=2; manutencoes A=4 B=1; cadastros_apoio A=1 B=0; vw_situacao A=4 B=2;
+   incluir extintor em B: PERMITIDO | alterar extintor de B: 1 | apagar apoio de B: 0 | incluir inspeção em B: PERMITIDO
+   incluir extintor em A: ok | mover para B: PERMITIDO | inspeção NÃO CONFORME em A: ok (extintor ficou NAO_CONFORME) | manutenção em A: ok
+   inspeção "de A" no extintor de B: PERMITIDO
+   QR do extintor de B pela função pública: encontrado=true
+linhas: extintores=2 inspecoes=2 manutencoes=2 apoio=2 conformidades=0
+
+### 5. Segunda aplicação (a trava deve barrar)
+ERROR:  Políticas dos extintores mudaram desde a auditoria (0 de 7 conferem). Nada foi alterado.
+ASSINATURAS: politicas_todas=0836193b6eaeb8060c4624848f8e51f5 | outras_politicas=a663c073311414a6a5fabc55adb3e311 | grants=89600a49efa651ad1e283335cdb15a51 | acl_funcoes=4110300b15b2d1a907b27ff186f74e16 | opcoes_view={security_invoker=on}
+
+### 6. Rollback
+rollback sem erro
+extintor_inspecoes | ext_inspecoes_all_auth | ALL | authenticated | USING true | CHECK true
+extintor_inspecoes | ext_inspecoes_anon_read | SELECT | anon | USING true | CHECK -
+extintor_manutencoes | ext_manutencoes_all_auth | ALL | authenticated | USING true | CHECK true
+extintor_manutencoes | ext_manutencoes_anon_read | SELECT | anon | USING true | CHECK -
+extintores | extintores_all_auth | ALL | authenticated | USING true | CHECK true
+extintores | extintores_anon_read | SELECT | anon | USING true | CHECK -
+extintores_cadastros_apoio | ext_apoio_all_auth | ALL | authenticated | USING true | CHECK true
+ASSINATURAS APÓS ROLLBACK: politicas_todas=44f92cf7dd6c91dce7bde1e79f670180 | outras_politicas=a663c073311414a6a5fabc55adb3e311 | grants=89600a49efa651ad1e283335cdb15a51 | acl_funcoes=4110300b15b2d1a907b27ff186f74e16 | opcoes_view=(nenhuma)
+linhas: extintores=2 inspecoes=2 manutencoes=2 apoio=2 conformidades=0
+
+### 7. Testes APÓS o rollback (deve voltar ao passo 2)
+ERROR:  RESULTADO BLOCO 3 (tudo desfeito):
+== visitante: extintores A=1 B=1; inspecoes A=1 B=1; manutencoes A=1 B=1; cadastros_apoio A=0 B=0; vw_situacao A=1 B=1;
+   incluir extintor em B: negado | alterar extintor de B: 0 | apagar apoio de B: 0 | incluir inspeção em B: negado
+   incluir extintor em A: negado | inspeção NÃO CONFORME em A: negado (new row violates row-level security policy for table "conformidades") | manutenção em A: negado
+   inspeção "de A" no extintor de B: negado
+   QR do extintor de B pela função pública: encontrado=true
+== logado sem empresa: extintores A=1 B=1; inspecoes A=1 B=1; manutencoes A=1 B=1; cadastros_apoio A=1 B=1; vw_situacao A=1 B=1;
+   incluir extintor em B: PERMITIDO | alterar extintor de B: 1 | apagar apoio de B: 1 | incluir inspeção em B: PERMITIDO
+   incluir extintor em A: ok | mover para B: PERMITIDO | inspeção NÃO CONFORME em A: negado (new row violates row-level security policy for table "conformidades") | manutenção em A: ok
+   inspeção "de A" no extintor de B: PERMITIDO
+   QR do extintor de B pela função pública: encontrado=true
+== ativo empresa A: extintores A=1 B=3; inspecoes A=2 B=2; manutencoes A=2 B=1; cadastros_apoio A=1 B=0; vw_situacao A=1 B=3;
+   incluir extintor em B: PERMITIDO | alterar extintor de B: 1 | apagar apoio de B: 0 | incluir inspeção em B: PERMITIDO
+   incluir extintor em A: ok | mover para B: PERMITIDO | inspeção NÃO CONFORME em A: ok (extintor ficou NAO_CONFORME) | manutenção em A: ok
+   inspeção "de A" no extintor de B: PERMITIDO
+   QR do extintor de B pela função pública: encontrado=true
+== inativo empresa A: extintores A=1 B=5; inspecoes A=4 B=3; manutencoes A=3 B=1; cadastros_apoio A=1 B=0; vw_situacao A=1 B=5;
+   incluir extintor em B: PERMITIDO | alterar extintor de B: 1 | apagar apoio de B: 0 | incluir inspeção em B: PERMITIDO
+   incluir extintor em A: ok | mover para B: PERMITIDO | inspeção NÃO CONFORME em A: ok (extintor ficou NAO_CONFORME) | manutenção em A: ok
+   inspeção "de A" no extintor de B: PERMITIDO
+   QR do extintor de B pela função pública: encontrado=true
+== ativo empresa B: extintores A=1 B=7; inspecoes A=6 B=4; manutencoes A=4 B=1; cadastros_apoio A=1 B=0; vw_situacao A=1 B=7;
+   incluir extintor em B: PERMITIDO | alterar extintor de B: 1 | apagar apoio de B: 0 | incluir inspeção em B: PERMITIDO
+   incluir extintor em A: ok | mover para B: PERMITIDO | inspeção NÃO CONFORME em A: negado (new row violates row-level security policy for table "conformidades") | manutenção em A: ok
+   inspeção "de A" no extintor de B: PERMITIDO
+   QR do extintor de B pela função pública: encontrado=true
+== super admin (A ativa): extintores A=1 B=9; inspecoes A=7 B=5; manutencoes A=5 B=1; cadastros_apoio A=1 B=0; vw_situacao A=1 B=9;
+   incluir extintor em B: PERMITIDO | alterar extintor de B: 1 | apagar apoio de B: 0 | incluir inspeção em B: PERMITIDO
+   incluir extintor em A: ok | mover para B: PERMITIDO | inspeção NÃO CONFORME em A: ok (extintor ficou NAO_CONFORME) | manutenção em A: ok
+   inspeção "de A" no extintor de B: PERMITIDO
+   QR do extintor de B pela função pública: encontrado=true
+== service_role: extintores A=1 B=11; inspecoes A=9 B=6; manutencoes A=6 B=1; cadastros_apoio A=1 B=0; vw_situacao A=1 B=11;
+   incluir extintor em B: PERMITIDO | alterar extintor de B: 1 | apagar apoio de B: 0 | incluir inspeção em B: PERMITIDO
+   incluir extintor em A: ok | mover para B: PERMITIDO | inspeção NÃO CONFORME em A: ok (extintor ficou NAO_CONFORME) | manutenção em A: ok
+   inspeção "de A" no extintor de B: PERMITIDO
+   QR do extintor de B pela função pública: encontrado=true
+linhas: extintores=2 inspecoes=2 manutencoes=2 apoio=2 conformidades=0
+
+### 8. Falha proposital no meio dos testes
+ERROR:  division by zero
+linhas: extintores=2 inspecoes=2 manutencoes=2 apoio=2 conformidades=0
