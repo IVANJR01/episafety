@@ -2,7 +2,7 @@
 -- BLOCO 1 — Fecha as funções que qualquer pessoa na internet podia chamar
 -- =============================================================================
 --
--- ⚠️  AGUARDANDO APROVAÇÃO. NÃO APLICAR antes do OK do responsável.
+-- APLICADA em 09/12/2026 (22:49 UTC), com aprovação do responsável.
 --
 -- O que muda: só a PERMISSÃO DE EXECUTAR seis funções pela API
 -- (/rest/v1/rpc/...). Nenhuma função é apagada, nenhuma linha de nenhuma
@@ -34,7 +34,8 @@
 -- Nenhuma tela, Edge Function, gatilho de outra tabela ou tarefa agendada
 -- chama as cinco primeiras (conferido no código e no banco em 09/12/2026).
 --
--- Desfazer: supabase/pendentes/BLOCO1_ROLLBACK.sql
+-- Desfazer: supabase/rollback/20261209224956_bloco1_revogar_funcoes_abertas.sql
+-- (reabre a falha C1 — só em emergência)
 -- =============================================================================
 
 BEGIN;
