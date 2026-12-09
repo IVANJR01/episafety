@@ -211,13 +211,13 @@ export default function ImportarHistoricoEpiDialog({ open, onOpenChange, empresa
                   {assin.feitas} guardada(s){assin.falhas > 0 && ` · ${assin.falhas} com falha (tente "Continuar" depois)`}{etapa === "assinaturas" && assin.restantes > 0 && ` · faltam ${assin.restantes} neste lote`}
                 </p>
               )}
-              {etapa === "assinaturas" && <p className="mt-1 text-xs text-muted-foreground">Pode levar alguns minutos. Deixe esta janela aberta; se fechar, use "Continuar" depois.</p>}
+              {etapa === "assinaturas" && <p className="mt-1 text-xs text-muted-foreground">Pode fechar esta janela se quiser: o servidor continua guardando as assinaturas sozinho, a cada 2 minutos, até terminar.</p>}
             </div>
             {etapa === "fim" && situacao && (
               <div className="rounded-lg border p-3">
                 <p className="font-medium">Situação final</p>
                 <p className="text-xs">{situacao.entregas} entregas importadas · {situacao.com_assinatura} com assinatura guardada no SafetySoluções · {situacao.sem_assinatura_na_origem} sem assinatura no sistema anterior · {situacao.excluidas} excluídas (auditoria)</p>
-                {situacao.links_pendentes > 0 && <p className="mt-1 text-xs text-amber-700">{situacao.assinatura_pendente} ainda sem a imagem guardada — clique em Continuar.</p>}
+                {situacao.links_pendentes > 0 && <p className="mt-1 text-xs text-amber-700">{situacao.assinatura_pendente} ainda sem a imagem guardada — o servidor termina sozinho em alguns minutos (ou clique em Continuar).</p>}
               </div>
             )}
           </div>
