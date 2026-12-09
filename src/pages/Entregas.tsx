@@ -9,6 +9,7 @@ import { assinaturaDeitadaDataUrl } from "@/lib/assinaturaDeitada";
 import { COLUNAS_DA_LISTA_DE_ENTREGAS, completarImagens } from "@/lib/entregasLeves";
 import { assinaturaDiretoDaOrigem, assinaturaEmArquivo, dataUrlDaAssinatura } from "@/lib/assinaturasImportadas";
 import ImportarHistoricoEpiDialog from "@/components/entregas/ImportarHistoricoEpiDialog";
+import ImportarFichasAssinadasDialog from "@/components/entregas/ImportarFichasAssinadasDialog";
 import { useState, useRef, useMemo, useCallback, useEffect } from "react";
 import { useFormDraft } from "@/hooks/useFormDraft";
 import { Plus, Trash2, FileText, Search, Loader2, PenLine, CheckCircle2, AlertCircle, ScanFace, ShieldCheck, Camera, WifiOff, RotateCcw, Link } from "lucide-react";
@@ -185,6 +186,7 @@ export default function Entregas() {
   const podeLinkAssinatura = pode("link_assinatura");
   const { user, empresaId, contratoId, isSuperAdmin, isPrincipal } = useAuth();
   const [historicoAberto, setHistoricoAberto] = useState(false);
+  const [fichasPdfAberto, setFichasPdfAberto] = useState(false);
 
 
   const offlinePendingIds = useMemo(() => {
@@ -1360,7 +1362,7 @@ export default function Entregas() {
     let historico: any[] = [];
     if (isOnline()) {
       const { data: imp } = await (supabase.from as any)("entregas_importadas")
-        .select("id, data_entrega, quantidade, tipo, epi_id, epi_nome, ca, validade_ca, data_devolucao, assinatura, assinatura_origem_url")
+        .select("id, data_entrega, quantidade, tipo, epi_id, epi_nome, ca, validade_ca, data_devolucao, assinatura, assinatura_origem_url, assinado_em_origem")
         .eq("funcionario_id", fichaFuncId).is("excluido_em", null)
         .order("data_entrega", { ascending: true });
       historico = imp || [];
@@ -1439,6 +1441,8 @@ export default function Entregas() {
         foto_reconhecimento: null,
         importada: true,
         assinatura_origem_url: h.assinatura ? null : h.assinatura_origem_url,
+        // Hora em que foi assinado lá (impressa na ficha do sistema anterior).
+        assinado_em: h.assinado_em_origem || null,
       } as any);
     }
     entregasData.sort((a: any, b: any) => String(a.created_at).localeCompare(String(b.created_at)));
@@ -1632,6 +1636,11 @@ export default function Entregas() {
             {(isSuperAdmin || isPrincipal) && (
               <Button variant="outline" onClick={() => setHistoricoAberto(true)} className="text-xs sm:text-sm" title="Trazer entregas e assinaturas do sistema anterior">
                 <Upload className="w-4 h-4 mr-1 sm:mr-2" />Importar histórico
+              </Button>
+            )}
+            {(isSuperAdmin || isPrincipal) && (
+              <Button variant="outline" onClick={() => setFichasPdfAberto(true)} className="text-xs sm:text-sm" title="Assinaturas das Fichas de EPI em PDF do sistema anterior">
+                <PenLine className="w-4 h-4 mr-1 sm:mr-2" />Fichas assinadas (PDF)
               </Button>
             )}
             {/* No celular esta ação vira o botão flutuante lá embaixo — perto
@@ -2575,6 +2584,7 @@ export default function Entregas() {
         </DialogContent>
       </Dialog>
       <ImportarHistoricoEpiDialog open={historicoAberto} onOpenChange={setHistoricoAberto} empresaId={empresaId} />
+      <ImportarFichasAssinadasDialog open={fichasPdfAberto} onOpenChange={setFichasPdfAberto} empresaId={empresaId} />
     </div>
   );
 }

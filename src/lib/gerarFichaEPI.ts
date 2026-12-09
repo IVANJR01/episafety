@@ -38,6 +38,8 @@ interface EntregaItem {
   foto_reconhecimento?: string | null;
   /** Entrega trazida do sistema anterior (histórico importado). */
   importada?: boolean;
+  /** Quando foi assinada lá (se diferente do registro da entrega). */
+  assinado_em?: string | null;
 }
 
 interface FichaData {
@@ -608,7 +610,7 @@ export function gerarFichaEPI(data: FichaData) {
 
       doc.setFontSize(5);
       doc.setTextColor(100);
-      doc.text(dataHoraComSegundos(entrega.created_at), cx, y + ROW_H - RODAPE_ASSINATURA.data, { align: "center" });
+      doc.text(dataHoraComSegundos(entrega.assinado_em || entrega.created_at), cx, y + ROW_H - RODAPE_ASSINATURA.data, { align: "center" });
       doc.setTextColor(0);
     }
 
