@@ -7,7 +7,7 @@ import { linhasDaFicha } from "@/lib/fichaEpiLinhas";
 import { calcularCodigosDaFicha } from "@/lib/codigoAssinatura";
 import { assinaturaDeitadaDataUrl } from "@/lib/assinaturaDeitada";
 import { COLUNAS_DA_LISTA_DE_ENTREGAS, completarImagens } from "@/lib/entregasLeves";
-import { assinaturaEmArquivo, dataUrlDaAssinatura } from "@/lib/assinaturasImportadas";
+import { assinaturaDiretoDaOrigem, assinaturaEmArquivo, dataUrlDaAssinatura } from "@/lib/assinaturasImportadas";
 import ImportarHistoricoEpiDialog from "@/components/entregas/ImportarHistoricoEpiDialog";
 import { useState, useRef, useMemo, useCallback, useEffect } from "react";
 import { useFormDraft } from "@/hooks/useFormDraft";
@@ -1407,7 +1407,7 @@ export default function Entregas() {
         data: e.data, created_at: e.created_at, quantidade: e.quantidade,
         epi_nome: epiObj?.nome || "—",
         epi_ca: epiCa,
-        epi_descricao: epiObj?.descricao || null,
+        epi_descricao: epiObj?.descricao && !/importação do histórico/i.test(epiObj.descricao) ? epiObj.descricao : null,
         epi_validade: epiObj?.validade || null,
         observacao: e.observacao,
         tipo: e.tipo,
@@ -1427,7 +1427,7 @@ export default function Entregas() {
         quantidade: h.quantidade,
         epi_nome: h.epi_nome || epiObj?.nome || "—",
         epi_ca: h.ca || epiObj?.ca || null,
-        epi_descricao: epiObj?.descricao || null,
+        epi_descricao: epiObj?.descricao && !/importação do histórico/i.test(epiObj.descricao) ? epiObj.descricao : null,
         epi_validade: h.validade_ca || epiObj?.validade || null,
         observacao: null,
         tipo: h.tipo,
@@ -1438,6 +1438,7 @@ export default function Entregas() {
         assinatura_colaborador: h.assinatura || (h.assinatura_origem_url ? "__IMAGEM_NO_SERVIDOR__" : null),
         foto_reconhecimento: null,
         importada: true,
+        assinatura_origem_url: h.assinatura ? null : h.assinatura_origem_url,
       } as any);
     }
     entregasData.sort((a: any, b: any) => String(a.created_at).localeCompare(String(b.created_at)));
@@ -1463,6 +1464,12 @@ export default function Entregas() {
       // Assinatura do histórico importado, guardada como arquivo.
       if (assinaturaEmArquivo(e.assinatura_colaborador) && isOnline()) {
         const img = await dataUrlDaAssinatura(e.assinatura_colaborador);
+        return img ? assinaturaDeitadaDataUrl(img) : null;
+      }
+      // Ainda não guardada aqui: busca no sistema anterior agora (e guarda).
+      const origem = (e as any).assinatura_origem_url as string | null | undefined;
+      if (origem && isOnline()) {
+        const img = await assinaturaDiretoDaOrigem(empresaId, origem);
         return img ? assinaturaDeitadaDataUrl(img) : null;
       }
       return null;

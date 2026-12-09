@@ -508,8 +508,8 @@ export function gerarFichaEPI(data: FichaData) {
           doc.text(desc, cx, cy + 4, { align: "center" });
           doc.setTextColor(0);
         }
-      } else if (imagemSoNoServidor(entrega.assinatura_colaborador)
-        || (assinaturaEmArquivo(entrega.assinatura_colaborador) && !data.assinaturasDeitadas?.[idx])) {
+      } else if ((imagemSoNoServidor(entrega.assinatura_colaborador) || assinaturaEmArquivo(entrega.assinatura_colaborador))
+        && !data.assinaturasDeitadas?.[idx]) {
         /*
          * Ficha gerada sem internet: a cópia do aparelho não guarda a
          * imagem da assinatura (não cabia). Caixa em branco seria lida como

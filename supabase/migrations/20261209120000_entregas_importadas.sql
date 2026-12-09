@@ -169,7 +169,7 @@ begin
       if v_epi is null and p_criar_epis then
         insert into public.epis (nome, ca, validade, estoque, estoque_minimo, empresa_id, created_by, descricao)
         values (coalesce(nullif(it->>'epi_nome', ''), 'EPI CA ' || v_ca), v_ca, nullif(it->>'validade_ca', '')::date,
-                0, 0, p_empresa, auth.uid(), 'Cadastrado na importação do histórico do sistema anterior')
+                0, 0, p_empresa, auth.uid(), null)
         returning id into v_epi;
         n_epi := n_epi + 1;
       end if;

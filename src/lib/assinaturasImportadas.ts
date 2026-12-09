@@ -141,3 +141,36 @@ export async function guardarAssinaturasImportadas(
   }
   return p;
 }
+
+/**
+ * Assinatura do histórico que ainda não foi guardada aqui (só o link do
+ * sistema anterior): busca agora, para a Ficha de EPI não sair sem ela, e
+ * aproveita para guardar — quem tem permissão já deixa salva; para os
+ * demais, a ficha sai com a imagem do mesmo jeito.
+ */
+export async function assinaturaDiretoDaOrigem(empresaId: string | null, link: string): Promise<string | null> {
+  try {
+    const { data, error } = await supabase.functions.invoke("assinatura-importada", { body: { url: link } });
+    if (error || !(data instanceof Blob)) return null;
+    const reduzida = await reduzirAssinatura(data);
+    if (empresaId) {
+      void (async () => {
+        try {
+          const caminho = await caminhoParaLink(empresaId, link);
+          const up = await supabase.storage.from(BUCKET_ASSINATURAS).upload(caminho, reduzida, { contentType: "image/jpeg", upsert: true });
+          if (!up.error) {
+            await (supabase.rpc as any)("vincular_assinatura_importada", { p_empresa: empresaId, p_url: link, p_arquivo: `${PREFIXO}${caminho}` });
+          }
+        } catch { /* sem permissão para guardar: a ficha sai com a imagem mesmo assim */ }
+      })();
+    }
+    return await new Promise<string>((ok, erro) => {
+      const r = new FileReader();
+      r.onload = () => ok(String(r.result));
+      r.onerror = () => erro(r.error);
+      r.readAsDataURL(reduzida);
+    });
+  } catch {
+    return null;
+  }
+}
