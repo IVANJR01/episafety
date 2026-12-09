@@ -280,7 +280,7 @@ export default function LimpezaCadastros() {
   return (
     <div className="p-4 sm:p-6 max-w-5xl mx-auto">
       <PageHeader
-        title="Limpeza de cadastros"
+        title="Limpeza de Dados"
         subtitle="Cadastros repetidos da estrutura — ambientes, setores, processos, funções e GES."
       />
 

@@ -438,8 +438,8 @@ export default function SolicitacoesMateriais() {
   return (
     <div className="p-3 sm:p-6 space-y-4 max-w-full">
       <PageHeader
-        title="Solicitação de Materiais"
-        subtitle="Solicite EPIs, EPCs e materiais de segurança para compra e controle de recebimento."
+        title="Solicitações"
+        subtitle="Pedidos de EPIs e materiais, da compra ao recebimento."
         actions={
           <div className="flex flex-wrap gap-2">
             {(isPrincipal || isSuperAdmin) && (

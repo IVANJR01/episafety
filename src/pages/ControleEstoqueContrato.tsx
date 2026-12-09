@@ -656,9 +656,9 @@ export default function ControleEstoqueContrato() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
         <div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight">Gestão de Estoque Hierárquico</h1>
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight">Estoque</h1>
           <p className="text-muted-foreground text-xs sm:text-sm mt-0.5">
-            Acompanhe o fluxo de movimentação e indicadores por nível organizacional
+            Saldo e movimentação por nível da empresa.
           </p>
         </div>
         {showMatrizSelector && (

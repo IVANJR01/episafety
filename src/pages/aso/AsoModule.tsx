@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { LayoutDashboard, FileText, Users, Stethoscope, Plus, ListChecks, Briefcase, Upload, Layers, BarChart3, Shield, MapPin, ClipboardList, Settings, UserCheck } from "lucide-react";
@@ -16,9 +16,31 @@ import AsoImportarAnexados from "./AsoImportarAnexados";
 import AsoDiagnostico from "@/components/aso/AsoDiagnostico";
 import VoltarParaCentral from "@/components/documentacao/VoltarParaCentral";
 
+const ABAS_NO_ENDERECO = ["dashboard", "asos", "exames", "locais", "relatorios"];
+
 export default function AsoModule() {
   const navigate = useNavigate();
-  const [tab, setTab] = useState("dashboard");
+  // A aba principal fica no endereço (?aba=asos, ?aba=exames...), para o
+  // menu lateral abrir direto em "ASO" ou "Exames" e o voltar do navegador
+  // funcionar. As telas internas (novo, importar...) continuam só no estado.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const abaDoEndereco = searchParams.get("aba");
+  const [tab, setTabInterna] = useState(
+    abaDoEndereco && ABAS_NO_ENDERECO.includes(abaDoEndereco) ? abaDoEndereco : "dashboard",
+  );
+
+  useEffect(() => {
+    if (abaDoEndereco && ABAS_NO_ENDERECO.includes(abaDoEndereco)) setTabInterna(abaDoEndereco);
+  }, [abaDoEndereco]);
+
+  const setTab = (nova: string) => {
+    setTabInterna(nova);
+    if (ABAS_NO_ENDERECO.includes(nova) && nova !== abaDoEndereco) {
+      const params = new URLSearchParams(searchParams);
+      params.set("aba", nova);
+      setSearchParams(params, { replace: true });
+    }
+  };
   const [editingId, setEditingId] = useState<string | null>(null);
 
   const openNovo = (id?: string) => {

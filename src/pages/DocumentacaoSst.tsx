@@ -37,19 +37,13 @@ export default function DocumentacaoSst() {
   return (
     <div className="tela-larga p-4 md:p-6 space-y-6 pb-10">
       <div className="border-b pb-4">
-        <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-1">
-          <span className="flex items-center gap-1">
-            <BookOpen className="w-3.5 h-3.5 text-primary" /> Gestão SST
-          </span>
-          <span>/</span>
-          <span className="text-primary font-bold">Central de Documentação</span>
-        </div>
+        {/* A trilha (módulo / tela) agora vem do menu, no topo do layout. */}
         <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight text-foreground">
           <BookOpen className="h-6 w-6 text-primary" />
-          Central de Documentação SST
+          Laudos e Documentos
         </h1>
         <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
-          Elabore, emita e gerencie programas (PGR, PCMSO), laudos (LTCAT, Insalubridade, Periculosidade) e documentos ocupacionais com dados integrados.
+          Elabore e emita PGR, PCMSO, LTCAT, laudos e PPP.
         </p>
       </div>
 

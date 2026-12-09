@@ -1,6 +1,6 @@
 import React from "react";
 import { EstruturaOcupacionalTab } from "@/components/documentacao/EstruturaOcupacionalTab";
-import { Network, Building2 } from "lucide-react";
+import { Network } from "lucide-react";
 
 /**
  * Página principal de Estrutura Ocupacional & GES do Cadastro Mestre.
@@ -14,16 +14,10 @@ export default function EstruturaOcupacionalPage() {
   return (
     <div className="tela-larga p-4 md:p-6 space-y-6 pb-10">
       <div className="border-b pb-4">
-        <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-1">
-          <span className="flex items-center gap-1">
-            <Building2 className="w-3.5 h-3.5 text-primary" /> Cadastro Mestre
-          </span>
-          <span>/</span>
-          <span className="text-primary font-bold">Estrutura Ocupacional & GES</span>
-        </div>
+        {/* A trilha (Cadastros / Estrutura) vem do menu, no topo do layout. */}
         <h1 className="flex items-center gap-2.5 text-2xl font-bold tracking-tight text-foreground">
           <Network className="h-6 w-6 text-primary" />
-          Estrutura Ocupacional & GES
+          Estrutura
         </h1>
         <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
           Setores, funções e grupos de exposição (GES) da empresa — usados no PGR, PCMSO, ASO e EPIs.

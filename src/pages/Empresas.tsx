@@ -184,7 +184,7 @@ export default function Empresas() {
     return (
       <div className="space-y-6">
         <PageHeader
-          title="Empresas / Unidades"
+          title="Empresas"
           subtitle="Gerencie os dados da empresa, unidades e identidade visual."
         />
         <EmptyState
@@ -199,7 +199,7 @@ export default function Empresas() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Empresas / Unidades"
+        title="Empresas"
         subtitle="Gerencie os dados da empresa, unidades e identidade visual."
       />
 

@@ -702,11 +702,11 @@ export default function Dashboard() {
               transition={{ duration: 0.4, ease: "easeOut" }}
             />
             <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
-              Gestão de EPIs
+              Visão Geral
             </h1>
           </div>
           <p className="text-muted-foreground text-sm ml-3.5">
-            Painel de controle de segurança do trabalho
+            Resumo de EPIs, entregas e vencimentos.
           </p>
         </div>
         <div className="flex items-center gap-2 ml-3.5 sm:ml-0">

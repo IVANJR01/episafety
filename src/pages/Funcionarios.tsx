@@ -558,8 +558,8 @@ export default function Funcionarios() {
   return (
     <div className="tela-larga space-y-4 sm:space-y-6">
       <PageHeader
-        title="Funcionários"
-        subtitle="Cadastro e gestão dos colaboradores vinculados à empresa."
+        title="Colaboradores"
+        subtitle="Cadastro dos colaboradores da empresa."
         actions={canCreate ? (
           <>
             <Button variant="outline" onClick={exportToExcel} disabled={items.length === 0}>

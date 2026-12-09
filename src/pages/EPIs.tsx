@@ -387,8 +387,8 @@ export default function EPIs() {
   return (
     <div className="space-y-4 sm:space-y-6">
       <PageHeader
-        title="Cadastro de EPIs"
-        subtitle="Gerenciar equipamentos de proteção"
+        title="Equipamentos"
+        subtitle="Cadastro dos EPIs e CAs."
         actions={
           <>
             {canEdit && (

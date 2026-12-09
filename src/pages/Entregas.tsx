@@ -1690,8 +1690,8 @@ export default function Entregas() {
        é justamente onde ficam a observação e os botões de ação. */
     <div className="space-y-4 sm:space-y-6 pb-16 lg:pb-0">
       <PageHeader
-        title="Entregas de EPI"
-        subtitle="Controle de entregas, assinaturas, devoluções e histórico de EPIs."
+        title="Entregas e Fichas"
+        subtitle="Entregas, assinaturas e devoluções de EPI."
         actions={
           <>
             {/* A tela abre com o retrato guardado no aparelho e só depois

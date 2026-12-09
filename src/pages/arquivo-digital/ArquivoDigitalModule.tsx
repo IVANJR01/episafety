@@ -13,8 +13,8 @@ export default function ArquivoDigitalModule() {
   return (
     <div className="tela-larga w-full space-y-6">
       <PageHeader 
-        title="Dossiê do Colaborador" 
-        description="Gestão centralizada do dossiê dos colaboradores, vencimentos e histórico de arquivos."
+        title="Dossiês" 
+        description="Documentos de cada colaborador, vencimentos e histórico."
         icon={FolderOpen}
       />
 

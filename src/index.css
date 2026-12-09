@@ -45,13 +45,13 @@
 
     --radius: 0.75rem;
 
-    --sidebar-background: 220 25% 12%;
+    --sidebar-background: 222 47% 13%;
     --sidebar-foreground: 220 10% 85%;
     --sidebar-primary: 24 95% 53%;
     --sidebar-primary-foreground: 0 0% 100%;
-    --sidebar-accent: 220 20% 18%;
+    --sidebar-accent: 222 40% 19%;
     --sidebar-accent-foreground: 220 10% 85%;
-    --sidebar-border: 220 20% 20%;
+    --sidebar-border: 222 35% 22%;
     --sidebar-ring: 24 95% 53%;
   }
 }

@@ -1,152 +1,37 @@
 import { useState, useEffect, useMemo } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { LayoutDashboard, Package, Users, ClipboardList, BarChart3, Menu, LogOut, Building2, ChevronDown, FolderOpen, Shield, ShieldCheck, Crown, X, Settings, MessageSquare, HardHat, Download, GraduationCap, Stethoscope, HardDrive, GitBranch, Video, FileText, Bell, Boxes, RefreshCw, Briefcase, Network, BookOpen, Flame, Zap, CheckCircle2, Clock } from "lucide-react";
+import { Menu, LogOut, Building2, ChevronDown, Crown, X, Download, RefreshCw, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
-import { canAccessModule, MODULOS } from "@/lib/permissions";
+import { canAccessModule } from "@/lib/permissions";
 import { versaoParaMostrar } from "@/lib/verificarAtualizacao";
 import { forceAppUpdate } from "@/lib/appUpdate";
 import SuporteButton from "@/components/SuporteButton";
 import TermsAcceptanceBanner from "@/components/TermsAcceptanceBanner";
 import { pedirInstalacao } from "@/lib/instalarPwa";
-
-interface NavItem {
-  path: string;
-  label: string;
-  icon: any;
-  moduleKey: string;
-  description?: string;
-}
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import {
+  MODULOS_MENU, MODULO_ADMIN, ATALHOS_CELULAR, itemAtivo, moduloDoItem,
+  type ItemMenu, type ModuloMenu,
+} from "@/lib/menuNavegacao";
 
 interface EmpresaSwitcherInfo {
   nome: string;
   empresa_pai_id: string | null;
 }
 
-/**
- * Primeiro nível do menu lateral.
- *
- * Está vazio de propósito. O "Dashboard" que ficava aqui é o painel de
- * EPIs — EPIs cadastrados, entregas, valor em estoque, gasto por EPI —
- * e um painel de um módulo não é item de primeiro nível. Ele passou para
- * dentro de Gestão de EPIs, em epiItems.
- */
-export const mainNavItems: NavItem[] = [];
-
-// Bottom nav: key shortcuts for mobile
-export const mobileBottomItems: NavItem[] = [
-  { path: "/", label: "Dashboard", icon: LayoutDashboard, moduleKey: "dashboard" },
-  { path: "/epis", label: "EPIs", icon: Package, moduleKey: "epis" },
-  { path: "/entregas", label: "Entregas", icon: ClipboardList, moduleKey: "entregas" },
-  { path: "/cadastro/funcionarios", label: "Colaboradores", icon: Users, moduleKey: "cadastro_funcionarios" },
-];
-
-// 🏢 CADASTRO MESTRE: Informações-base da organização, estrutura ocupacional e colaboradores
-export const cadastroMestreItems: NavItem[] = [
-  { path: "/cadastro/empresas", label: "Empresas / Unidades", icon: Building2, moduleKey: "cadastro_empresas" },
-  { path: "/cadastro/estrutura", label: "Estrutura Ocupacional & GES", icon: Network, moduleKey: "pgr" },
-  { path: "/cadastro/funcionarios", label: "Quadro de Colaboradores", icon: Users, moduleKey: "cadastro_funcionarios" },
-  { path: "/arquivo-digital", label: "Dossiê do Colaborador", icon: FolderOpen, moduleKey: "arquivo_digital" },
-  { path: "/cadastro/limpeza", label: "Limpeza de Cadastros", icon: RefreshCw, moduleKey: "cadastro_empresas" },
-];
-
-// 📋 GESTÃO SST: Engenharia Ocupacional e Documentos Técnicos
-export const gestaoSstItems: NavItem[] = [
-  { path: "/documentacao-sst", label: "Central de Documentação", icon: BookOpen, moduleKey: "pgr" },
-];
-
-// 👥 COLABORADORES: Gestão do Quadro e Documentação Individual
-export const colaboradoresItems: NavItem[] = [
-  { path: "/cadastro/funcionarios", label: "Quadro de Colaboradores", icon: Users, moduleKey: "cadastro_funcionarios" },
-  { path: "/arquivo-digital", label: "Dossiê do Colaborador", icon: FolderOpen, moduleKey: "arquivo_digital" },
-  { path: "/arquivo-digital/vencimentos", label: "Painel de Vencimentos", icon: Bell, moduleKey: "arquivo_digital" },
-];
-
-// 🩺 SAÚDE OCUPACIONAL: Gestão Médica, PCMSO, ASO, Exames e Vencimentos
 /*
- * Saúde Ocupacional: o que se faz no dia a dia — exames, ASO,
- * vencimentos.
- *
- * O PCMSO saiu daqui. Ele é DOCUMENTO, e o card dele na Central de
- * Documentação leva para a mesma tela: /pcmso/dashboard aparecia duas
- * vezes no sistema. Documento se elabora e se emite na Central, junto
- * com PGR, LTCAT, PPP e os laudos; aqui ficam as operações de saúde.
+ * A árvore do menu mora em src/lib/menuNavegacao.ts. Este arquivo só a
+ * desenha: módulos recolhíveis (um aberto por vez), item ativo pela rota,
+ * barra recolhível no computador e gaveta no celular.
  */
-export const saudeItems: NavItem[] = [
-  { path: "/aso", label: "Exames e ASO", icon: Stethoscope, moduleKey: "aso" },
-  { path: "/rh/asos", label: "Portal RH — ASO", icon: Briefcase, moduleKey: "portal_rh" },
-  { path: "/arquivo-digital/vencimentos", label: "Painel de Vencimentos", icon: Bell, moduleKey: "arquivo_digital" },
-];
 
-// 🦺 GESTÃO DE EPIs: Ciclo de vida dos equipamentos e entregas
-export const epiItems: NavItem[] = [
-  /* O painel do módulo abre o grupo: é o resumo de tudo que vem abaixo. */
-  { path: "/", label: "Painel de EPIs", icon: LayoutDashboard, moduleKey: "dashboard" },
-  { path: "/epis", label: "Cadastro de EPIs", icon: Package, moduleKey: "epis" },
-  { path: "/epis/controle-contrato", label: "Estoque por Unidade", icon: Boxes, moduleKey: "estoque_contrato" },
-  { path: "/epis/solicitacoes-materiais", label: "Solicitação de Materiais", icon: ClipboardList, moduleKey: "solicitacoes_materiais" },
-  { path: "/entregas", label: "Entregas e Fichas", icon: ClipboardList, moduleKey: "entregas" },
-  { path: "/relatorios", label: "Relatórios de EPIs", icon: BarChart3, moduleKey: "relatorios" },
-];
+const CHAVE_RECOLHIDO = "menu-lateral-recolhido";
 
-// 🎓 TREINAMENTOS: Listas de presença e acervo audiovisual
-export const treinamentosItems: NavItem[] = [
-  { path: "/dds", label: "Listas de Presença / DDS", icon: MessageSquare, moduleKey: "dds" },
-  { path: "/video-treinamentos", label: "Vídeos / Conteúdos", icon: Video, moduleKey: "video_treinamentos" },
-];
-
-/*
- * 🔎 INSPEÇÕES: auditorias em campo e extintores.
- *
- * "Locais e Obras" saiu daqui e virou aba dentro de Inspeções e
- * Apontamentos: local não é assunto próprio — existe para a inspeção
- * acontecer em algum lugar. Quem ia lançar inspeção numa obra nova tinha
- * de sair da tela, achar outro item do menu, cadastrar e voltar.
- */
-export const inspecoesItems: NavItem[] = [
-  { path: "/inspecoes-se/dashboard", label: "Dashboard", icon: LayoutDashboard, moduleKey: "inspecoes_se" },
-  { path: "/inspecoes-se", label: "Inspeções e Apontamentos", icon: ClipboardList, moduleKey: "inspecoes_se" },
-  { path: "/extintores", label: "Extintores (NR-23)", icon: Flame, moduleKey: "extintores" },
-];
-
-/*
- * 📊 RELATÓRIOS
- *
- * "Central de Relatórios" era um item de primeiro nível apontando para
- * /relatorios — a MESMA rota de "Relatórios de EPIs", que já está dentro
- * de Gestão de EPIs. O mesmo destino aparecia duas vezes no menu, e o
- * nome de fora prometia uma central de todos os relatórios enquanto a
- * tela filtra e analisa ENTREGAS DE EPI.
- *
- * Ficou o item de dentro, onde o assunto é. A lista segue exportada e
- * vazia porque o rodapé do menu ainda a consulta.
- */
-export const relatoriosNavItems: NavItem[] = [];
-
-
-// ⚙️ ADMINISTRAÇÃO: Acessos e permissões
-export const administracaoItems: NavItem[] = [
-  { path: "/cadastro/usuarios", label: "Usuários Liberados", icon: Shield, moduleKey: "cadastro_usuarios" },
-];
-
-// Aliases para compatibilidade total com módulos e testes legados
-export const asoItems: NavItem[] = [
-  { path: "/aso", label: "Exames Ocupacionais", icon: Stethoscope, moduleKey: "aso" },
-];
-export const portalRhItems: NavItem[] = [
-  { path: "/rh/asos", label: "Portal RH — ASO", icon: Briefcase, moduleKey: "portal_rh" },
-];
-export const gestaoDocItems: NavItem[] = gestaoSstItems;
-export const cadastroItems: NavItem[] = cadastroMestreItems;
-export const afterCadastroItems: NavItem[] = [];
-export const esocialItems: NavItem[] = [
-  { path: "/esocial/s2240/mapeamentos", label: "S-2240 — Mapeamentos", icon: Network, moduleKey: "esocial" },
-  { path: "/esocial/s2240/dashboard", label: "S-2240 — Dashboard", icon: LayoutDashboard, moduleKey: "esocial" },
-];
-
-// Bottom nav shows max 5 items: main nav items + "Mais" for cadastro
-const BOTTOM_NAV_MAX = 5;
+function lerRecolhido(): boolean {
+  try { return localStorage.getItem(CHAVE_RECOLHIDO) === "1"; } catch { return false; }
+}
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   const location = useLocation();
@@ -233,100 +118,33 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     return canAccessModule(modulosPermitidos, moduleKey);
   };
 
-  const isItemActive = (path: string) => {
-    if (path === "/") return location.pathname === "/";
-    if (path.includes("?")) {
-      const [pathname, search] = path.split("?");
-      return location.pathname === pathname && location.search.includes(search);
-    }
-    if (path === "/cadastro/estrutura") {
-      return location.pathname.startsWith("/cadastro/estrutura")
-        || location.pathname.startsWith("/estrutura-ocupacional")
-        || location.pathname.startsWith("/cadastro/ghe")
-        || (location.pathname.startsWith("/documentacao-sst") && location.search.includes("aba=ges"));
-    }
-    if (path === "/documentacao-sst") {
-      return location.pathname.startsWith("/documentacao-sst") && !location.search.includes("aba=ges");
-    }
-    if (path === "/arquivo-digital") {
-      return location.pathname.startsWith("/arquivo-digital") && !location.pathname.startsWith("/arquivo-digital/vencimentos");
-    }
-    if (path === "/epis") {
-      return location.pathname === "/epis";
-    }
-    if (path === "/cadastro/empresas") {
-      return location.pathname.startsWith("/cadastro/empresas") || location.pathname.startsWith("/cadastro/filiais");
-    }
-    if (path === "/central-ppp") {
-      return location.pathname.startsWith("/central-ppp") || location.pathname.startsWith("/ppp");
-    }
-    if (path === "/aso") {
-      return location.pathname.startsWith("/aso") || location.pathname.startsWith("/exames");
-    }
-    return location.pathname.startsWith(path);
-  };
+  // Só o que a pessoa pode abrir; módulo sem item visível some inteiro.
+  const filtrar = (m: ModuloMenu): ModuloMenu => ({ ...m, itens: m.itens.filter((i) => canAccess(i.moduleKey)) });
+  const modulosVisiveis = MODULOS_MENU.map(filtrar).filter((m) => m.itens.length > 0);
+  const adminVisivel = filtrar(MODULO_ADMIN);
 
-  const visibleMainItems = mainNavItems.filter((i) => canAccess(i.moduleKey));
-  const visibleCadastroMestreItems = cadastroMestreItems.filter((i) => canAccess(i.moduleKey));
-  const visibleGestaoSstItems = gestaoSstItems.filter((i) => canAccess(i.moduleKey));
-  const visibleColaboradoresItems = colaboradoresItems.filter((i) => canAccess(i.moduleKey));
-  const visibleSaudeItems = saudeItems.filter((i) => canAccess(i.moduleKey));
-  const visibleEpiItems = epiItems.filter((i) => canAccess(i.moduleKey));
-  const visibleTreinamentosItems = treinamentosItems.filter((i) => canAccess(i.moduleKey));
-  const visibleInspecoesItems = inspecoesItems.filter((i) => canAccess(i.moduleKey));
-  const visibleRelatoriosItems = relatoriosNavItems.filter((i) => canAccess(i.moduleKey));
-  const visibleAdministracaoItems = administracaoItems.filter((i) => canAccess(i.moduleKey));
+  const ativo = itemAtivo(location.pathname, location.search);
+  const moduloAtivo = moduloDoItem(ativo);
 
-  // Retrocompatibilidade para referências legadas
-  const visibleCadastroItems = visibleCadastroMestreItems;
-  const visibleAfterCadastroItems = afterCadastroItems.filter((i) => canAccess(i.moduleKey));
-  const visibleAsoItems = visibleSaudeItems;
-  const visiblePortalRhItems = portalRhItems.filter((i) => canAccess(i.moduleKey));
-  const visibleGestaoDocItems = visibleGestaoSstItems;
-  const visibleEsocialItems: NavItem[] = [];
-  void esocialItems;
-
-  const isCadastroMestreActive = visibleCadastroMestreItems.some((i) => isItemActive(i.path))
-    || location.pathname.startsWith("/cadastro/empresas")
-    || location.pathname.startsWith("/cadastro/filiais")
-    || location.pathname.startsWith("/cadastro/estrutura")
-    || location.pathname.startsWith("/estrutura-ocupacional")
-    || location.pathname.startsWith("/cadastro/funcionarios")
-    || (location.pathname.startsWith("/arquivo-digital") && location.pathname !== "/arquivo-digital/vencimentos")
-    || location.pathname.startsWith("/cadastro/limpeza")
-    || (location.pathname.startsWith("/documentacao-sst") && location.search.includes("aba=ges"))
-    || location.pathname.startsWith("/cadastro/ghe");
-  const isGestaoSstActive = visibleGestaoSstItems.some((i) => isItemActive(i.path)) || location.pathname.startsWith("/pgr") || location.pathname.startsWith("/ltcat") || location.pathname.startsWith("/programas") || location.pathname.startsWith("/central-ppp") || (location.pathname.startsWith("/documentacao-sst") && !location.search.includes("aba=ges"));
-  const isSaudeActive = visibleSaudeItems.some((i) => isItemActive(i.path)) || location.pathname.startsWith("/pcmso") || location.pathname.startsWith("/aso") || location.pathname.startsWith("/rh/asos") || location.pathname === "/arquivo-digital/vencimentos";
-  const isEpiActive = visibleEpiItems.some((i) => isItemActive(i.path));
-  const isTreinamentosActive = visibleTreinamentosItems.some((i) => isItemActive(i.path));
-  const isInspecoesActive = visibleInspecoesItems.some((i) => isItemActive(i.path));
-  const isRelatoriosActive = visibleRelatoriosItems.some((i) => isItemActive(i.path));
-  const isAdministracaoActive = visibleAdministracaoItems.some((i) => isItemActive(i.path));
-
-  const [cadastroMestreOpen, setCadastroMestreOpen] = useState(isCadastroMestreActive);
-  const [gestaoSstOpen, setGestaoSstOpen] = useState(isGestaoSstActive);
-  const [saudeOpen, setSaudeOpen] = useState(isSaudeActive);
-  const [epiOpen, setEpiOpen] = useState(isEpiActive);
-  const [treinamentosOpen, setTreinamentosOpen] = useState(isTreinamentosActive);
-  const [inspecoesOpen, setInspecoesOpen] = useState(isInspecoesActive);
-  const [administracaoOpen, setAdministracaoOpen] = useState(isAdministracaoActive);
-
-  // Auto-expande o grupo ativo sempre que a rota mudar
+  // Um módulo aberto por vez: o da tela atual, até a pessoa abrir outro.
+  const [aberto, setAberto] = useState<string | null>(moduloAtivo?.id ?? null);
   useEffect(() => {
-    if (isCadastroMestreActive) setCadastroMestreOpen(true);
-    if (isGestaoSstActive) setGestaoSstOpen(true);
-    if (isSaudeActive) setSaudeOpen(true);
-    if (isEpiActive) setEpiOpen(true);
-    if (isTreinamentosActive) setTreinamentosOpen(true);
-    if (isInspecoesActive) setInspecoesOpen(true);
-    if (isAdministracaoActive) setAdministracaoOpen(true);
-  }, [location.pathname, location.search]);
+    if (moduloAtivo) setAberto(moduloAtivo.id);
+  }, [moduloAtivo?.id]);
+
+  // Barra recolhida (só no computador): ícones com dica ao passar o mouse.
+  const [recolhido, setRecolhido] = useState<boolean>(lerRecolhido);
+  const alternarRecolhido = () => {
+    setRecolhido((r) => {
+      try { localStorage.setItem(CHAVE_RECOLHIDO, r ? "0" : "1"); } catch { /* sem armazenamento */ }
+      return !r;
+    });
+  };
+  // A gaveta do celular sempre abre expandida.
+  const compacto = recolhido && !mobileOpen;
 
   // Bottom nav items for mobile
-  const visibleMobileBottomItems = mobileBottomItems.filter((i) => canAccess(i.moduleKey));
-  const bottomNavItems = visibleMobileBottomItems.slice(0, 4);
-  const hasMore = true; // Always show "Mais" for full sidebar access
+  const bottomNavItems = ATALHOS_CELULAR.filter((i) => canAccess(i.moduleKey));
 
   useEffect(() => {
     // Captura o evento beforeinstallprompt para usar no botão de instalação
@@ -377,397 +195,87 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         <div className="fixed inset-0 z-40 bg-foreground/30 lg:hidden" onClick={() => setMobileOpen(false)} />
       )}
 
-      {/* Desktop & Mobile Sidebar Drawer */}
-      <aside className={`fixed lg:static inset-y-0 left-0 z-50 w-[280px] max-w-[85vw] lg:w-[280px] xl:w-[290px] shrink-0 bg-sidebar text-sidebar-foreground transform transition-transform lg:translate-x-0 flex flex-col ${mobileOpen ? "translate-x-0" : "-translate-x-full"}`}>
-        <div className="flex items-center justify-between px-5 py-4 border-b border-sidebar-border">
-          <div className="flex items-center gap-2.5">
-            <img alt="SafetySoluções" className="w-12 h-12 object-contain" src="/marca/logo-256.webp" onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }} />
-            <div className="leading-tight">
-              <h1 className="font-bold text-base tracking-tight text-sidebar-primary-foreground">SafetySoluções</h1>
-              <p className="text-[10px] text-sidebar-foreground/50 font-medium">Segurança do Trabalho</p>
-            </div>
-          </div>
-          <button onClick={() => setMobileOpen(false)} className="lg:hidden p-1 text-sidebar-foreground/60 hover:text-sidebar-foreground">
+      {/* Menu lateral: fixo no computador (recolhível), gaveta no celular. */}
+      <aside className={`fixed lg:static inset-y-0 left-0 z-[60] w-[272px] max-w-[85vw] ${compacto ? "lg:w-[72px]" : "lg:w-[256px]"} shrink-0 bg-sidebar text-sidebar-foreground transform transition-[transform,width] duration-200 lg:translate-x-0 flex flex-col ${mobileOpen ? "translate-x-0" : "-translate-x-full"}`}>
+        <div className={`flex items-center border-b border-sidebar-border ${compacto ? "justify-center px-2 py-4" : "justify-between px-4 py-4"}`}>
+          <Link to="/" onClick={() => setMobileOpen(false)} className="flex items-center gap-2.5 min-w-0" title="SafetySoluções">
+            <img alt="SafetySoluções" className="w-9 h-9 object-contain shrink-0" src="/marca/logo-256.webp" onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }} />
+            {!compacto && (
+              <div className="leading-tight min-w-0">
+                <p className="font-bold text-[15px] tracking-tight text-sidebar-primary-foreground truncate">SafetySoluções</p>
+                <p className="text-[10px] text-sidebar-foreground/50 font-medium">SST</p>
+              </div>
+            )}
+          </Link>
+          <button onClick={() => setMobileOpen(false)} className="lg:hidden p-1 text-sidebar-foreground/60 hover:text-sidebar-foreground" aria-label="Fechar menu">
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <nav className="px-3 py-2 space-y-0.5 flex-1 overflow-y-auto sidebar-scroll">
-          {/* 🏠 Dashboard */}
-          {visibleMainItems.map((item) => {
-            const active = isItemActive(item.path);
-            return (
-              <Link
-                key={item.path}
-                to={item.path}
-                onClick={() => setMobileOpen(false)}
-                title={item.label}
-                className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
-                  active
-                    ? "bg-sidebar-accent text-primary font-semibold"
-                    : "text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-foreground"
-                }`}
-              >
-                <item.icon className="w-4 h-4 shrink-0" />
-                <span className="truncate">{item.label}</span>
-              </Link>
-            );
-          })}
+        <nav className={`py-3 space-y-1 flex-1 overflow-y-auto sidebar-scroll ${compacto ? "px-2" : "px-3"}`} aria-label="Menu principal">
+          {modulosVisiveis.map((m) => (
+            <GrupoDoMenu
+              key={m.id}
+              modulo={m}
+              ativo={ativo}
+              aberto={aberto === m.id}
+              compacto={compacto}
+              onAlternar={() => setAberto(aberto === m.id ? null : m.id)}
+              onExpandir={() => { alternarRecolhido(); setAberto(m.id); }}
+              onNavegar={() => setMobileOpen(false)}
+            />
+          ))}
 
-          {/* 🏢 CADASTRO MESTRE */}
-          {visibleCadastroMestreItems.length > 0 && (
-            <>
-              <button
-                onClick={() => setCadastroMestreOpen(!cadastroMestreOpen)}
-                title="Cadastro Mestre"
-                className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors w-full ${
-                  isCadastroMestreActive
-                    ? "bg-sidebar-accent text-primary font-semibold"
-                    : "text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-foreground"
-                }`}
-              >
-                <Building2 className="w-4 h-4 shrink-0" />
-                <span className="truncate flex-1 text-left">Cadastro Mestre</span>
-                <ChevronDown className={`w-3.5 h-3.5 shrink-0 transition-transform ${cadastroMestreOpen ? "rotate-180" : ""}`} />
-              </button>
-              {cadastroMestreOpen && (
-                <div className="ml-3 space-y-0.5 border-l border-sidebar-border/60 pl-2.5">
-                  {visibleCadastroMestreItems.map((item) => {
-                    const active = isItemActive(item.path);
-                    return (
-                      <Link
-                        key={item.path}
-                        to={item.path}
-                        onClick={() => setMobileOpen(false)}
-                        title={item.label}
-                        className={`flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[13px] leading-snug font-medium transition-colors ${
-                          active
-                            ? "bg-sidebar-accent text-primary font-semibold"
-                            : "text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-foreground"
-                        }`}
-                      >
-                        <item.icon className="w-4 h-4 shrink-0 opacity-80" />
-                        <span className="truncate">{item.label}</span>
-                      </Link>
-                    );
-                  })}
-                </div>
+          {(adminVisivel.itens.length > 0 || isSuperAdmin) && (
+            <div className="pt-3 mt-3 border-t border-sidebar-border space-y-1">
+              {adminVisivel.itens.length > 0 && (
+                <GrupoDoMenu
+                  modulo={adminVisivel}
+                  ativo={ativo}
+                  aberto={aberto === adminVisivel.id}
+                  compacto={compacto}
+                  discreto
+                  onAlternar={() => setAberto(aberto === adminVisivel.id ? null : adminVisivel.id)}
+                  onExpandir={() => { alternarRecolhido(); setAberto(adminVisivel.id); }}
+                  onNavegar={() => setMobileOpen(false)}
+                />
               )}
-            </>
-          )}
-
-          {/* 📋 GESTÃO SST */}
-          {visibleGestaoSstItems.length > 0 && (
-            <>
-              <button
-                onClick={() => setGestaoSstOpen(!gestaoSstOpen)}
-                title="Gestão SST"
-                className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors w-full ${
-                  isGestaoSstActive
-                    ? "bg-sidebar-accent text-primary font-semibold"
-                    : "text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-foreground"
-                }`}
-              >
-                <FileText className="w-4 h-4 shrink-0" />
-                <span className="truncate flex-1 text-left">Gestão SST</span>
-                <ChevronDown className={`w-3.5 h-3.5 shrink-0 transition-transform ${gestaoSstOpen ? "rotate-180" : ""}`} />
-              </button>
-              {gestaoSstOpen && (
-                <div className="ml-3 space-y-0.5 border-l border-sidebar-border/60 pl-2.5">
-                  {visibleGestaoSstItems.map((item) => {
-                    const active = isItemActive(item.path);
-                    return (
-                      <Link
-                        key={item.path}
-                        to={item.path}
-                        onClick={() => setMobileOpen(false)}
-                        title={item.label}
-                        className={`flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[13px] leading-snug font-medium transition-colors ${
-                          active
-                            ? "bg-sidebar-accent text-primary font-semibold"
-                            : "text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-foreground"
-                        }`}
-                      >
-                        <item.icon className="w-4 h-4 shrink-0 opacity-80" />
-                        <span className="truncate">{item.label}</span>
-                      </Link>
-                    );
-                  })}
-                </div>
-              )}
-            </>
-          )}
-
-
-          {/* 🩺 SAÚDE OCUPACIONAL */}
-          {visibleSaudeItems.length > 0 && (
-            <>
-              <button
-                onClick={() => setSaudeOpen(!saudeOpen)}
-                title="Saúde Ocupacional"
-                className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors w-full ${
-                  isSaudeActive
-                    ? "bg-sidebar-accent text-primary font-semibold"
-                    : "text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-foreground"
-                }`}
-              >
-                <Stethoscope className="w-4 h-4 shrink-0" />
-                <span className="truncate flex-1 text-left">Saúde Ocupacional</span>
-                <ChevronDown className={`w-3.5 h-3.5 shrink-0 transition-transform ${saudeOpen ? "rotate-180" : ""}`} />
-              </button>
-              {saudeOpen && (
-                <div className="ml-3 space-y-0.5 border-l border-sidebar-border/60 pl-2.5">
-                  {visibleSaudeItems.map((item) => {
-                    const active = isItemActive(item.path);
-                    return (
-                      <Link
-                        key={item.path}
-                        to={item.path}
-                        onClick={() => setMobileOpen(false)}
-                        title={item.label}
-                        className={`flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[13px] leading-snug font-medium transition-colors ${
-                          active
-                            ? "bg-sidebar-accent text-primary font-semibold"
-                            : "text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-foreground"
-                        }`}
-                      >
-                        <item.icon className="w-4 h-4 shrink-0 opacity-80" />
-                        <span className="truncate">{item.label}</span>
-                      </Link>
-                    );
-                  })}
-                </div>
-              )}
-            </>
-          )}
-
-          {/* 🦺 GESTÃO DE EPIs */}
-          {visibleEpiItems.length > 0 && (
-            <>
-              <button
-                onClick={() => setEpiOpen(!epiOpen)}
-                title="Gestão de EPIs"
-                className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors w-full ${
-                  isEpiActive
-                    ? "bg-sidebar-accent text-primary font-semibold"
-                    : "text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-foreground"
-                }`}
-              >
-                <Package className="w-4 h-4 shrink-0" />
-                <span className="truncate flex-1 text-left">Gestão de EPIs</span>
-                <ChevronDown className={`w-3.5 h-3.5 shrink-0 transition-transform ${epiOpen ? "rotate-180" : ""}`} />
-              </button>
-              {epiOpen && (
-                <div className="ml-3 space-y-0.5 border-l border-sidebar-border/60 pl-2.5">
-                  {visibleEpiItems.map((item) => {
-                    const active = isItemActive(item.path);
-                    return (
-                      <Link
-                        key={item.path}
-                        to={item.path}
-                        onClick={() => setMobileOpen(false)}
-                        title={item.label}
-                        className={`flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[13px] leading-snug font-medium transition-colors ${
-                          active
-                            ? "bg-sidebar-accent text-primary font-semibold"
-                            : "text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-foreground"
-                        }`}
-                      >
-                        <item.icon className="w-4 h-4 shrink-0 opacity-80" />
-                        <span className="truncate">{item.label}</span>
-                      </Link>
-                    );
-                  })}
-                </div>
-              )}
-            </>
-          )}
-
-          {/* 🎓 TREINAMENTOS */}
-          {visibleTreinamentosItems.length > 0 && (
-            <>
-              <button
-                onClick={() => setTreinamentosOpen(!treinamentosOpen)}
-                title="Treinamentos"
-                className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors w-full ${
-                  isTreinamentosActive
-                    ? "bg-sidebar-accent text-primary font-semibold"
-                    : "text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-foreground"
-                }`}
-              >
-                <GraduationCap className="w-4 h-4 shrink-0" />
-                <span className="truncate flex-1 text-left">Treinamentos</span>
-                <ChevronDown className={`w-3.5 h-3.5 shrink-0 transition-transform ${treinamentosOpen ? "rotate-180" : ""}`} />
-              </button>
-              {treinamentosOpen && (
-                <div className="ml-3 space-y-0.5 border-l border-sidebar-border/60 pl-2.5">
-                  {visibleTreinamentosItems.map((item) => {
-                    const active = isItemActive(item.path);
-                    return (
-                      <Link
-                        key={item.path}
-                        to={item.path}
-                        onClick={() => setMobileOpen(false)}
-                        title={item.label}
-                        className={`flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[13px] leading-snug font-medium transition-colors ${
-                          active
-                            ? "bg-sidebar-accent text-primary font-semibold"
-                            : "text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-foreground"
-                        }`}
-                      >
-                        <item.icon className="w-4 h-4 shrink-0 opacity-80" />
-                        <span className="truncate">{item.label}</span>
-                      </Link>
-                    );
-                  })}
-                </div>
-              )}
-            </>
-          )}
-
-          {/* 🔎 INSPEÇÕES */}
-          {visibleInspecoesItems.length > 0 && (
-            <>
-              <button
-                onClick={() => setInspecoesOpen(!inspecoesOpen)}
-                title="Inspeções"
-                className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors w-full ${
-                  isInspecoesActive
-                    ? "bg-sidebar-accent text-primary font-semibold"
-                    : "text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-foreground"
-                }`}
-              >
-                <HardHat className="w-4 h-4 shrink-0" />
-                <span className="truncate flex-1 text-left">Inspeções</span>
-                <ChevronDown className={`w-3.5 h-3.5 shrink-0 transition-transform ${inspecoesOpen ? "rotate-180" : ""}`} />
-              </button>
-              {inspecoesOpen && (
-                <div className="ml-3 space-y-0.5 border-l border-sidebar-border/60 pl-2.5">
-                  {visibleInspecoesItems.map((item) => {
-                    const active = isItemActive(item.path);
-                    return (
-                      <Link
-                        key={item.path}
-                        to={item.path}
-                        onClick={() => setMobileOpen(false)}
-                        title={item.label}
-                        className={`flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[13px] leading-snug font-medium transition-colors ${
-                          active
-                            ? "bg-sidebar-accent text-primary font-semibold"
-                            : "text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-foreground"
-                        }`}
-                      >
-                        <item.icon className="w-4 h-4 shrink-0 opacity-80" />
-                        <span className="truncate">{item.label}</span>
-                      </Link>
-                    );
-                  })}
-                </div>
-              )}
-            </>
-          )}
-
-          {/* 📊 RELATÓRIOS */}
-          {visibleRelatoriosItems.length > 0 && (
-            <>
-              {visibleRelatoriosItems.map((item) => {
-                const active = isItemActive(item.path);
-                return (
+              {isSuperAdmin && (
+                <ComDica texto="Painel Admin" ativo={compacto}>
                   <Link
-                    key={item.path}
-                    to={item.path}
+                    to="/admin"
                     onClick={() => setMobileOpen(false)}
-                    title={item.label}
-                    className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
-                      active
-                        ? "bg-sidebar-accent text-primary font-semibold"
-                        : "text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-foreground"
-                    }`}
+                    className={`flex items-center gap-2.5 rounded-lg text-sm font-medium transition-colors text-sidebar-foreground/60 hover:bg-sidebar-accent hover:text-sidebar-foreground ${compacto ? "justify-center p-2.5" : "px-3 py-2"}`}
                   >
-                    <BarChart3 className="w-4 h-4 shrink-0" />
-                    <span className="truncate">{item.label}</span>
+                    <Crown className="w-4 h-4 shrink-0" />
+                    {!compacto && <span className="truncate flex-1">Painel Admin</span>}
                   </Link>
-                );
-              })}
-            </>
-          )}
-
-          {/* ⚙️ ADMINISTRAÇÃO */}
-          {visibleAdministracaoItems.length > 0 && (
-            <>
-              <button
-                onClick={() => setAdministracaoOpen(!administracaoOpen)}
-                title="Administração"
-                className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors w-full ${
-                  isAdministracaoActive
-                    ? "bg-sidebar-accent text-primary font-semibold"
-                    : "text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-foreground"
-                }`}
-              >
-                <Shield className="w-4 h-4 shrink-0" />
-                <span className="truncate flex-1 text-left">Administração</span>
-                <ChevronDown className={`w-3.5 h-3.5 shrink-0 transition-transform ${administracaoOpen ? "rotate-180" : ""}`} />
-              </button>
-              {administracaoOpen && (
-                <div className="ml-3 space-y-0.5 border-l border-sidebar-border/60 pl-2.5">
-                  {visibleAdministracaoItems.map((item) => {
-                    const active = isItemActive(item.path);
-                    return (
-                      <Link
-                        key={item.path}
-                        to={item.path}
-                        onClick={() => setMobileOpen(false)}
-                        title={item.label}
-                        className={`flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[13px] leading-snug font-medium transition-colors ${
-                          active
-                            ? "bg-sidebar-accent text-primary font-semibold"
-                            : "text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-foreground"
-                        }`}
-                      >
-                        <item.icon className="w-4 h-4 shrink-0 opacity-80" />
-                        <span className="truncate">{item.label}</span>
-                      </Link>
-                    );
-                  })}
-                </div>
+                </ComDica>
               )}
-            </>
-          )}
-
-          {isSuperAdmin && (
-            <div className="pt-2 mt-2 border-t border-sidebar-border">
-              <Link
-                to="/admin"
-                onClick={() => setMobileOpen(false)}
-                title="Painel Administrativo Super Admin"
-                className="flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-semibold transition-colors bg-destructive/10 text-destructive hover:bg-destructive/15"
-              >
-                <Crown className="w-4 h-4 shrink-0" />
-                <span className="truncate flex-1">Painel Admin</span>
-                <span className="text-[10px] uppercase tracking-wider opacity-70">Super</span>
-              </Link>
             </div>
           )}
-
         </nav>
 
-        <div className="p-4 border-t border-sidebar-border space-y-2">
-          {showInstallButton && (
+        <div className={`border-t border-sidebar-border space-y-2 ${compacto ? "p-2" : "p-3"}`}>
+          {showInstallButton && !compacto && (
             <button
               onClick={handleInstallClick}
               className="flex items-center gap-2 w-full px-3 py-2 rounded-lg text-sm text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-foreground transition-colors"
-              title="Instalar aplicativo na tela inicial"
             >
               <Download className="w-4 h-4 shrink-0" />
               <span>Instalar App</span>
             </button>
           )}
-          {/* Seletor de empresa para usuários multi-empresa ou Super Admin */}
-          {(showEmpresaSwitcher || isSuperAdmin) && (
-            <div className="px-1 mb-2 space-y-1">
-              <label className="text-[10px] uppercase font-bold text-sidebar-foreground/40 px-1 flex items-center gap-1">
-                <Building2 className="w-3 h-3" />
-                Empresa Ativa
+          {(showEmpresaSwitcher || isSuperAdmin) && (compacto ? (
+            <ComDica texto={empresasInfo[empresaSelecionadaId || ""]?.nome || "Empresa ativa"} ativo>
+              <button onClick={alternarRecolhido} className="flex w-full justify-center p-2.5 rounded-lg text-sidebar-foreground/60 hover:bg-sidebar-accent hover:text-sidebar-foreground" aria-label="Empresa ativa">
+                <Building2 className="w-4 h-4" />
+              </button>
+            </ComDica>
+          ) : (
+            <div className="space-y-1">
+              <label className="text-[10px] uppercase font-semibold tracking-wide text-sidebar-foreground/40 px-1">
+                Empresa ativa
               </label>
               <select
                 value={empresaSelecionadaId || ""}
@@ -783,27 +291,49 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
                 ))}
               </select>
             </div>
+          ))}
+          {!compacto && (
+            <div className="flex items-center justify-between gap-2 px-1">
+              <p className="text-[11px] text-sidebar-foreground/45 truncate">{user?.email}</p>
+              <button
+                onClick={handleCheckUpdate}
+                disabled={checking}
+                className="flex items-center gap-1 text-[10px] text-sidebar-foreground/30 hover:text-sidebar-foreground/60 transition-colors shrink-0"
+                title="Atualizar para a versão mais recente"
+              >
+                <RefreshCw className={`w-3 h-3 ${checking ? "animate-spin" : ""}`} />
+                <span>v{versaoParaMostrar()}</span>
+              </button>
+            </div>
           )}
-          <p className="text-xs text-sidebar-foreground/40 text-center truncate">{user?.email}</p>
-          <button
-            onClick={handleCheckUpdate}
-            disabled={checking}
-            className="flex items-center justify-center gap-1.5 text-[10px] text-sidebar-foreground/30 hover:text-sidebar-foreground/60 transition-colors mx-auto"
-            title="Verificar atualizações"
-          >
-            <RefreshCw className={`w-3 h-3 ${checking ? "animate-spin" : ""}`} />
-            <span>v{versaoParaMostrar()}{checking ? " verificando..." : " · Atualizar"}</span>
-          </button>
-          <SuporteButton variant="sidebar" />
-          <div className="flex items-center gap-2 px-3 text-[10px] text-sidebar-foreground/40">
-            <Link to="/termos" className="hover:text-sidebar-foreground/70 hover:underline">Termos</Link>
-            <span>·</span>
-            <Link to="/privacidade" className="hover:text-sidebar-foreground/70 hover:underline">Privacidade</Link>
+          <div className={compacto ? "space-y-1" : "flex items-center gap-1"}>
+            <div className={compacto ? "flex justify-center" : "flex-1"}>
+              <SuporteButton variant={compacto ? "icon" : "sidebar"} className={compacto ? "text-sidebar-foreground/60 hover:text-sidebar-foreground" : ""} />
+            </div>
+            <ComDica texto="Sair" ativo={compacto}>
+              <button onClick={signOut} aria-label="Sair" className={`flex items-center gap-2 rounded-lg text-sm text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-foreground transition-colors ${compacto ? "w-full justify-center p-2.5" : "px-3 py-2"}`}>
+                <LogOut className="w-4 h-4 shrink-0" />
+                {!compacto && <span>Sair</span>}
+              </button>
+            </ComDica>
           </div>
-          <button onClick={signOut} className="flex items-center gap-2 w-full px-3 py-2 rounded-lg text-sm text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-foreground transition-colors">
-            <LogOut className="w-4 h-4 shrink-0" />
-            <span>Sair</span>
-          </button>
+          {!compacto && (
+            <div className="flex items-center gap-2 px-1 text-[10px] text-sidebar-foreground/35">
+              <Link to="/termos" className="hover:text-sidebar-foreground/70 hover:underline">Termos</Link>
+              <span>·</span>
+              <Link to="/privacidade" className="hover:text-sidebar-foreground/70 hover:underline">Privacidade</Link>
+            </div>
+          )}
+          <ComDica texto={recolhido ? "Expandir menu" : "Recolher menu"} ativo={compacto}>
+            <button
+              onClick={alternarRecolhido}
+              className={`hidden lg:flex items-center gap-2 w-full rounded-lg text-xs text-sidebar-foreground/45 hover:bg-sidebar-accent hover:text-sidebar-foreground transition-colors ${compacto ? "justify-center p-2.5" : "px-3 py-2"}`}
+              aria-label={recolhido ? "Expandir menu" : "Recolher menu"}
+            >
+              {recolhido ? <PanelLeftOpen className="w-4 h-4" /> : <PanelLeftClose className="w-4 h-4" />}
+              {!compacto && <span>Recolher menu</span>}
+            </button>
+          </ComDica>
         </div>
       </aside>
 
@@ -849,6 +379,20 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 
         {/* `app-content` existe para o CSS soltar o teto de 1280px nas telas
             que são planilha, não formulário — ver index.css. */}
+        {/* Trilha compacta (computador): de que módulo é a tela aberta. */}
+        {ativo && moduloAtivo && (
+          <nav aria-label="Trilha" className="hidden lg:block max-w-7xl mx-auto px-8 pt-5 -mb-4 text-xs text-muted-foreground">
+            <ol className="flex items-center gap-1.5">
+              <li>{moduloAtivo.label}</li>
+              {moduloAtivo.itens.length > 1 && (
+                <>
+                  <li aria-hidden className="opacity-50">/</li>
+                  <li className="font-medium text-foreground">{ativo.label}</li>
+                </>
+              )}
+            </ol>
+          </nav>
+        )}
         <div className="app-content p-4 lg:p-8 max-w-7xl mx-auto">{children}</div>
       </main>
 
@@ -856,9 +400,8 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       <nav className="fixed bottom-0 left-0 right-0 z-50 bg-background/95 backdrop-blur-sm border-t border-border lg:hidden pb-[env(safe-area-inset-bottom,0px)]">
         <div className="flex items-stretch justify-around">
           {bottomNavItems.map((item) => {
-            const active = item.path === "/" 
-              ? location.pathname === "/" 
-              : location.pathname.startsWith(item.path);
+            // Mesma regra do menu lateral: acende o atalho do item ativo.
+            const active = ativo?.path === item.path;
             return (
               <Link
                 key={item.path}
@@ -887,6 +430,108 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           </button>
         </div>
       </nav>
+    </div>
+  );
+}
+
+/** Dica ao lado do ícone, só quando o menu está recolhido. */
+function ComDica({ texto, ativo, children }: { texto: string; ativo: boolean; children: React.ReactNode }) {
+  if (!ativo) return <>{children}</>;
+  return (
+    <Tooltip delayDuration={150}>
+      <TooltipTrigger asChild>{children}</TooltipTrigger>
+      <TooltipContent side="right" className="text-xs">{texto}</TooltipContent>
+    </Tooltip>
+  );
+}
+
+/**
+ * Um módulo do menu.
+ *
+ * Com um item só, vira link direto (não faz sentido abrir um grupo para
+ * mostrar uma opção). Recolhido, mostra só o ícone; clicar expande o menu
+ * já com este módulo aberto.
+ */
+function GrupoDoMenu({
+  modulo, ativo, aberto, compacto, discreto, onAlternar, onExpandir, onNavegar,
+}: {
+  modulo: ModuloMenu;
+  ativo: ItemMenu | null;
+  aberto: boolean;
+  compacto: boolean;
+  discreto?: boolean;
+  onAlternar: () => void;
+  onExpandir: () => void;
+  onNavegar: () => void;
+}) {
+  const contemAtivo = !!ativo && modulo.itens.includes(ativo);
+  const Icone = modulo.icon;
+  const base = "flex items-center gap-2.5 w-full rounded-lg text-sm font-medium transition-colors";
+  const cor = contemAtivo
+    ? "bg-sidebar-accent text-sidebar-primary-foreground"
+    : discreto
+      ? "text-sidebar-foreground/55 hover:bg-sidebar-accent hover:text-sidebar-foreground"
+      : "text-sidebar-foreground/75 hover:bg-sidebar-accent hover:text-sidebar-foreground";
+  // Marca discreta do módulo ativo: um traço laranja à esquerda.
+  const marca = contemAtivo ? "relative before:absolute before:left-0 before:top-2 before:bottom-2 before:w-[3px] before:rounded-full before:bg-primary" : "";
+
+  const unico = modulo.itens.length === 1 ? modulo.itens[0] : null;
+
+  if (unico) {
+    return (
+      <ComDica texto={modulo.label} ativo={compacto}>
+        <Link
+          to={unico.path}
+          onClick={onNavegar}
+          aria-current={contemAtivo ? "page" : undefined}
+          className={`${base} ${cor} ${marca} ${compacto ? "justify-center p-2.5" : "px-3 py-2"}`}
+        >
+          <Icone className={`w-[18px] h-[18px] shrink-0 ${contemAtivo ? "text-primary" : ""}`} />
+          {!compacto && <span className="truncate">{modulo.label}</span>}
+        </Link>
+      </ComDica>
+    );
+  }
+
+  if (compacto) {
+    return (
+      <ComDica texto={modulo.label} ativo>
+        <button onClick={onExpandir} aria-label={modulo.label} className={`${base} ${cor} ${marca} justify-center p-2.5`}>
+          <Icone className={`w-[18px] h-[18px] shrink-0 ${contemAtivo ? "text-primary" : ""}`} />
+        </button>
+      </ComDica>
+    );
+  }
+
+  return (
+    <div>
+      <button onClick={onAlternar} aria-expanded={aberto} className={`${base} ${cor} ${marca} px-3 py-2`}>
+        <Icone className={`w-[18px] h-[18px] shrink-0 ${contemAtivo ? "text-primary" : ""}`} />
+        <span className="truncate flex-1 text-left">{modulo.label}</span>
+        <ChevronDown className={`w-3.5 h-3.5 shrink-0 opacity-60 transition-transform ${aberto ? "rotate-180" : ""}`} />
+      </button>
+      {aberto && (
+        <div className="mt-0.5 mb-1 ml-[22px] space-y-0.5 border-l border-sidebar-border pl-2.5">
+          {modulo.itens.map((item) => {
+            const eAtivo = ativo === item;
+            return (
+              <Link
+                key={item.path}
+                to={item.path}
+                onClick={onNavegar}
+                aria-current={eAtivo ? "page" : undefined}
+                className={`block rounded-md px-2.5 py-1.5 text-[13px] transition-colors truncate ${
+                  eAtivo
+                    ? "bg-primary/15 text-primary font-semibold"
+                    : "text-sidebar-foreground/65 hover:bg-sidebar-accent hover:text-sidebar-foreground"
+                }`}
+              >
+                {item.label}
+              </Link>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

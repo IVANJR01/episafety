@@ -78,19 +78,22 @@ describe("abas de Inspeções", () => {
 });
 
 describe("menu de Inspeções", () => {
+  const segurancaDoTrabalho = async () => {
+    const { MODULOS_MENU } = await import("@/lib/menuNavegacao");
+    return MODULOS_MENU.find((m) => m.id === "seguranca")!.itens.map((i) => i.path);
+  };
+
   it("não tem mais o item solto de Locais e Obras", async () => {
-    const { inspecoesItems } = await import("@/components/AppLayout");
-    expect(inspecoesItems.map((i) => i.path),
+    const { todosOsItensDoMenu } = await import("@/lib/menuNavegacao");
+    expect(todosOsItensDoMenu().map((i) => i.path),
       "o cadastro de locais voltou a ser item solto do menu")
       .not.toContain("/inspecoes-se/obras");
   });
 
-  it("as inspeções e os extintores continuam no menu", () => {
+  it("as inspeções e os extintores continuam no menu", async () => {
     /* Mover o cadastro não pode levar o grupo junto. */
-    return import("@/components/AppLayout").then(({ inspecoesItems }) => {
-      const paths = inspecoesItems.map((i) => i.path);
-      expect(paths).toContain("/inspecoes-se");
-      expect(paths).toContain("/extintores");
-    });
+    const paths = await segurancaDoTrabalho();
+    expect(paths).toContain("/inspecoes-se");
+    expect(paths).toContain("/extintores");
   });
 });
