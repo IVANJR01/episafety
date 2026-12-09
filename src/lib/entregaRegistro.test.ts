@@ -8,6 +8,7 @@ import {
   normalizarTipo,
   entregaAtivaParaSubstituir,
   descarteDaSubstituicao,
+  previsaoDeSubstituicao,
   type EntregaAtiva,
 } from "./entregaRegistro";
 import { lerAuditoriaDaDevolucao } from "./entregaDevolucao";
@@ -336,5 +337,53 @@ describe("o CA vencido impede salvar", () => {
       empresaId: "emp-1", hoje: HOJE,
     });
     expect(r?.titulo).toContain("funcionário");
+  });
+});
+
+describe("cada EPI com o próprio motivo e vida útil", () => {
+  const BOTA = { epi: { id: "bota", nome: "Bota" }, quantidade: 1, tipo: "Substituição", vida_util_dias: 180, previsao_substituicao: "2027-05-01" };
+  const CAPACETE = { epi: { id: "cap", nome: "Capacete" }, quantidade: 1, tipo: "Perda" };
+
+  it("o motivo do item vale mais que o do formulário, e o status segue o motivo", () => {
+    const bota = registroDeEntrega({ form: FORM, item: BOTA, status: "ativo", empresaId: "emp-1" });
+    const cap = registroDeEntrega({ form: FORM, item: CAPACETE, status: "ativo", empresaId: "emp-1" });
+    expect([bota.tipo, bota.status]).toEqual(["substituicao", "ativo"]);
+    expect([cap.tipo, cap.status]).toEqual(["perda", "perdido"]);
+  });
+
+  it("grava vida útil e previsão nos três caminhos (online, offline, tela)", () => {
+    const on = registroDeEntrega({ form: FORM, item: BOTA, status: "ativo", empresaId: "emp-1" });
+    const off = registroOffline({ form: FORM, item: BOTA, status: "ativo", empresaId: "emp-1", idProvisorio: "t" });
+    const tela = linhaDoCache({ form: FORM, item: BOTA, status: "ativo", idProvisorio: "t", agora: "x" });
+    for (const r of [on, off, tela]) {
+      expect(r).toMatchObject({ vida_util_dias: 180, previsao_substituicao: "2027-05-01", tipo: "substituicao" });
+    }
+  });
+
+  it("sem vida útil o registro não leva os campos (igual ao de antes)", () => {
+    const r = registroDeEntrega({ form: FORM, item: ITEM, status: "ativo", empresaId: "emp-1" });
+    expect(r).not.toHaveProperty("vida_util_dias");
+    expect(r).not.toHaveProperty("previsao_substituicao");
+  });
+
+  it("CA vencido só barra o item que é entrega para uso", () => {
+    const vencido = { nome: "Luva", validade: "2020-01-01" };
+    const perda = { epi: { id: "a", ...vencido }, quantidade: 1, tipo: "Perda" };
+    const entrega = { epi: { id: "b", ...vencido }, quantidade: 1, tipo: "Entrega" };
+    expect(impedimentoParaSalvar({ form: FORM, itens: [perda], empresaId: "e", hoje: "2026-11-02" })).toBeNull();
+    expect(impedimentoParaSalvar({ form: FORM, itens: [perda, entrega], empresaId: "e", hoje: "2026-11-02" })).not.toBeNull();
+  });
+});
+
+describe("previsão de substituição", () => {
+  it("soma os dias à data de entrega, virando mês e ano", () => {
+    expect(previsaoDeSubstituicao("2026-12-08", 1)).toBe("2026-12-09");
+    expect(previsaoDeSubstituicao("2026-12-08", 30)).toBe("2027-01-07");
+    expect(previsaoDeSubstituicao("2028-02-28", 1)).toBe("2028-02-29");
+  });
+  it("sem vida útil não há previsão", () => {
+    expect(previsaoDeSubstituicao("2026-12-08", 0)).toBeNull();
+    expect(previsaoDeSubstituicao("2026-12-08", null)).toBeNull();
+    expect(previsaoDeSubstituicao("", 10)).toBeNull();
   });
 });

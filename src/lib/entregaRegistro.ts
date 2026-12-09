@@ -29,10 +29,49 @@ export interface FormularioDeEntrega {
   unidade_origem_id?: string | null;
 }
 
-/** Um EPI com a quantidade que o técnico somou na lista. */
+/**
+ * Um EPI com a quantidade que o técnico somou na lista.
+ *
+ * Cada EPI tem o próprio motivo (numa mesma entrega pode haver uma bota de
+ * substituição e um capacete de primeira entrega), a vida útil em dias e a
+ * previsão de substituição. Sem motivo próprio vale o do formulário — é o
+ * comportamento antigo, preservado para a fila offline já gravada.
+ */
 export interface ItemDeEntrega {
   epi: { id: string; nome: string; source_epi_id?: string; validade?: string | null };
   quantidade: number;
+  tipo?: string | null;
+  vida_util_dias?: number | null;
+  previsao_substituicao?: string | null;
+}
+
+/** Motivo do item: o dele, ou o do formulário. */
+export function tipoDoItem(form: FormularioDeEntrega, item: ItemDeEntrega): TipoDeEntrega {
+  return normalizarTipo(item.tipo || form.tipo);
+}
+
+/**
+ * Data de entrega + vida útil = previsão de substituição (AAAA-MM-DD).
+ * Conta em dias corridos, no calendário — sem fuso, para não perder um dia.
+ */
+export function previsaoDeSubstituicao(dataEntrega: string, vidaUtilDias?: number | null): string | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(dataEntrega || "");
+  if (!m || !vidaUtilDias || vidaUtilDias < 1) return null;
+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + Math.round(vidaUtilDias)));
+  return d.toISOString().slice(0, 10);
+}
+
+/** Campos de vida útil, só quando preenchidos (registro antigo segue igual). */
+function vidaUtil(item: ItemDeEntrega) {
+  return {
+    ...(item.vida_util_dias ? { vida_util_dias: Math.round(item.vida_util_dias) } : {}),
+    ...(item.previsao_substituicao ? { previsao_substituicao: item.previsao_substituicao } : {}),
+  };
+}
+
+/** Status do item: pelo motivo dele, quando tem; senão o que veio. */
+function statusDoItem(item: ItemDeEntrega, status: string): string {
+  return item.tipo ? statusDaEntrega(normalizarTipo(item.tipo)) : status;
 }
 
 export type TipoDeEntrega =
@@ -109,7 +148,7 @@ export function impedimentoParaSalvar(entrada: {
    * aí o equipamento já estava com o trabalhador.
    */
   const recusa = recusaPorCaVencido(
-    episComCaVencido(itens, normalizarTipo(form.tipo), entrada.hoje),
+    itens.flatMap((item) => episComCaVencido([item], tipoDoItem(form, item), entrada.hoje)),
   );
   if (recusa) return recusa;
 
@@ -140,12 +179,13 @@ export function registroDeEntrega(entrada: {
     epi_id: idDoEpiNoBanco(item),
     quantidade: item.quantidade,
     data: form.data,
-    tipo: normalizarTipo(form.tipo),
-    status: entrada.status,
+    tipo: tipoDoItem(form, item),
+    status: statusDoItem(item, entrada.status),
     observacao: form.observacao || null,
     empresa_id: entrada.empresaId,
     created_by: entrada.usuarioId ?? null,
     unidade_origem_id: form.unidade_origem_id || null,
+    ...vidaUtil(item),
   };
 }
 
@@ -170,11 +210,12 @@ export function registroOffline(entrada: {
     epi_id: idDoEpiNoBanco(item),
     quantidade: item.quantidade,
     data: form.data,
-    tipo: normalizarTipo(form.tipo),
-    status: entrada.status,
+    tipo: tipoDoItem(form, item),
+    status: statusDoItem(item, entrada.status),
     observacao: form.observacao || null,
     empresa_id: entrada.empresaId,
     unidade_origem_id: form.unidade_origem_id || null,
+    ...vidaUtil(item),
   };
 }
 
@@ -199,12 +240,13 @@ export function linhaDoCache(entrada: {
     epi_id: item.epi.id,
     quantidade: item.quantidade,
     data: form.data,
-    tipo: normalizarTipo(form.tipo),
-    status: entrada.status,
+    tipo: tipoDoItem(form, item),
+    status: statusDoItem(item, entrada.status),
     observacao: form.observacao || null,
     created_at: entrada.agora ?? new Date().toISOString(),
     assinatura_colaborador: null,
     foto_reconhecimento: null,
+    ...vidaUtil(item),
   };
 }
 

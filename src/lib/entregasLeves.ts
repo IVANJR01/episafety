@@ -22,6 +22,7 @@ import { imagemSoNoServidor } from "./cacheOfflineLeve";
 export const COLUNAS_DA_LISTA_DE_ENTREGAS = [
   "id", "funcionario_id", "epi_id", "quantidade", "data", "tipo", "observacao", "status",
   "created_by", "created_at", "empresa_id", "nome_assinatura", "unidade_origem_id", "codigo_verificacao",
+  "vida_util_dias", "previsao_substituicao",
   "assinatura_colaborador:assinatura_resumo",
   "foto_reconhecimento:foto_resumo",
 ].join(",");

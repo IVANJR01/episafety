@@ -55,7 +55,8 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Badge } from "@/components/ui/badge";
 import { StatusBadge, type StatusTone } from "@/components/ui/status-badge";
 import { ListSkeleton } from "@/components/ui/list-skeleton";
-import { CloudOff, PackageOpen, Upload } from "lucide-react";
+import { CloudOff, PackageOpen, Upload, X } from "lucide-react";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { useToast } from "@/hooks/use-toast";
 import SignatureCanvas, { type SignatureCanvasRef } from "@/components/SignatureCanvas";
 import FullscreenSignature from "@/components/FullscreenSignature";
@@ -71,7 +72,7 @@ import {
 import { situacaoDoCa } from "@/lib/validadeDoCa";
 import {
   impedimentoParaSalvar, statusDaEntrega, registroDeEntrega, registroOffline,
-  linhaDoCache, entregaAtivaParaSubstituir, descarteDaSubstituicao,
+  linhaDoCache, entregaAtivaParaSubstituir, descarteDaSubstituicao, previsaoDeSubstituicao,
   /* Era uma cópia idêntica aqui dentro; duas cópias da mesma regra é o
      jeito mais fácil de uma divergir da outra sem ninguém perceber. */
   normalizarTipo as normalizeEntregaTipo,
@@ -102,10 +103,20 @@ const statusLabel = (status: string): string => {
 };
 
 
-interface Entrega { id: string; funcionario_id: string; epi_id: string; quantidade: number; data: string; tipo: string; observacao: string | null; status: string; created_at: string; assinatura_colaborador: string | null; foto_reconhecimento: string | null; empresa_id?: string | null; unidade_origem_id?: string | null; }
+interface Entrega { id: string; funcionario_id: string; epi_id: string; quantidade: number; data: string; tipo: string; observacao: string | null; status: string; created_at: string; assinatura_colaborador: string | null; foto_reconhecimento: string | null; empresa_id?: string | null; unidade_origem_id?: string | null; vida_util_dias?: number | null; previsao_substituicao?: string | null; }
 interface Funcionario { id: string; nome: string; cargo: string | null; setor: string | null; cpf: string | null; matricula: string | null; data_admissao: string | null; empresa_id?: string | null; }
-interface EPI { id: string; nome: string; estoque: number; ca: string | null; descricao: string | null; validade: string | null; empresa_id?: string | null; source_epi_id?: string; tamanho?: string | null; }
-interface EpiItem { epi: EPI; quantidade: number; }
+interface EPI { id: string; nome: string; estoque: number; ca: string | null; descricao: string | null; validade: string | null; empresa_id?: string | null; source_epi_id?: string; tamanho?: string | null; vida_util_dias?: number | null; }
+/** EPI na lista da nova entrega: cada um com motivo, vida útil e previsão de substituição. */
+interface EpiItem { epi: EPI; quantidade: number; tipo?: string; vida_util_dias?: number | null; previsao_substituicao?: string | null; previsaoManual?: boolean; }
+/** O EPI aberto no quadro "quantidade / motivo / vida útil" antes de entrar na lista. */
+interface ItemEmEdicao { epi: EPI; quantidade: string; tipo: string; vida: string; previsao: string; previsaoManual: boolean; jaNaLista: boolean }
+const MOTIVOS_DO_ITEM = [
+  { value: "entrega", label: "Entrega" },
+  { value: "substituicao", label: "Substituição" },
+  { value: "perda", label: "Perda" },
+  { value: "dano", label: "Dano" },
+] as const;
+const nomeDoEpi = (epi: EPI) => `${epi.nome}${epi.tamanho ? ` (${epi.tamanho})` : ""}`;
 interface Unidade { id: string; nome: string; tipo: string; }
 
 const tipoLabels: Record<string, string> = { entrega: "Entrega", substituicao: "Substituição", perda: "Perda", dano: "Dano", devolucao: "Devolução" };
@@ -475,7 +486,6 @@ export default function Entregas() {
   const [quickRegisterSaving, setQuickRegisterSaving] = useState(false);
   const [epiDropdownResults, setEpiDropdownResults] = useState<EPI[]>([]);
   const [epiList, setEpiList] = useState<EpiItem[]>([]);
-  const [epiQtd, setEpiQtd] = useState(1);
   const [contractEpis, setContractEpis] = useState<EPI[]>([]);
 
   useEffect(() => {
@@ -556,16 +566,74 @@ export default function Entregas() {
     return epis;
   }, [contratoId, contractEpis, epis]);
 
+  const [itemEmEdicao, setItemEmEdicao] = useState<ItemEmEdicao | null>(null);
+
+  /*
+   * Escolher o EPI abre um quadro com quantidade, motivo, vida útil e
+   * previsão de substituição — o mesmo passo a passo do modelo de entrega
+   * em campo. O motivo já vem sugerido: Substituição quando o colaborador
+   * tem esse EPI ativo, Entrega quando não tem. A vida útil vem do cadastro
+   * do EPI (guardada da última vez que alguém informou).
+   */
   const addEpiToList = useCallback((epi: EPI) => {
-    setEpiList(prev => {
-      const existing = prev.find(e => e.epi.id === epi.id);
-      if (existing) return prev.map(e => e.epi.id === epi.id ? { ...e, quantidade: e.quantidade + epiQtd } : e);
-      return [...prev, { epi, quantidade: epiQtd }];
+    const naLista = epiList.find(e => e.epi.id === epi.id);
+    const idNoBanco = epi.source_epi_id || epi.id;
+    const vidaPadrao = naLista?.vida_util_dias ?? epi.vida_util_dias ?? epis.find(e => e.id === idNoBanco)?.vida_util_dias ?? null;
+    const temAtivo = !!form.funcionario_id && !!entregaAtivaParaSubstituir(entregas, form.funcionario_id, idNoBanco);
+    const vida = vidaPadrao ? String(vidaPadrao) : "";
+    setItemEmEdicao({
+      epi,
+      quantidade: String(naLista?.quantidade ?? 1),
+      tipo: naLista?.tipo || (temAtivo ? "substituicao" : "entrega"),
+      vida,
+      previsao: naLista?.previsao_substituicao || previsaoDeSubstituicao(form.data, Number(vida) || null) || "",
+      previsaoManual: !!naLista?.previsaoManual,
+      jaNaLista: !!naLista,
     });
     setEpiCaSearch("");
     setEpiDropdownResults([]);
-    setEpiQtd(1);
-  }, [epiQtd]);
+  }, [epiList, epis, entregas, form.funcionario_id, form.data]);
+
+  const confirmarItem = useCallback(() => {
+    if (!itemEmEdicao) return;
+    const quantidade = Math.max(1, Math.round(Number(itemEmEdicao.quantidade) || 1));
+    const vida = Math.round(Number(itemEmEdicao.vida));
+    const vidaUtil = vida >= 1 && vida <= 3650 ? vida : null;
+    const novo: EpiItem = {
+      epi: itemEmEdicao.epi,
+      quantidade,
+      tipo: itemEmEdicao.tipo,
+      vida_util_dias: vidaUtil,
+      previsao_substituicao: itemEmEdicao.previsao || null,
+      previsaoManual: itemEmEdicao.previsaoManual,
+    };
+    setEpiList(prev => prev.some(e => e.epi.id === novo.epi.id)
+      ? prev.map(e => e.epi.id === novo.epi.id ? novo : e)
+      : [...prev, novo]);
+    // Guarda a vida útil no cadastro do EPI, para vir preenchida da próxima vez.
+    const idNoBanco = itemEmEdicao.epi.source_epi_id || itemEmEdicao.epi.id;
+    const atual = epis.find(e => e.id === idNoBanco)?.vida_util_dias ?? itemEmEdicao.epi.vida_util_dias ?? null;
+    if (vidaUtil && vidaUtil !== atual && isOnline()) {
+      void (supabase.from as any)("epis").update({ vida_util_dias: vidaUtil }).eq("id", idNoBanco)
+        .then(({ error }: { error: unknown }) => { if (!error) void refetchEpis(); });
+    }
+    setItemEmEdicao(null);
+  }, [itemEmEdicao, epis, refetchEpis]);
+
+  // Mudou a data da entrega: a previsão acompanha (menos a digitada à mão).
+  useEffect(() => {
+    setEpiList(prev => {
+      let mudou = false;
+      const novo = prev.map(item => {
+        if (!item.vida_util_dias || item.previsaoManual) return item;
+        const auto = previsaoDeSubstituicao(form.data, item.vida_util_dias);
+        if (!auto || auto === item.previsao_substituicao) return item;
+        mudou = true;
+        return { ...item, previsao_substituicao: auto };
+      });
+      return mudou ? novo : prev;
+    });
+  }, [form.data]);
 
   const removeEpiFromList = (epiId: string) => {
     setEpiList(prev => prev.filter(e => e.epi.id !== epiId));
@@ -1795,6 +1863,17 @@ export default function Entregas() {
 
                     <dt className="text-muted-foreground">Data de entrega</dt>
                     <dd className="font-mono tabular-nums">{fmtData(e.data)}</dd>
+
+                    {e.previsao_substituicao && e.tipo !== "devolucao" && (() => {
+                      // Vencida (ou vence hoje) e o EPI ainda está com o colaborador: destaca.
+                      const atrasada = e.status === "ativo" && e.previsao_substituicao <= new Date().toLocaleDateString("en-CA");
+                      return (
+                        <>
+                          <dt className={atrasada ? "text-amber-600 font-medium" : "text-muted-foreground"}>Previsão de substituição</dt>
+                          <dd className={`font-mono tabular-nums ${atrasada ? "text-amber-600 font-semibold" : ""}`}>{fmtData(e.previsao_substituicao)}</dd>
+                        </>
+                      );
+                    })()}
                   </dl>
                   {observacaoLegivel(e.observacao) && (
                     <p className="text-xs text-muted-foreground mt-2 line-clamp-2">{observacaoLegivel(e.observacao)}</p>
@@ -2020,14 +2099,14 @@ export default function Entregas() {
           </DialogHeader>
           <div className="grid gap-4 py-2">
             <div>
-              <Label>Tipo</Label>
-              <Select value={normalizeEntregaTipo(form.tipo)} onValueChange={v => setForm({ ...form, tipo: normalizeEntregaTipo(v) })}>
+              <Label>Movimentação</Label>
+              {/* O motivo (entrega, substituição, perda, dano) agora é de cada
+                  EPI, escolhido ao adicioná-lo. Aqui só se separa entrega de
+                  devolução, que tem outro fluxo. */}
+              <Select value={normalizeEntregaTipo(form.tipo) === "devolucao" ? "devolucao" : "entrega"} onValueChange={v => setForm({ ...form, tipo: normalizeEntregaTipo(v) })}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
                  <SelectContent>
-                  <SelectItem value="entrega">📦 Entrega</SelectItem>
-                  <SelectItem value="substituicao">🔄 Substituição</SelectItem>
-                  <SelectItem value="perda">❌ Perda</SelectItem>
-                  <SelectItem value="dano">⚠️ Dano</SelectItem>
+                  <SelectItem value="entrega">📦 Entrega de EPI</SelectItem>
                   {podeDevolver && <SelectItem value="devolucao">↩️ Devolução</SelectItem>}
                 </SelectContent>
               </Select>
@@ -2050,9 +2129,9 @@ export default function Entregas() {
             </div>
 
             <div>
-              <Label>Funcionário</Label>
+              <Label>Trabalhador</Label>
               <Input
-                placeholder="Buscar por CPF, matrícula ou nome..."
+                placeholder="Buscar por matrícula, nome ou CPF..."
                 value={formFuncSearch}
                 onChange={e => { setFormFuncSearch(e.target.value); setForm({...form, funcionario_id: ""}); setDevolucaoTarget(null); }}
                 className="mb-2"
@@ -2060,11 +2139,14 @@ export default function Entregas() {
               {formFuncSearch && formFilteredFuncs.length > 0 && !form.funcionario_id && (
                 <div className="border rounded-md max-h-40 overflow-y-auto">
                   {formFilteredFuncs.map(f => (
-                    <button key={f.id} type="button" className="w-full text-left px-3 py-2 text-sm hover:bg-accent transition-colors"
+                    <button key={f.id} type="button" className="w-full text-left px-3 py-2.5 hover:bg-accent transition-colors border-b last:border-b-0"
                       onClick={() => { setForm({...form, funcionario_id: f.id}); setFormFuncSearch(f.nome); setDevolucaoTarget(null); }}>
-                      <span className="font-medium">{f.nome}</span>
-                      {f.cpf && <span className="text-muted-foreground ml-2">CPF: {f.cpf}</span>}
-                      {f.matricula && <span className="text-muted-foreground ml-2">Mat: {f.matricula}</span>}
+                      <span className="block text-sm font-semibold leading-snug">
+                        {f.matricula ? `${f.matricula} - ` : ""}{f.nome}
+                      </span>
+                      <span className="block text-[11px] uppercase text-muted-foreground">
+                        {f.cargo || "Sem função cadastrada"}{f.cpf ? ` · CPF ${f.cpf}` : ""}
+                      </span>
                     </button>
                   ))}
                 </div>
@@ -2072,6 +2154,13 @@ export default function Entregas() {
               {form.funcionario_id && (
                 <p className="text-xs text-muted-foreground mt-1">✓ {getName(funcionarios, form.funcionario_id)} selecionado</p>
               )}
+            </div>
+
+            {/* Devolução usa a data de hoje (é quando o EPI voltou), definida
+                pelo próprio fluxo de devolução. */}
+            <div className={normalizeEntregaTipo(form.tipo) === "devolucao" ? "hidden" : ""}>
+              <Label>Data de entrega</Label>
+              <Input type="date" value={form.data} onChange={e => setForm({...form, data: e.target.value})} />
             </div>
 
             {/* Devolução: escolhe entre o que o colaborador tem em mãos, em vez
@@ -2130,36 +2219,41 @@ export default function Entregas() {
               </>
             ) : (
             <div>
-              <Label>EPI (buscar por C.A. ou nome)</Label>
+              <Label className="flex items-center gap-1"><Plus className="w-3.5 h-3.5" />Adicionar EPI</Label>
+              <p className="text-[11px] text-muted-foreground mb-1">É possível pesquisar o EPI por CA ou nome.</p>
               <div className="flex gap-2">
                 <Input
-                  placeholder="Digite o C.A. ou nome do EPI..."
+                  placeholder="Digite o CA ou o nome do EPI..."
                   value={epiCaSearch}
                   onChange={e => { setEpiCaSearch(e.target.value); setEpiDropdownResults([]); }}
                   onKeyDown={e => e.key === "Enter" && handleSearchCA()}
-                />
-                <Input
-                  type="number"
-                  min={1}
-                  value={epiQtd}
-                  onChange={e => setEpiQtd(Math.max(1, Number(e.target.value)))}
-                  className="w-20"
-                  placeholder="Qtd"
                 />
                 <Button type="button" variant="outline" onClick={handleSearchCA} disabled={epiSearching}>
                   {epiSearching ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
                 </Button>
               </div>
               {epiDropdownResults.length > 0 && (
-                <div className="mt-2 border rounded-md max-h-40 overflow-y-auto">
-                  {epiDropdownResults.map(epi => (
-                    <button key={epi.id} type="button" className="w-full text-left px-3 py-2 text-sm hover:bg-accent transition-colors"
-                      onClick={() => addEpiToList(epi)}>
-                      <span className="font-medium">{epi.nome}{epi.tamanho ? ` (${epi.tamanho})` : ""}</span>
-                      {epi.ca && <span className="text-muted-foreground ml-2">C.A.: {epi.ca}</span>}
-                      <span className="text-muted-foreground ml-2">Estoque: {epi.estoque}</span>
-                    </button>
-                  ))}
+                <div className="mt-2 border rounded-md max-h-64 overflow-y-auto divide-y">
+                  {epiDropdownResults.map(epi => {
+                    const ca = situacaoDoCa(epi.validade);
+                    return (
+                      <button key={epi.id} type="button" className="w-full text-left px-3 py-2.5 hover:bg-accent transition-colors grid grid-cols-[3.25rem_1fr_auto] gap-x-2 items-start"
+                        onClick={() => addEpiToList(epi)}>
+                        <span className="font-mono text-xs text-muted-foreground pt-0.5">{epi.ca || "—"}</span>
+                        <span className="min-w-0">
+                          <span className="block text-sm font-semibold leading-snug">{nomeDoEpi(epi)}</span>
+                          {epi.descricao && <span className="block text-[11px] text-muted-foreground line-clamp-2">{epi.descricao}</span>}
+                          <span className="block text-[11px] text-muted-foreground">Estoque: {epi.estoque}</span>
+                        </span>
+                        {epi.validade && (
+                          <span className={`text-[11px] font-mono tabular-nums ${ca.nivel === "vencido" ? "text-destructive font-semibold" : ca.nivel === "vence_em_breve" ? "text-amber-600" : "text-muted-foreground"}`}
+                            title="Validade do CA">
+                            {fmtData(epi.validade)}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
                 </div>
               )}
 
@@ -2211,12 +2305,17 @@ export default function Entregas() {
                 <div className="mt-3 space-y-2">
                   <p className="text-xs font-medium text-muted-foreground">EPIs adicionados ({epiList.length}):</p>
                   {epiList.map(item => (
-                    <div key={item.epi.id} className="flex items-center justify-between p-2 rounded-md bg-muted/50 text-sm">
-                      <div className="min-w-0 flex-1">
-                        <p className="font-medium truncate">{item.epi.nome}{item.epi.tamanho ? ` (${item.epi.tamanho})` : ""}</p>
-                        <p className="text-xs text-muted-foreground">
-                          {item.epi.ca && <>C.A.: {item.epi.ca} — </>}Estoque: {item.epi.estoque} — Qtd: {item.quantidade}
-                        </p>
+                    <div key={item.epi.id} className="flex items-start justify-between gap-2 p-3 rounded-md border bg-muted/30 text-sm">
+                      <button type="button" className="min-w-0 flex-1 text-left" onClick={() => addEpiToList(item.epi)} title="Toque para alterar">
+                        <p className="font-semibold leading-snug">{item.epi.ca ? `${item.epi.ca} - ` : ""}{nomeDoEpi(item.epi)}</p>
+                        <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs">
+                          <dt className="text-muted-foreground">Quantidade</dt><dd className="tabular-nums">{item.quantidade}</dd>
+                          <dt className="text-muted-foreground">Motivo</dt><dd>{tipoLabels[normalizeEntregaTipo(item.tipo || form.tipo)]}</dd>
+                          {item.vida_util_dias ? <><dt className="text-muted-foreground">Vida útil (dias)</dt><dd className="tabular-nums">{item.vida_util_dias}</dd></> : null}
+                          {item.epi.validade ? <><dt className="text-muted-foreground">Validade CA</dt><dd className="font-mono tabular-nums">{fmtData(item.epi.validade)}</dd></> : null}
+                          {item.previsao_substituicao ? <><dt className="text-muted-foreground">Previsão de substituição</dt><dd className="font-mono tabular-nums">{fmtData(item.previsao_substituicao)}</dd></> : null}
+                          <dt className="text-muted-foreground">Estoque</dt><dd className="tabular-nums">{item.epi.estoque}</dd>
+                        </dl>
                         {/*
                           * A situação do CA aparece aqui, antes de salvar, e
                           * não só no erro ao salvar: o almoxarife vê o
@@ -2238,9 +2337,9 @@ export default function Entregas() {
                             </p>
                           );
                         })()}
-                      </div>
-                      <Button type="button" size="icon" variant="ghost" className="h-7 w-7 shrink-0" onClick={() => removeEpiFromList(item.epi.id)}>
-                        <Trash2 className="w-3.5 h-3.5 text-destructive" />
+                      </button>
+                      <Button type="button" size="icon" variant="ghost" className="h-8 w-8 shrink-0" aria-label="Tirar este EPI" onClick={() => removeEpiFromList(item.epi.id)}>
+                        <X className="w-4 h-4 text-destructive" />
                       </Button>
                     </div>
                   ))}
@@ -2275,12 +2374,6 @@ export default function Entregas() {
             </div>
             )}
 
-            {/* Devolução usa a data de hoje (é quando o EPI voltou), definida
-                pelo próprio fluxo de devolução. */}
-            <div className={normalizeEntregaTipo(form.tipo) === "devolucao" ? "hidden" : ""}>
-              <Label>Data</Label>
-              <Input type="date" value={form.data} onChange={e => setForm({...form, data: e.target.value})} />
-            </div>
             {normalizeEntregaTipo(form.tipo) === "devolucao" && (
               <div>
                 <Label>Observação</Label>
@@ -2310,6 +2403,67 @@ export default function Entregas() {
               </Button>
             )}
           </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Quadro do EPI escolhido: quantidade, motivo, vida útil e previsão. */}
+      <Dialog open={!!itemEmEdicao} onOpenChange={(v) => { if (!v) setItemEmEdicao(null); }}>
+        <DialogContent className="sm:max-w-sm">
+          {itemEmEdicao && (() => {
+            const it = itemEmEdicao;
+            const ca = situacaoDoCa(it.epi.validade);
+            const mudar = (parcial: Partial<ItemEmEdicao>) => setItemEmEdicao(prev => prev ? { ...prev, ...parcial } : prev);
+            return (
+              <>
+                <DialogHeader>
+                  <DialogTitle className="text-base leading-snug">
+                    {it.epi.ca ? `${it.epi.ca} - ` : ""}{nomeDoEpi(it.epi)}
+                  </DialogTitle>
+                  {it.epi.validade && (
+                    <p className={`text-sm ${ca.nivel === "vencido" ? "text-destructive font-medium" : "text-muted-foreground"}`}>
+                      Validade CA: {fmtData(it.epi.validade)}{ca.nivel === "vencido" ? " (vencido)" : ""}
+                    </p>
+                  )}
+                </DialogHeader>
+                <div className="grid gap-4 pt-3 pb-1">
+                  <div>
+                    <Label htmlFor="item-qtd">Quantidade</Label>
+                    <Input id="item-qtd" type="number" inputMode="numeric" min={1} value={it.quantidade}
+                      onChange={e => mudar({ quantidade: e.target.value })} className="w-28" />
+                  </div>
+                  <div>
+                    <Label>Motivo</Label>
+                    <RadioGroup value={it.tipo} onValueChange={v => mudar({ tipo: v })} className="mt-2 gap-2.5">
+                      {MOTIVOS_DO_ITEM.map(m => (
+                        <div key={m.value} className="flex items-center gap-2">
+                          <RadioGroupItem value={m.value} id={`motivo-${m.value}`} />
+                          <Label htmlFor={`motivo-${m.value}`} className="font-normal cursor-pointer">{m.label}</Label>
+                        </div>
+                      ))}
+                    </RadioGroup>
+                  </div>
+                  <div>
+                    <Label htmlFor="item-vida">Vida útil (dias)</Label>
+                    <Input id="item-vida" type="number" inputMode="numeric" min={1} max={3650} placeholder="Ex.: 180" value={it.vida}
+                      onChange={e => {
+                        const vida = e.target.value;
+                        mudar(it.previsaoManual ? { vida } : { vida, previsao: previsaoDeSubstituicao(form.data, Number(vida) || null) || "" });
+                      }} className="w-28" />
+                  </div>
+                  <div>
+                    <Label htmlFor="item-previsao">Previsão de substituição</Label>
+                    <Input id="item-previsao" type="date" value={it.previsao}
+                      onChange={e => mudar({ previsao: e.target.value, previsaoManual: !!e.target.value })} />
+                    <p className="text-[11px] text-muted-foreground mt-1">Data de entrega + vida útil. Pode ajustar.</p>
+                  </div>
+                </div>
+                <DialogFooter className="gap-2">
+                  <Button type="button" variant="outline" onClick={() => setItemEmEdicao(null)}>Cancelar</Button>
+                  <Button type="button" onClick={confirmarItem}>{it.jaNaLista ? "Salvar" : "OK"}</Button>
+                </DialogFooter>
+              </>
+            );
+          })()}
         </DialogContent>
       </Dialog>
 
