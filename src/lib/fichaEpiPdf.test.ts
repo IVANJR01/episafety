@@ -194,3 +194,31 @@ describe("ficha de EPI — histórico importado do sistema anterior", () => {
     expect(t).not.toContain("PENDENTE");
   });
 });
+
+describe("ficha de EPI — numeração das páginas", () => {
+  function fichaCom(n: number) {
+    return gerarFichaEPI({
+      empresa: { nome: "EMPRESA", cnpj: null, endereco: null, logo_url: null },
+      funcionario: { nome: "FULANO", cargo: null, setor: null, cpf: null, matricula: null, data_admissao: null },
+      entregas: Array.from({ length: n }, (_, i) => ({
+        id: `e${i}`, data: "2026-09-09", created_at: "2026-09-09T09:12:07.000Z",
+        quantidade: 1, epi_nome: "PROTETOR", epi_ca: "18190", epi_descricao: null,
+        epi_validade: null, observacao: null, tipo: "entrega", status: "ativo",
+        data_devolucao: null, assinatura_colaborador: null,
+      })),
+      fotosBase64: new Map(),
+      codigosAssinatura: [],
+    });
+  }
+
+  it("o total impresso é o número real de páginas", () => {
+    // Caso real: 25 entregas saíam em 5 páginas marcadas "de 9".
+    for (const n of [1, 5, 6, 25, 60]) {
+      const doc = fichaCom(n);
+      const total = doc.getNumberOfPages();
+      const trechos = trechosDoPdf(new Uint8Array(doc.output("arraybuffer")));
+      const marcas = trechos.filter((t) => t.startsWith("Pág. "));
+      expect(marcas, `${n} entregas`).toEqual(Array.from({ length: total }, (_, i) => `Pág. ${i + 1} de ${total}`));
+    }
+  });
+});

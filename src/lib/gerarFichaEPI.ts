@@ -145,7 +145,7 @@ export function formatDataDeIso(isoStr: string): string {
   }
 }
 
-function drawPageHeader(doc: jsPDF, data: FichaData, pageNum: number, totalPages: number) {
+function drawPageHeader(doc: jsPDF, data: FichaData) {
   let y = 10;
 
   // Top info line
@@ -154,7 +154,6 @@ function drawPageHeader(doc: jsPDF, data: FichaData, pageNum: number, totalPages
   doc.setTextColor(80);
   const now = new Date();
   doc.text(`Documento gerado em: ${now.toLocaleDateString("pt-BR")}`, MARGIN, y);
-  doc.text(`Pág. ${pageNum} de ${totalPages}`, PAGE_W - MARGIN, y, { align: "right" });
 
   y = 18;
 
@@ -363,14 +362,9 @@ export function gerarFichaEPI(data: FichaData) {
   const ROW_H = 18;
   const MAX_Y = PAGE_H - 30;
 
-  const headerHeight = 120;
-  const rowsPerPage = Math.floor((MAX_Y - headerHeight) / ROW_H);
-  const totalPages = Math.max(1, Math.ceil(data.entregas.length / Math.max(1, rowsPerPage)));
-
   const pendentes = data.entregas.filter(pendenteDeAssinatura).length;
 
-  let pageNum = 1;
-  let y = drawPageHeader(doc, data, pageNum, totalPages);
+  let y = drawPageHeader(doc, data);
   y = drawTableHeader(doc, y, colWidths);
 
   const tipoLabels: Record<string, string> = { entrega: "Entrega", substituicao: "Substituição", perda: "Perda", dano: "Dano", troca: "Troca", devolucao: "Devolução" };
@@ -379,8 +373,7 @@ export function gerarFichaEPI(data: FichaData) {
     if (y + ROW_H > MAX_Y) {
       drawFooter(doc, pendentes);
       doc.addPage();
-      pageNum++;
-      y = drawPageHeader(doc, data, pageNum, totalPages);
+      y = drawPageHeader(doc, data);
       y = drawTableHeader(doc, y, colWidths);
     }
 
@@ -632,5 +625,18 @@ export function gerarFichaEPI(data: FichaData) {
   }
 
   drawFooter(doc, pendentes);
+
+  // "Pág. X de N" só no fim, com o total real de páginas. Antes o total era
+  // estimado com um cabeçalho maior que o de verdade e saía "de 9" numa
+  // ficha de 5 páginas.
+  const total = doc.getNumberOfPages();
+  for (let p = 1; p <= total; p++) {
+    doc.setPage(p);
+    doc.setFontSize(7);
+    doc.setFont("helvetica", "normal");
+    doc.setTextColor(80);
+    doc.text(`Pág. ${p} de ${total}`, PAGE_W - MARGIN, 10, { align: "right" });
+  }
+  doc.setPage(total);
   return doc;
 }
