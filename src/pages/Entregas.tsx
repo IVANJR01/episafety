@@ -200,6 +200,18 @@ export default function Entregas() {
   const [searchTerm, setSearchTerm] = useState("");
   const [fichaSearch, setFichaSearch] = useState("");
   const [fichaFuncId, setFichaFuncId] = useState("");
+  // Entregas do histórico importado do sistema anterior (também saem na ficha).
+  const [fichaImportadas, setFichaImportadas] = useState<number | null>(null);
+  useEffect(() => {
+    setFichaImportadas(null);
+    if (!fichaFuncId || !isOnline()) return;
+    let vivo = true;
+    void (supabase.from as any)("entregas_importadas")
+      .select("id", { count: "exact", head: true })
+      .eq("funcionario_id", fichaFuncId).is("excluido_em", null)
+      .then(({ count }: { count: number | null }) => { if (vivo) setFichaImportadas(count ?? 0); });
+    return () => { vivo = false; };
+  }, [fichaFuncId]);
   /* Exclusão é definitiva e leva a assinatura junto — precisa passar por
      confirmação que diga exatamente qual registro está sendo apagado. */
   const [confirmDelete, setConfirmDelete] = useState<Entrega | null>(null);
@@ -2541,6 +2553,7 @@ export default function Entregas() {
               {fichaFuncId && (
                 <p className="text-xs text-muted-foreground mt-1">
                   ✓ {getName(funcionarios, fichaFuncId)} — {entregas.filter(e => e.funcionario_id === fichaFuncId).length} entrega(s) encontrada(s)
+                  {!!fichaImportadas && ` + ${fichaImportadas} do sistema anterior`}
                 </p>
               )}
             </div>

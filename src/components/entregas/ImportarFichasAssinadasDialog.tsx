@@ -7,11 +7,11 @@
  * de lá traz a assinatura impressa, com data/hora e código. Aceita vários
  * PDFs de uma vez, e PDF com vários trabalhadores.
  */
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
-import { CheckCircle2, FileUp, Loader2, AlertTriangle } from "lucide-react";
+import { CheckCircle2, FileUp, Loader2, AlertTriangle, Download } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
 import { BUCKET_ASSINATURAS } from "@/lib/assinaturasImportadas";
@@ -27,6 +27,25 @@ interface Resultado {
 
 const LOTE = 150;
 
+interface Pendente { nome: string; matricula: string | null; cpf: string | null; entregas: number; primeira: string; ultima: string }
+
+const dataBr = (iso: string) => (iso || "").slice(0, 10).split("-").reverse().join("/");
+
+/** Lista de quem falta, para baixar as fichas em PDF no sistema anterior. */
+function baixarListaPendentes(lista: Pendente[]) {
+  const campo = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const linhas = [
+    ["Colaborador", "Matrícula", "CPF", "Entregas sem assinatura", "Primeira", "Última"].map(campo).join(";"),
+    ...lista.map((p) => [p.nome, p.matricula, p.cpf, p.entregas, dataBr(p.primeira), dataBr(p.ultima)].map(campo).join(";")),
+  ];
+  const blob = new Blob(["\ufeff" + linhas.join("\r\n")], { type: "text/csv;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "fichas-em-pdf-que-faltam.csv";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
 async function sha1Hex(b: Blob): Promise<string> {
   const d = new Uint8Array(await crypto.subtle.digest("SHA-1", await b.arrayBuffer()));
   return Array.from(d).map((x) => x.toString(16).padStart(2, "0")).join("");
@@ -37,6 +56,15 @@ export default function ImportarFichasAssinadasDialog({ open, onOpenChange, empr
   const entrada = useRef<HTMLInputElement>(null);
   const [rodando, setRodando] = useState(false);
   const [etapa, setEtapa] = useState("");
+  const [pendentes, setPendentes] = useState<Pendente[] | null>(null);
+
+  const carregarPendentes = async () => {
+    if (!empresaId) return;
+    const { data } = await (supabase.rpc as any)("fichas_pdf_pendentes", { p_empresa: empresaId });
+    if (data) setPendentes(data as Pendente[]);
+  };
+  useEffect(() => { if (open) void carregarPendentes(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [open, empresaId]);
+  const totalPendente = (pendentes || []).reduce((s, p) => s + Number(p.entregas || 0), 0);
   const [progresso, setProgresso] = useState(0);
   const [resultado, setResultado] = useState<Resultado | null>(null);
 
@@ -102,6 +130,7 @@ export default function ImportarFichasAssinadasDialog({ open, onOpenChange, empr
     } finally {
       setResultado(r);
       setRodando(false);
+      void carregarPendentes();
       setEtapa("");
     }
   };
@@ -119,6 +148,24 @@ export default function ImportarFichasAssinadasDialog({ open, onOpenChange, empr
 
         <input ref={entrada} type="file" accept="application/pdf,.pdf" multiple className="hidden"
           onChange={(e) => { const fs = Array.from(e.target.files || []); e.target.value = ""; void processar(fs); }} />
+
+        {pendentes && !rodando && (
+          pendentes.length === 0 ? (
+            <p className="flex items-center gap-2 rounded-md bg-green-50 p-3 text-xs text-green-800 dark:bg-green-950/30 dark:text-green-300">
+              <CheckCircle2 className="h-4 w-4 shrink-0" />Todas as entregas importadas já estão com assinatura.
+            </p>
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-amber-50 p-3 text-xs text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
+              <p>
+                Faltam assinaturas em <strong>{totalPendente}</strong> entrega(s) de <strong>{pendentes.length}</strong> colaborador(es).
+                Baixe no sistema anterior a Ficha de EPI em PDF de cada um da lista.
+              </p>
+              <Button size="sm" variant="outline" onClick={() => baixarListaPendentes(pendentes)}>
+                <Download className="mr-1 h-4 w-4" />Baixar lista
+              </Button>
+            </div>
+          )
+        )}
 
         {!rodando && !resultado && (
           <button type="button" onClick={() => entrada.current?.click()}

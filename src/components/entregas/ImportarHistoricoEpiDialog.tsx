@@ -179,7 +179,7 @@ export default function ImportarHistoricoEpiDialog({ open, onOpenChange, empresa
                 <p>
                   O arquivo não traz assinatura em nenhuma entrega depois de <strong>{dataBr(resumo.ultimaComAssinatura)}</strong> ({resumo.semAssinaturaDepoisDaUltima} entregas).
                   O sistema anterior mudou a forma de guardar as assinaturas e a exportação não as inclui. Elas entram como "sem assinatura no sistema anterior";
-                  peça ao sistema anterior a exportação dessas assinaturas e importe aqui depois — não encerre a conta de lá antes disso.
+                  depois da importação, traga essas assinaturas pelo botão <strong>"Fichas assinadas (PDF)"</strong>, com a Ficha de EPI em PDF de cada colaborador baixada do sistema anterior — não encerre a conta de lá antes disso.
                 </p>
               </div>
             )}
