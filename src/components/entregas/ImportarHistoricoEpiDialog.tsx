@@ -57,6 +57,15 @@ export default function ImportarHistoricoEpiDialog({ open, onOpenChange, empresa
 
   useEffect(() => { if (open) void atualizarSituacao(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [open, empresaId]);
 
+  // Enquanto as entregas são gravadas, atualizar ou fechar a página interrompe
+  // a importação no meio: o navegador pede confirmação antes.
+  useEffect(() => {
+    if (etapa !== "entregas") return;
+    const segurar = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ""; };
+    window.addEventListener("beforeunload", segurar);
+    return () => window.removeEventListener("beforeunload", segurar);
+  }, [etapa]);
+
   const ocupado = etapa === "entregas" || etapa === "assinaturas";
   const fechar = (v: boolean) => {
     if (ocupado) return;
@@ -193,6 +202,11 @@ export default function ImportarHistoricoEpiDialog({ open, onOpenChange, empresa
                 1. Entregas {etapa === "entregas" && `${Math.min(progresso, 100)}%`}
               </p>
               {etapa === "entregas" && <Progress value={progresso} className="mt-1" />}
+              {etapa === "entregas" && (
+                <p className="mt-1 text-xs font-medium text-amber-700 dark:text-amber-400">
+                  Não atualize nem feche esta página até terminar.
+                </p>
+              )}
               {resultado.entregas + resultado.historico + resultado.ja_existiam > 0 && (
                 <p className="mt-1 text-xs text-muted-foreground">
                   {resultado.entregas} entregas · {resultado.historico} excluídas (auditoria) · {resultado.ja_existiam} já estavam importadas
