@@ -1,6 +1,6 @@
 # Bloco 3 (A1 — Extintores): auditoria e proposta
 
-**Situação:** AGUARDANDO APROVAÇÃO. Nada foi alterado em produção.
+**Situação:** APLICADA em 09/12/2026 às 23:39 UTC (migration `20261209233956_bloco3_extintores_politicas`). Resultado em `2026-12-09_depois_bloco3.md`.
 
 Consultas feitas em produção em 09/12/2026. Todas foram somente de leitura (`prova_leitura = NULL`).
 A consulta consolidada está em `supabase/tests/bloco3_dependencias.sql`.

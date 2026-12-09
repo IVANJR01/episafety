@@ -2,7 +2,9 @@
 -- BLOCO 3 — Extintores separados por empresa (falha A1)
 -- =============================================================================
 --
--- ⚠️  AGUARDANDO APROVAÇÃO. NÃO APLICAR antes do OK do responsável.
+-- APLICADA em 09/12/2026 (23:39 UTC), com aprovação expressa do responsável.
+-- (O texto abaixo da linha BEGIN é exatamente o que foi enviado ao banco;
+--  só este cabeçalho foi atualizado depois.)
 --
 -- Falha A1 (auditoria de 09/12/2026):
 --   * extintores, extintor_inspecoes, extintor_manutencoes,
@@ -29,7 +31,7 @@
 -- Não muda: GRANTs, funções, gatilhos, outras políticas, outras views, dados.
 -- service_role (servidor) ignora RLS e continua com acesso total.
 --
--- Desfazer: supabase/pendentes/BLOCO3_ROLLBACK.sql
+-- Desfazer: supabase/rollback/20261209233956_bloco3_extintores_politicas.sql
 -- =============================================================================
 
 BEGIN;

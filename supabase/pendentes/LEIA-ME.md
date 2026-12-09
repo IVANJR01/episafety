@@ -9,7 +9,6 @@ há a chave pública, que lê e grava linhas mas não altera estrutura).
 
 | Arquivo | O que faz |
 |---|---|
-| `BLOCO3_EXTINTORES_POLITICAS.sql` | **AGUARDANDO APROVAÇÃO.** Bloco 3 (A1): extintores, inspeções, manutenções e cadastros de apoio só para quem está logado na empresa ativa autorizada; visitante deixa de ler (o QR Code público continua pela função própria). Desfazer: `BLOCO3_ROLLBACK.sql`. Evidências: `supabase/tests/resultados/2026-12-09_bloco3_*` |
 | `APLICAR_BUCKET_SST_DOCUMENTOS.sql` | Cria o bucket `sst-documentos` e alinha as permissões para PDFs e XMLs do PGR, LTCAT, PPP e eSocial. Sem ele, gerar o PDF oficial devolve **"Bucket not found"**. |
 | `APLICAR_BUCKET_LOGO.sql` | Cria o bucket `company-logos` e alinha as permissões dele ao modelo de empresa ativa. Sem ele, enviar a logo em Empresas / Unidades devolve **"Bucket not found"**. |
 | `DIAGNOSTICO_INSPECOES_CG3.sql` | **Só consulta, não altera nada.** Mostra o que existe de verdade: inspeções por empresa e por local, quais têm foto, fotos no Storage e obras cadastradas. Rode primeiro. |
@@ -37,6 +36,7 @@ entender que ainda falta rodar alguma coisa.
 | 29/07/2026 | `20260729180000_bucket_solicitacoes_materiais_imagens.sql` | Criou o bucket das imagens da solicitação de materiais |
 | 09/12/2026 | `20261209224956_bloco1_revogar_funcoes_abertas.sql` | Bloco 1 (C1): tirou de visitantes e usuários logados a execução de 6 funções perigosas. Desfazer: `supabase/rollback/` |
 | 09/12/2026 | `20261209232135_bloco2_sst_express_politicas.sql` | Bloco 2 (C2): SST Express (inventário, plano de ação, histórico) só para logado na empresa ativa. Desfazer: `supabase/rollback/` |
+| 09/12/2026 | `20261209233956_bloco3_extintores_politicas.sql` | Bloco 3 (A1): extintores, inspeções, manutenções e cadastros de apoio só para logado na empresa ativa; visitante só pelo QR Code (função própria); view obedece à RLS. Desfazer: `supabase/rollback/` |
 
 ## Quando surgir uma nova
 
