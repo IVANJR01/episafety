@@ -60,7 +60,19 @@ if (typeof window !== "undefined" && "caches" in window) {
  */
 if (!isNativeApp && "serviceWorker" in navigator) {
   let reloading = false;
+  /*
+   * Recarregar só quando o service worker TROCOU — não quando ele assume a
+   * página pela primeira vez.
+   *
+   * Na primeira visita não há controlador; quando a cópia offline termina,
+   * o service worker assume (`clients.claim`) e dispara `controllerchange`.
+   * Recarregar ali não traz nada de novo — é a mesma versão — e jogava a
+   * pessoa para fora do que estava fazendo, depois de o celular baixar o
+   * pacote inteiro: no 4G fraco o site "abria, piscava e recomeçava".
+   */
+  const jaTinhaControlador = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (!jaTinhaControlador) return;
     if (reloading) return;
     reloading = true;
     window.location.reload();

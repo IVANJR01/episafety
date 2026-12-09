@@ -1,4 +1,5 @@
-import * as XLSX from "xlsx";
+// xlsx (~430 KB) só é baixado quando alguém exporta/importa planilha: estava
+// no arquivo principal e atrasava a abertura do sistema para todo mundo.
 
 export interface SolicitacaoXlsxInput {
   numero: string;
@@ -27,7 +28,8 @@ export interface SolicitacaoXlsxInput {
   }[];
 }
 
-export function exportarSolicitacaoExcel(s: SolicitacaoXlsxInput) {
+export async function exportarSolicitacaoExcel(s: SolicitacaoXlsxInput) {
+  const XLSX = await import("xlsx");
   const wb = XLSX.utils.book_new();
 
   const dados = [

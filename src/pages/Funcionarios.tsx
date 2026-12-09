@@ -21,7 +21,8 @@ import { csvEmLinhas, prepararPlanilha, textoDoCsv, type LinhaPreparada } from "
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Progress } from "@/components/ui/progress";
 import { useToast } from "@/hooks/use-toast";
-import * as XLSX from "xlsx";
+// xlsx (~430 KB) só é baixado quando alguém exporta/importa planilha: estava
+// no arquivo principal e atrasava a abertura do sistema para todo mundo.
 import { PageHeader } from "@/components/ui/page-header";
 import { EmptyState } from "@/components/ui/empty-state";
 import { StatusBadge } from "@/components/ui/status-badge";
@@ -287,6 +288,7 @@ export default function Funcionarios() {
         }
         cruas = lido.linhas;
       } else {
+        const XLSX = await import("xlsx");
         const workbook = XLSX.read(new Uint8Array(bytes), { type: "array" });
         const sheet = workbook.Sheets[workbook.SheetNames[0]];
         cruas = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: "", raw: true });
@@ -365,7 +367,8 @@ export default function Funcionarios() {
     await refetch();
   };
 
-  const exportToExcel = () => {
+  const exportToExcel = async () => {
+    const XLSX = await import("xlsx");
     const rows = items.map(f => ({
       "Nome": f.nome,
       "CPF": f.cpf || "",
@@ -383,7 +386,8 @@ export default function Funcionarios() {
     XLSX.writeFile(wb, "funcionarios.xlsx");
   };
 
-  const downloadTemplate = () => {
+  const downloadTemplate = async () => {
+    const XLSX = await import("xlsx");
     // Main sheet with example row
     const exampleUnidade = unidades.length > 0 ? unidades[0].nome : "Nome da Unidade";
     const exampleContrato = contratos.length > 0 ? contratos[0].nome : "Nome do Contrato";

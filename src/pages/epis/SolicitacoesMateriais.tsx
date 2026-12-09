@@ -247,7 +247,7 @@ export default function SolicitacoesMateriais() {
   async function handleExportExcel(s: Solicitacao) {
     try {
       const itens = await loadItens(s.id);
-      exportarSolicitacaoExcel({
+      await exportarSolicitacaoExcel({
         numero: s.numero_solicitacao,
         titulo: s.titulo,
         data_solicitacao: s.data_solicitacao,

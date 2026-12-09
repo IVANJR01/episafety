@@ -1,7 +1,8 @@
 import { useState, useMemo } from "react";
 import { useFormDraft } from "@/hooks/useFormDraft";
 import { Plus, Pencil, Trash2, Search, Loader2, Download, Package, ChevronDown, ChevronRight } from "lucide-react";
-import * as XLSX from "xlsx";
+// xlsx (~430 KB) só é baixado quando alguém exporta/importa planilha: estava
+// no arquivo principal e atrasava a abertura do sistema para todo mundo.
 import { useSupabaseCrud } from "@/hooks/useSupabaseData";
 import { supabase } from "@/integrations/supabase/client";
 import { Card, CardContent } from "@/components/ui/card";
@@ -334,7 +335,8 @@ export default function EPIs() {
     setTamanhoLivre("");
   };
 
-  const exportarExcel = () => {
+  const exportarExcel = async () => {
+    const XLSX = await import("xlsx");
     const dados = epis.map(e => ({
       "Nome": e.nome, "CA": e.ca || "", "Categoria": e.categoria || "",
       "Fabricante": e.fabricante || "", "Validade CA": e.validade || "",
