@@ -6,6 +6,7 @@ D=${D:-/tmp/homolog_bloco4a}; mkdir -p $D && chown postgres $D && su postgres -s
 cd /home/user/episafety
 P="psql -h $D -p 55436 -U postgres -X -q"
 LOG=supabase/tests/resultados/2026-12-10_bloco4a_homologacao_log.txt
+$P -c "select 1" >/dev/null 2>&1 || { echo "Postgres descartável não subiu em $D; nada foi testado." >&2; exit 1; }
 snap(){ $P -tA -c "select 'grupo4A='||(select count(*)||'/'||md5(string_agg(tablename||'.'||policyname||'|'||cmd||'|'||array_to_string(roles,',')||'|'||coalesce(qual,'')||'|'||coalesce(with_check,''),E'\n' order by tablename,policyname)) from pg_policies where schemaname='public' and (tablename ~ '^pgr_' or tablename='sst_matriz_metodos'))
  ||' | fora_do_grupo='||(select md5(string_agg(schemaname||'.'||tablename||'.'||policyname||'|'||cmd||'|'||array_to_string(roles,',')||'|'||coalesce(qual,'')||'|'||coalesce(with_check,''),E'\n' order by schemaname,tablename,policyname)) from pg_policies where schemaname in ('public','storage') and not (schemaname='public' and (tablename ~ '^pgr_' or tablename='sst_matriz_metodos')))
  ||' | permissivas='||(select count(*) filter (where permissive='PERMISSIVE')||'/'||count(*) from pg_policies where schemaname='public')

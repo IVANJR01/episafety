@@ -10,14 +10,11 @@
 --
 -- Altera 28 políticas em 9 tabelas. Nada é criado nem apagado.
 -- Troca, em cada política, o "OR is_principal(auth.uid())" solto, que libera
--- TODAS as empresas para qualquer usuário principal, por:
---   * P1/P3/P4/especiais: o termo sai. O mesmo usuário continua passando pelo
---     termo que já existe, is_in_user_company_tree(auth.uid(), empresa_id),
---     que cobre a empresa dele e as filiais.
---   * P2 (apagar/escrever só para principal): vira
---     (is_principal(auth.uid()) AND is_in_user_company_tree(auth.uid(), empresa_id)).
---   * Catálogos globais sem empresa_id (CAT) e cursos globais: só super admin
---     escreve. A leitura continua como está.
+-- TODAS as empresas para qualquer usuário principal.
+-- Nas 28 políticas desta etapa o termo simplesmente sai. O mesmo usuário
+-- continua passando pelo termo que já existe,
+-- is_in_user_company_tree(auth.uid(), empresa_id), que cobre a empresa do
+-- perfil dele e as filiais diretas. Não há catálogo global nesta etapa.
 -- Super admin e service_role não mudam.
 -- Desfazer: supabase/pendentes/BLOCO4B_ROLLBACK.sql
 -- =============================================================================

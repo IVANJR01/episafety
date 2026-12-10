@@ -5,6 +5,7 @@ D=${D:-/tmp/homolog_bloco4}; mkdir -p $D && chown postgres $D && su postgres -s 
 cd /home/user/episafety
 P="psql -h $D -p 55435 -U postgres -X -q"
 LOG=supabase/tests/resultados/2026-12-09_bloco4_homologacao_log.txt
+$P -c "select 1" >/dev/null 2>&1 || { echo "Postgres descartável não subiu em $D; nada foi testado." >&2; exit 1; }
 grp(){ $P -tA -c "with g as (select tablename t, case when tablename ~ '^pgr_' or tablename='sst_matriz_metodos' then '4A' when tablename ~ '^(ghe_|pcmso)' then '4B' when tablename ~ '^(ppp_|ordens_servico_sst)' then '4C' when tablename ~ '^(esocial_|cat_)' then '4D' when tablename in ('conferencia_itens','conferencias_estoque','historico_inventario','cursos_documentos') then '4E' end grp, policyname, cmd, roles, qual, with_check from pg_policies where schemaname='public') select string_agg(grp||'='||n||'/'||h, ' ' order by grp) from (select grp, count(*) n, md5(string_agg(t||'.'||policyname||'|'||cmd||'|'||array_to_string(roles,',')||'|'||coalesce(qual,'')||'|'||coalesce(with_check,''), E'\n' order by t, policyname)) h from g where grp is not null group by grp) x"; }
 snap(){ $P -tA -c "select 'grupos: '||'$(grp)'
  ||' | principal_sem_limite='||(select count(*) from pg_policies where schemaname='public' and regexp_replace(coalesce(qual,'')||' '||coalesce(with_check,''),'is_principal\(auth\.uid\(\)\) AND is_in_user_company_tree\(auth\.uid\(\), empresa_id\)','','g') ~ 'is_principal')
