@@ -1,0 +1,203 @@
+-- =============================================================================
+-- DESFAZ a MOVIMENTAÇÃO DE EPI — volta os dois gatilhos ao texto de
+-- 10/12/2026, apaga a função nova e as duas colunas novas.
+--
+-- ⚠️  Só usar em emergência e com autorização.
+-- ⚠️  As colunas só saem se NENHUMA linha as usou. Se já houver movimentação
+--     gravada pelo fluxo novo, o rollback PARA sem mudar nada: apagar a coluna
+--     apagaria o vínculo entre a ocorrência e a entrega anterior. Nesse caso
+--     é preciso decidir à parte o que fazer com esses registros.
+-- =============================================================================
+
+BEGIN;
+
+DO $$
+BEGIN
+  IF (SELECT count(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'entregas'
+       AND column_name IN ('entrega_origem_id', 'chave_movimentacao')) <> 2 THEN
+    RAISE EXCEPTION 'A etapa não está aplicada (colunas ausentes). Nada foi alterado.';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.entregas WHERE entrega_origem_id IS NOT NULL OR chave_movimentacao IS NOT NULL) THEN
+    RAISE EXCEPTION 'Já existem movimentações gravadas pelo fluxo novo. Nada foi alterado.';
+  END IF;
+  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.sync_contrato_stock_on_entrega()'::regprocedure)
+       IS DISTINCT FROM '47f9f8944c003f7e7b85bee07cb4dc78'
+  OR (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.reverse_contrato_stock_on_entrega_delete()'::regprocedure)
+       IS DISTINCT FROM '1faff9cf53ddb9dd4008d153ea5089a8' THEN
+    RAISE EXCEPTION 'Os gatilhos não estão como a etapa deixou. Nada foi alterado.';
+  END IF;
+END $$;
+
+-- Os gatilhos voltam ANTES das colunas saírem: o texto novo cita entrega_origem_id.
+CREATE OR REPLACE FUNCTION public.sync_contrato_stock_on_entrega()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  _target RECORD;
+  _current_stock integer;
+  _next_stock integer;
+  _is_outgoing boolean;
+  _is_return boolean;
+  _tipo_mov text;
+  _motivo text;
+  _label text;
+BEGIN
+  _is_outgoing := NEW.tipo IN ('entrega', 'troca', 'substituicao', 'perda', 'dano');
+  _is_return := NEW.tipo = 'devolucao';
+
+  IF NOT _is_outgoing AND NOT _is_return THEN
+    RETURN NEW;
+  END IF;
+
+  SELECT * INTO _target
+  FROM public.resolve_contrato_target_for_entrega(NEW.funcionario_id, NEW.empresa_id, NEW.epi_id)
+  LIMIT 1;
+
+  IF _target.contrato_epi_id IS NULL THEN
+    RETURN NEW;
+  END IF;
+
+  SELECT estoque INTO _current_stock
+  FROM public.contrato_epis
+  WHERE id = _target.contrato_epi_id
+  FOR UPDATE;
+
+  IF _is_return THEN
+    _next_stock := COALESCE(_current_stock, 0) + NEW.quantidade;
+    _tipo_mov := 'entrada';
+  ELSE
+    _next_stock := GREATEST(COALESCE(_current_stock, 0) - NEW.quantidade, 0);
+    _tipo_mov := 'saida';
+  END IF;
+
+  UPDATE public.contrato_epis
+  SET estoque = _next_stock,
+      updated_at = now()
+  WHERE id = _target.contrato_epi_id;
+
+  _label := CASE NEW.tipo::text
+    WHEN 'entrega' THEN 'Entrega'
+    WHEN 'troca' THEN 'Troca'
+    WHEN 'substituicao' THEN 'Substituição'
+    WHEN 'devolucao' THEN 'Devolução'
+    WHEN 'perda' THEN 'Perda'
+    WHEN 'dano' THEN 'Dano'
+    ELSE NEW.tipo::text
+  END;
+
+  _motivo := _label || ' via módulo de entregas';
+  IF NEW.observacao IS NOT NULL AND NEW.observacao <> '' THEN
+    _motivo := _motivo || ' — ' || NEW.observacao;
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1
+    FROM public.contrato_epis_movimentacoes m
+    WHERE m.contrato_epi_id = _target.contrato_epi_id
+      AND m.tipo = _tipo_mov
+      AND m.quantidade = NEW.quantidade
+      AND m.created_by IS NOT DISTINCT FROM NEW.created_by
+      AND m.epi_id = _target.resolved_epi_id
+      AND m.motivo = _motivo
+      AND abs(extract(epoch from (m.created_at - NEW.created_at))) < 2
+  ) THEN
+    INSERT INTO public.contrato_epis_movimentacoes (
+      contrato_epi_id, contrato_id, epi_id, empresa_id,
+      tipo, quantidade, motivo, created_by
+    ) VALUES (
+      _target.contrato_epi_id,
+      _target.contrato_id,
+      _target.resolved_epi_id,
+      _target.resolved_empresa_id,
+      _tipo_mov,
+      NEW.quantidade,
+      _motivo,
+      NEW.created_by
+    );
+  END IF;
+
+  RETURN NEW;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.reverse_contrato_stock_on_entrega_delete()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  _contrato_id uuid;
+  _func_empresa_id uuid;
+  _contrato_epi_id uuid;
+  _current_stock integer;
+  _is_outgoing boolean;
+  _is_return boolean;
+  _mov_id uuid;
+BEGIN
+  _is_outgoing := OLD.tipo IN ('entrega', 'troca', 'substituicao', 'perda', 'dano');
+  _is_return := OLD.tipo = 'devolucao';
+
+  IF NOT _is_outgoing AND NOT _is_return THEN
+    RETURN OLD;
+  END IF;
+
+  SELECT contrato_id, empresa_id INTO _contrato_id, _func_empresa_id
+  FROM funcionarios WHERE id = OLD.funcionario_id;
+
+  IF _contrato_id IS NULL THEN
+    RETURN OLD;
+  END IF;
+
+  SELECT id, estoque INTO _contrato_epi_id, _current_stock
+  FROM contrato_epis
+  WHERE contrato_id = _contrato_id AND epi_id = OLD.epi_id
+  LIMIT 1;
+
+  IF _contrato_epi_id IS NULL THEN
+    RETURN OLD;
+  END IF;
+
+  IF _is_outgoing THEN
+    UPDATE contrato_epis SET estoque = _current_stock + OLD.quantidade WHERE id = _contrato_epi_id;
+  ELSE
+    UPDATE contrato_epis SET estoque = GREATEST(_current_stock - OLD.quantidade, 0) WHERE id = _contrato_epi_id;
+  END IF;
+
+  -- Find and delete the most recent matching movimentacao
+  SELECT id INTO _mov_id
+  FROM contrato_epis_movimentacoes
+  WHERE contrato_epi_id = _contrato_epi_id
+    AND epi_id = OLD.epi_id
+    AND quantidade = OLD.quantidade
+    AND created_at >= OLD.created_at
+  ORDER BY created_at DESC
+  LIMIT 1;
+
+  IF _mov_id IS NOT NULL THEN
+    DELETE FROM contrato_epis_movimentacoes WHERE id = _mov_id;
+  END IF;
+
+  RETURN OLD;
+END;
+$function$;
+
+DROP FUNCTION public.registrar_movimentacao_epi(uuid,text,uuid,uuid,uuid,uuid,integer,date,text,uuid,text,text);
+DROP INDEX public.entregas_chave_movimentacao_key;
+DROP INDEX public.entregas_entrega_origem_id_idx;
+ALTER TABLE public.entregas DROP COLUMN entrega_origem_id, DROP COLUMN chave_movimentacao;
+
+DO $$
+BEGIN
+  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.sync_contrato_stock_on_entrega()'::regprocedure)
+       IS DISTINCT FROM 'a947ee2602aaa0f658dd3d849fad385f'
+  OR (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.reverse_contrato_stock_on_entrega_delete()'::regprocedure)
+       IS DISTINCT FROM '155f9c4944afd8ea38102653530bd979' THEN
+    RAISE EXCEPTION 'Rollback não reproduziu o texto original dos gatilhos. Tudo desfeito.';
+  END IF;
+END $$;
+
+COMMIT;

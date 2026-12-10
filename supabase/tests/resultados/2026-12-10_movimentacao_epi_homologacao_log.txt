@@ -1,0 +1,177 @@
+HOMOLOGAÇÃO LOCAL — MOVIMENTAÇÃO DE EPI — 10/12/2026 12:49 UTC
+Postgres 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1) descartável. Só dados fictícios.
+
+### 0. Monta o ambiente (cópia fiel das tabelas, gatilhos e políticas de produção)
+ok
+Fidelidade com produção (lida em 10/12/2026):
+políticas das 5 tabelas: 64/693d14cf8e071be3da4b2c623a757a05  (produção: 64/693d14cf8e071be3da4b2c623a757a05)
+12 funções de gatilho/empresa: 3173fb2786ed22d3d465c2678687391d  (produção: 3173fb2786ed22d3d465c2678687391d)
+
+### 1. ANTES
+politicas=69/4698aa022082fe0c6c34eab5c21cbab3 | grants=6920b3551868fb00409a788475af3f8b | funcoes=66657f3a5aa0a055d8eb96a83351c46e | colunas=6c8294ddf3e71d2855f79950a6aeff74 | estoque=Bota Y (fictícia)=10, Capacete (fictício)=10, Luva (fictícia)=2, Protetor auricular Z (fictício)=0, Óculos CA vencido (fictício)=5 / contrato=3 | entregas=0
+
+### 2. Aplica a migration pendente
+aplicada sem erro
+politicas=69/4698aa022082fe0c6c34eab5c21cbab3 | grants=6920b3551868fb00409a788475af3f8b | funcoes=7dd7371acd397dcacb205f54c1015c55 | colunas=962a71fe4924beff18856b79890f2def | estoque=Bota Y (fictícia)=10, Capacete (fictício)=10, Luva (fictícia)=2, Protetor auricular Z (fictício)=0, Óculos CA vencido (fictício)=5 / contrato=3 | entregas=0
+Políticas RLS e GRANTs de tabela: IGUAIS
+
+### 3. Testes das quatro modalidades, estoque, assinatura, histórico e isolamento
+--- T1 ENTREGA: técnico M entrega 2 capacetes ao trabalhador M
+ gravou 
+--------
+ t
+  tipo   | status | quantidade | lancado_pelo_tecnico | assinada | codigo | nome_assinatura 
+---------+--------+------------+----------------------+----------+--------+-----------------
+ entrega | ativo  |          2 | t                    | t        | t      | Trabalhador M
+ estoque capacete (era 10) 
+---------------------------
+                         8
+--- T2 DUPLICADA: o mesmo envio repetido não grava de novo nem baixa estoque
+ devolveu_o_mesmo_id 
+---------------------
+ t
+ estoque capacete (continua 8) | linhas (continua 1) 
+-------------------------------+---------------------
+                             8 |                   1
+--- T3 ESTOQUE INSUFICIENTE: 3 luvas com 2 no estoque. ESPERADO: erro
+ERROR:  Estoque insuficiente: há 2 unidade(s) disponível(is).
+--- T4 Entrega exata das 2 luvas; depois mais 1. ESPERADO: ok e depois erro
+ gravou 
+--------
+ t
+ERROR:  Estoque insuficiente: há 0 unidade(s) disponível(is).
+ estoque luva (0, nunca negativo) 
+----------------------------------
+                                0
+--- T5 SEM ASSINATURA. ESPERADO: erro
+ERROR:  Falta a assinatura do trabalhador.
+--- T6 DATA FUTURA. ESPERADO: erro
+ERROR:  A data não pode ser futura.
+--- T7 SUBSTITUIÇÃO do capacete de T1 por 1 capacete novo
+ gravou 
+--------
+ t
+     tipo     | status |     motivo     | situação da anterior | vinculada 
+--------------+--------+----------------+----------------------+-----------
+ substituicao | ativo  | Casco trincado | substituido          | t
+ estoque capacete (8 - 1 = 7) 
+------------------------------
+                            7
+--- T8 Substituir de novo a mesma entrega antiga. ESPERADO: erro
+ERROR:  Este EPI não está mais com o trabalhador (situação: substituido).
+--- T8b Substituição sem motivo. ESPERADO: erro
+ERROR:  Informe o motivo.
+--- T9 PERDA: entrega 2 capacetes; perde 1 (anterior continua ativa); perde 2 (ESPERADO: erro); perde 1 (anterior vira perdida)
+ entregou 
+----------
+ t
+ estoque capacete (7 - 2 = 5) 
+------------------------------
+                            5
+ perda1 
+--------
+ t
+ perda registrada | anterior (1 de 2 ainda com ele) 
+------------------+---------------------------------
+ perdido          | ativo
+ERROR:  O trabalhador tem 1 unidade(s) deste EPI sem ocorrência registrada.
+ perda2 
+--------
+ t
+ anterior (agora perdida) | estoque capacete (continua 5: perda não devolve nem baixa) 
+--------------------------+------------------------------------------------------------
+ perdido                  |                                                          5
+--- T10 DANO: entrega 1 capacete e registra dano
+ entregou 
+----------
+ t
+ dano 
+------
+ t
+ dano registrado |  anterior  | estoque capacete (5 - 1 da entrega = 4; o dano não devolve) 
+-----------------+------------+-------------------------------------------------------------
+ danificado      | danificado |                                                           4
+--- T11 Perda sem motivo / de EPI diferente / de entrega de outro trabalhador. ESPERADO: 3 erros
+ERROR:  Informe o motivo.
+ERROR:  O EPI informado não é o da entrega anterior.
+ERROR:  A entrega anterior é de outro trabalhador.
+--- T12 ISOLAMENTO: técnico da empresa Y
+    a) entrega para trabalhador de M com empresa M. ESPERADO: erro (RLS)
+ERROR:  Trabalhador não encontrado.
+    a2) entrega da bota de Y para trabalhador de M, lançada como empresa Y. ESPERADO: erro
+ERROR:  Trabalhador não encontrado.
+    b) perda de uma entrega de M (não enxerga). ESPERADO: erro
+ERROR:  Trabalhador não encontrado.
+    b2) mesma tentativa passando o id real da entrega de M. ESPERADO: erro
+ERROR:  Trabalhador não encontrado.
+    c) quantas entregas da empresa M o técnico Y enxerga (ESPERADO: 0)
+ entregas de M visíveis para Y 
+-------------------------------
+                             0
+    d) entrega dentro da própria empresa Y. ESPERADO: ok
+ gravou 
+--------
+ t
+ capacete de M (continua 4) | bota de Y (10 - 1 = 9) 
+----------------------------+------------------------
+                          4 |                      9
+--- T13 CONTRATO: usuário do contrato Z entrega 2 protetores (estoque do contrato 3)
+ gravou 
+--------
+ t
+ estoque do contrato (3 - 2 = 1) | movimentações do contrato (1) 
+---------------------------------+-------------------------------
+                               1 |                             1
+    mais 2 com 1 no contrato. ESPERADO: erro
+ERROR:  Estoque insuficiente: há 1 unidade(s) disponível(is).
+--- T14 CONTRATO: perda de 1 protetor não mexe no estoque do contrato
+ gravou 
+--------
+ t
+ estoque do contrato (continua 1) | movimentações do contrato (continua 1) 
+----------------------------------+----------------------------------------
+                                1 |                                      1
+    apagar a perda (como administrador do banco) também não mexe no estoque do contrato
+ estoque do contrato (continua 1) | movimentações (continua 1) 
+----------------------------------+----------------------------
+                                1 |                          1
+--- T15 VISITANTE (anon) chamando a função. ESPERADO: erro de permissão
+ERROR:  permission denied for function registrar_movimentacao_epi
+--- T16 SUPER ADMIN (perfil na empresa Z) entrega para trabalhador de M. ESPERADO: ok
+ gravou 
+--------
+ t
+--- T17 Tipo inválido (devolução não passa por aqui). ESPERADO: erro
+ERROR:  Tipo de movimentação inválido: devolucao.
+--- T18 HISTÓRICO INDIVIDUAL do trabalhador M (nada apagado; vínculos preservados)
+    data    |         epi         |  ca   | qtd |     tipo     |   status    | lancado_por | assinada | refere_se_a  |          motivo          
+------------+---------------------+-------+-----+--------------+-------------+-------------+----------+--------------+--------------------------
+ 2026-12-10 | Capacete (fictício) | 10001 |   2 | entrega      | substituido | Técnico M   | t        | -            | 
+ 2026-12-10 | Luva (fictícia)     | 10002 |   2 | entrega      | ativo       | Técnico M   | t        | -            | 
+ 2026-12-10 | Capacete (fictício) | 10001 |   1 | substituicao | ativo       | Técnico M   | t        | entrega de 2 | Casco trincado
+ 2026-12-10 | Capacete (fictício) | 10001 |   2 | entrega      | perdido     | Técnico M   | t        | -            | 
+ 2026-12-10 | Capacete (fictício) | 10001 |   1 | perda        | perdido     | Técnico M   | t        | entrega de 2 | Caiu do andaime
+ 2026-12-10 | Capacete (fictício) | 10001 |   1 | perda        | perdido     | Técnico M   | t        | entrega de 2 | Extraviado no alojamento
+ 2026-12-10 | Capacete (fictício) | 10001 |   1 | dano         | danificado  | Técnico M   | t        | entrega de 1 | Jugular rompida
+ 2026-12-10 | Capacete (fictício) | 10001 |   1 | entrega      | danificado  | Técnico M   | t        | -            | 
+ 2026-12-10 | Capacete (fictício) | 10001 |   1 | entrega      | ativo       | Super       | t        | -            | 
+ capacete | luva | bota_y | contrato_z | movs_contrato | linhas 
+----------+------+--------+------------+---------------+--------
+        3 |    0 |      9 |          1 |             1 |     11
+
+### 4. Rollback logo em seguida (com movimentação gravada: deve BARRAR)
+ERROR:  Já existem movimentações gravadas pelo fluxo novo. Nada foi alterado.
+(barrado, como esperado)
+
+### 5. Ambiente limpo: aplica e desfaz sem movimentação
+aplicada
+ERROR:  entregas já tem as colunas novas. Nada foi alterado.
+(2ª aplicação barrada, como esperado)
+rollback sem erro
+Depois do rollback = ANTES: IGUAL
+ERROR:  A etapa não está aplicada (colunas ausentes). Nada foi alterado.
+(rollback sem a etapa aplicada: barrado, como esperado)
+
+### 6. Falha forçada no meio da migration (não pode sobrar nada)
+ERROR:  division by zero
+Depois da falha = ANTES: IGUAL

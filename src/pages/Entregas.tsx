@@ -10,6 +10,7 @@ import { COLUNAS_DA_LISTA_DE_ENTREGAS, completarImagens } from "@/lib/entregasLe
 import { assinaturaDiretoDaOrigem, assinaturaEmArquivo, dataUrlDaAssinatura } from "@/lib/assinaturasImportadas";
 import ImportarHistoricoEpiDialog from "@/components/entregas/ImportarHistoricoEpiDialog";
 import ImportarFichasAssinadasDialog from "@/components/entregas/ImportarFichasAssinadasDialog";
+import MovimentacaoEpiWizard from "@/components/entregas/MovimentacaoEpiWizard";
 import { useState, useRef, useMemo, useCallback, useEffect } from "react";
 import { useFormDraft } from "@/hooks/useFormDraft";
 import { Plus, Trash2, FileText, Search, Loader2, PenLine, CheckCircle2, AlertCircle, ScanFace, ShieldCheck, Camera, WifiOff, RotateCcw, Link } from "lucide-react";
@@ -206,6 +207,14 @@ export default function Entregas() {
   }, [entregas]);
 
   const [open, setOpen] = useState(false);
+  /*
+   * Passo a passo de movimentação (Entrega, Substituição, Perda, Dano), com
+   * assinatura antes de gravar. Precisa de internet: a gravação é uma função
+   * do banco. Sem internet, o botão abre o formulário antigo, que tem fila
+   * offline — o comportamento de antes fica preservado.
+   */
+  const [movOpen, setMovOpen] = useState(false);
+  const abrirNovaMovimentacao = () => { refetchEpis(); if (isOnline()) setMovOpen(true); else setOpen(true); };
   const [fichaOpen, setFichaOpen] = useState(false);
   const [signOpen, setSignOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
@@ -1728,8 +1737,8 @@ export default function Entregas() {
                 precisa de espaço. No desktop não há barra inferior nem
                 problema de alcance, então segue como botão comum. */}
             {canCreate && (
-              <Button onClick={() => { refetchEpis(); setOpen(true); }} className="hidden lg:inline-flex text-xs sm:text-sm">
-                <Plus className="w-4 h-4 mr-1 sm:mr-2" />Nova Entrega
+              <Button onClick={abrirNovaMovimentacao} className="hidden lg:inline-flex text-xs sm:text-sm">
+                <Plus className="w-4 h-4 mr-1 sm:mr-2" />Nova Movimentação
               </Button>
             )}
           </>
@@ -1756,7 +1765,7 @@ export default function Entregas() {
                   title={semCopiaOffline ? TEXTO_SEM_COPIA.titulo : "Nenhuma entrega registrada"}
                   description={semCopiaOffline ? TEXTO_SEM_COPIA.descricao : "Registre a primeira entrega de EPI para iniciar o controle do colaborador."}
                   action={canCreate ? (
-                    <Button onClick={() => { refetchEpis(); setOpen(true); }}>
+                    <Button onClick={abrirNovaMovimentacao}>
                       <Plus className="w-4 h-4 mr-2" />Nova Entrega
                     </Button>
                   ) : undefined}
@@ -2041,8 +2050,8 @@ export default function Entregas() {
        */}
       {canCreate && (
         <Button
-          onClick={() => { refetchEpis(); setOpen(true); }}
-          aria-label="Nova entrega"
+          onClick={abrirNovaMovimentacao}
+          aria-label="Nova movimentação"
           className="lg:hidden fixed right-4 bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] z-40 h-14 w-14 rounded-full p-0 shadow-lg"
         >
           <Plus className="w-7 h-7" />
@@ -2088,6 +2097,26 @@ export default function Entregas() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <MovimentacaoEpiWizard
+        open={movOpen}
+        onOpenChange={setMovOpen}
+        funcionarios={funcionarios}
+        epis={availableEpis as any}
+        catalogo={epis as any}
+        entregas={entregas}
+        empresaId={empresaId}
+        unidadeOrigemId={empresaId}
+        nomeDaEmpresa={(id) => unidades.find(u => u.id === id)?.nome || ""}
+        onRegistrado={() => { refetch(); refetchEpis(); }}
+        onDevolucao={podeDevolver ? (funcId) => {
+          const f = funcionarios.find(x => x.id === funcId);
+          setMovOpen(false);
+          setForm({ ...form, tipo: "devolucao", funcionario_id: funcId || "" });
+          setFormFuncSearch(f?.nome || "");
+          setOpen(true);
+        } : undefined}
+      />
 
       <Dialog open={open} onOpenChange={v => { setOpen(v); if (!v) { setFormFuncSearch(""); setEpiCaSearch(""); setEpiList([]); setEpiDropdownResults([]); setDescarteSubstituicao(true); setDescarteDescricao(""); setDevolucaoTarget(null); setDevolucaoObs(""); setDevolucaoDestino("estoque"); } }}>
         <DialogContent className="sm:max-w-lg">
