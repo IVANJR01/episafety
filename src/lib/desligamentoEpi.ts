@@ -50,3 +50,37 @@ export function devolucaoDoDesligamento(entrada: {
     empresa_id: entrada.empresaId,
   };
 }
+
+/** Um item da baixa como a função do banco recebe. */
+export interface ItemDaBaixa {
+  entrega_id: string;
+  acao: AcaoDoDesligamento;
+}
+
+/**
+ * Os itens para baixar_epis_desligamento: só os selecionados, cada entrega
+ * uma vez. O banco confere tudo de novo (saldo, dono, situação) e grava numa
+ * transação só — ou grava tudo, ou nada.
+ */
+export function itensDaBaixa(itens: { entrega: { id: string }; selecionado: boolean; acao: AcaoDoDesligamento }[]): ItemDaBaixa[] {
+  const vistos = new Set<string>();
+  const saida: ItemDaBaixa[] = [];
+  for (const i of itens) {
+    if (!i.selecionado || vistos.has(i.entrega.id)) continue;
+    vistos.add(i.entrega.id);
+    saida.push({ entrega_id: i.entrega.id, acao: i.acao });
+  }
+  return saida;
+}
+
+/**
+ * A função do banco ainda não existe (migration da movimentação de EPI não
+ * aplicada). Só nesse caso a tela usa a gravação antiga, item a item. Qualquer
+ * outra recusa (permissão, saldo, EPI que já saiu) é mostrada e nada é gravado.
+ */
+export function funcaoDoBancoAusente(erro: { code?: string; message?: string } | null | undefined, funcao: string): boolean {
+  if (!erro) return false;
+  if (erro.code === "PGRST202" || erro.code === "42883") return true;
+  const msg = String(erro.message || "");
+  return msg.includes(funcao) && /could not find the function|does not exist/i.test(msg);
+}

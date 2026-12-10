@@ -110,14 +110,15 @@ export interface EntregaEmPosse {
   disponivel?: number;
 }
 
-/** Quanto de cada entrega já saiu por substituição, perda ou dano (id da entrega → quantidade). */
+/** Quanto de cada entrega já saiu por substituição, perda, dano ou devolução parcial (id da entrega → quantidade). */
 export type BaixasPorEntrega = Record<string, number>;
 
 /** Soma as ocorrências já gravadas (linhas com entrega_origem_id) por entrega. */
 export function somarBaixas(linhas: { entrega_origem_id: string | null; quantidade: number; tipo: string }[]): BaixasPorEntrega {
   const total: BaixasPorEntrega = {};
   for (const l of linhas) {
-    if (!l.entrega_origem_id || !["substituicao", "perda", "dano"].includes(l.tipo)) continue;
+    // Devolução ligada à entrega (parcial ou do saldo, revisão 4) também tira da posse.
+    if (!l.entrega_origem_id || !["substituicao", "perda", "dano", "devolucao"].includes(l.tipo)) continue;
     total[l.entrega_origem_id] = (total[l.entrega_origem_id] || 0) + (Number(l.quantidade) || 0);
   }
   return total;

@@ -1,0 +1,35 @@
+POLÍTICAS RLS DE public.funcionarios EM PRODUÇÃO — leitura de 10/12/2026 (revisão 4)
+Autorização: leitura exclusiva das DEFINIÇÕES das políticas de funcionarios.
+Consulta (catálogo pg_policies; nenhum dado de funcionário foi lido):
+  select policyname, permissive, cmd, roles, qual, with_check
+    from pg_policies where schemaname = 'public' and tablename = 'funcionarios'
+Impressão digital (mesmo cálculo da homologação):
+  count||'/'||md5(string_agg(tablename.policyname|cmd|roles|qual|with_check, E'\n' order by tablename, policyname))
+  = 9/8f825041e5b5e4d0c877f196494c01d6
+
+1. "Super admin full access funcionarios"  PERMISSIVE ALL    authenticated
+   USING is_super_admin(auth.uid())
+2. "Tenant delete funcionarios"            PERMISSIVE DELETE authenticated
+   USING (empresa_id = get_user_empresa_id(auth.uid()))
+3. "Tenant insert funcionarios"            PERMISSIVE INSERT authenticated
+   WITH CHECK (empresa_id = get_user_empresa_id(auth.uid()))
+4. "Tenant read funcionarios by unidade"   PERMISSIVE SELECT authenticated
+   USING (unidade_id = get_user_empresa_id(auth.uid()))
+5. "Tenant read funcionarios from parent company" PERMISSIVE SELECT authenticated
+   USING (empresa_id IN ( SELECT empresa_config.empresa_pai_id FROM empresa_config
+          WHERE (empresa_config.id = get_user_empresa_id(auth.uid()))))
+6. "Tenant update funcionarios"            PERMISSIVE UPDATE authenticated
+   USING (empresa_id = get_user_empresa_id(auth.uid()))
+7. "Users read own funcionario"            PERMISSIVE SELECT authenticated
+   USING (user_id = auth.uid())
+8. funcionarios_isolation_all              PERMISSIVE ALL    authenticated
+   USING / WITH CHECK (is_super_admin(auth.uid()) OR is_in_user_company_tree(auth.uid(), empresa_id))
+9. funcionarios_rh_select_v3               PERMISSIVE SELECT authenticated
+   USING (has_permission(auth.uid(), 'portal_rh:funcionarios:visualizar'::text)
+          AND is_in_user_company_tree(auth.uid(), empresa_id))
+
+Diferença encontrada contra a homologação da revisão 3: o ambiente de teste tinha
+só 5 destas 9 (faltavam 2, 3, 6 e 9). Na revisão 4 o ambiente passa a ter as 9,
+com o texto acima, e a homologação confere a impressão digital 9/8f825041...
+has_permission é simulada no ambiente (sempre falso: nenhum usuário de teste tem
+permissão de RH); a política 9 só AMPLIA a leitura dentro da árvore da empresa.

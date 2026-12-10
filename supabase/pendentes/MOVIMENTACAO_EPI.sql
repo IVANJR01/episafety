@@ -1,6 +1,10 @@
 -- =============================================================================
 -- MOVIMENTAÇÃO DE EPI — Entrega, Substituição, Perda e Dano num passo só
--- (revisão 3: funções de apoio só respondem dentro da movimentação, devolução
+-- (revisão 4: devolução parcial que mantém a entrega ativa, baixa por
+--  desligamento numa transação, compatibilidade do aplicativo antigo com prova
+--  de mesma substituição, trava real da linha de estoque, permissão de
+--  principal amarrada à empresa;
+--  revisão 3: funções de apoio só respondem dentro da movimentação, devolução
 --  limitada ao saldo da entrega, gatilho da tela antiga encerrando UMA entrega;
 --  revisão 2: vínculo empresa × trabalhador × estoque, assinatura em imagem,
 --  baixa parcial por quantidade, chave de idempotência que confere os dados)
@@ -38,15 +42,37 @@
 --                                             da mesma matriz (matriz e filiais);
 --       quantidade_baixada_da_entrega(id)   — quanto de uma entrega já saiu por
 --                                             substituição, perda ou dano.
+--       travar_estoque_da_movimentacao(c, e) — trava (FOR UPDATE) a linha do
+--                                             estoque do contrato ou da empresa
+--                                             e devolve o saldo (revisão 4).
 --     São SECURITY DEFINER para dar a mesma resposta a qualquer usuário (a
 --     conta não pode depender do que a RLS deixa cada um ver). Por isso NÃO
 --     respondem a chamada direta: só funcionam enquanto
---     registrar_movimentacao_epi está rodando (marcador da transação que só
---     ela liga e desliga). Chamadas pela API, recusam.
+--     registrar_movimentacao_epi ou baixar_epis_desligamento está rodando
+--     (marcador da transação que só elas ligam e desligam). Chamadas pela
+--     API, recusam.
 --  4b. devolver_entrega_epi (já existe; mesma assinatura e mesmas permissões):
---     passa a travar a entrega (FOR UPDATE), a recusar entrega que não está
---     ativa e a recusar quantidade maior que o saldo da entrega (o entregue
---     menos o que já saiu por substituição, perda ou dano).
+--     trava a entrega (FOR UPDATE), recusa entrega que não está ativa e
+--     quantidade maior que o saldo (o entregue menos o que já saiu por
+--     substituição, perda, dano ou devolução anterior). Revisão 4:
+--       * devolução parcial: grava a devolução ligada à entrega
+--         (entrega_origem_id) e a entrega CONTINUA ATIVA com o restante;
+--       * só encerra a entrega quando o saldo chega a zero;
+--       * quantidade 0 é DESCARTE do saldo inteiro: identificado na
+--         observação ("[DESCARTE/AVARIA ...]" e quantas unidades), encerra a
+--         entrega e não volta nada ao estoque;
+--       * permissão de "principal" só vale para a empresa (ou filial) em que
+--         ele é principal (antes valia para qualquer empresa).
+--  4c. substituir_entrega_epi (já existe; mesma assinatura e mesmas
+--     permissões): trava a entrega; mesma correção de permissão; e, quando a
+--     entrega já foi encerrada, só responde OK se o banco provar que é a
+--     MESMA substituição da tela antiga (a linha nova ligada a ela pelo
+--     gatilho, sem chave do fluxo novo, gravada há no máximo 15 minutos). Nos
+--     demais casos, erro sem gravar nada.
+--  4d. Nova função baixar_epis_desligamento(funcionario, data, itens):
+--     baixa por desligamento numa transação só, com a entrega travada, o
+--     saldo conferido no banco e cada gravação verificada. SECURITY INVOKER:
+--     as permissões (RLS) são as mesmas da gravação direta que a tela fazia.
 --  5. Nova função registrar_movimentacao_epi(...). SECURITY INVOKER: roda com
 --     as permissões de quem chama, então as políticas RLS de entregas, epis,
 --     funcionarios, contratos e contrato_epis continuam decidindo quem pode o
@@ -56,6 +82,11 @@
 -- Não muda: políticas RLS, GRANT de tabela, permissão de função existente,
 -- nenhum dado. As funções novas recebem EXECUTE só para authenticated e
 -- service_role (mesmo padrão das funções de entrega existentes, sem anon).
+--
+-- Gatilho auto_substituicao_epi (revisão 4): quando encerra a entrega
+-- anterior, grava na linha nova de substituição o vínculo com ela
+-- (entrega_origem_id). É isso que permite provar depois que se trata da
+-- mesma substituição (item 4c).
 --
 -- Desfazer: supabase/pendentes/MOVIMENTACAO_EPI_ROLLBACK.sql
 -- =============================================================================
@@ -71,7 +102,9 @@ BEGIN
   END IF;
   IF to_regprocedure('public.registrar_movimentacao_epi(uuid,text,uuid,uuid,uuid,uuid,integer,date,text,uuid,text,text)') IS NOT NULL
   OR to_regprocedure('public.empresas_do_mesmo_grupo(uuid,uuid)') IS NOT NULL
-  OR to_regprocedure('public.quantidade_baixada_da_entrega(uuid)') IS NOT NULL THEN
+  OR to_regprocedure('public.quantidade_baixada_da_entrega(uuid)') IS NOT NULL
+  OR to_regprocedure('public.travar_estoque_da_movimentacao(uuid,uuid)') IS NOT NULL
+  OR to_regprocedure('public.baixar_epis_desligamento(uuid,date,jsonb)') IS NOT NULL THEN
     RAISE EXCEPTION 'Alguma função nova já existe. Nada foi alterado.';
   END IF;
   IF (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.sync_contrato_stock_on_entrega()'::regprocedure)
@@ -92,6 +125,11 @@ BEGIN
   IF (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.devolver_entrega_epi(uuid,integer,date,text,uuid)'::regprocedure)
        IS DISTINCT FROM '5cd4ca709639c4479f667f558ff552a7' THEN
     RAISE EXCEPTION 'devolver_entrega_epi está diferente do texto revisado. Nada foi alterado.';
+  END IF;
+  -- Idem para substituir_entrega_epi (mesma migration do repositório).
+  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.substituir_entrega_epi(uuid,date,text,uuid)'::regprocedure)
+       IS DISTINCT FROM '316e2fbef5f81e80678027bb485c9450' THEN
+    RAISE EXCEPTION 'substituir_entrega_epi está diferente do texto revisado. Nada foi alterado.';
   END IF;
   -- Retratos para a conferência final: políticas, GRANTs de tabela,
   -- permissões das funções que já existem e os dados que a etapa não pode tocar.
@@ -315,7 +353,10 @@ BEGIN
   --     do mesmo EPI (a mesma que a tela antiga escolhe: a primeira da lista,
   --     que vem da mais nova para a mais velha) ou, se não houver, a mais
   --     recente de outro cadastro com o mesmo CA.
-  -- Registros já gravados não são tocados.
+  -- Revisão 4: a linha nova (esta substituição) passa a apontar a entrega que
+  -- ela encerrou (entrega_origem_id). É a prova, para substituir_entrega_epi,
+  -- de que a tela antiga está pedindo a MESMA substituição.
+  -- Registros antigos não são tocados.
   IF NEW.tipo = 'substituicao'
      AND NEW.chave_movimentacao IS NULL
      AND NEW.entrega_origem_id IS NULL THEN
@@ -335,6 +376,7 @@ BEGIN
 
       IF v_alvo IS NOT NULL THEN
         UPDATE public.entregas SET status = 'substituido' WHERE id = v_alvo;
+        UPDATE public.entregas SET entrega_origem_id = v_alvo WHERE id = NEW.id;
       END IF;
     END IF;
   END IF;
@@ -342,11 +384,11 @@ BEGIN
 END;
 $function$;
 
--- 5. Funções de apoio (só leitura). Leem sem a RLS para dar a mesma conta a
---    qualquer usuário; por isso só respondem dentro de
---    registrar_movimentacao_epi, que liga o marcador da transação
---    'episafety.movimentacao_epi' depois de conferir o usuário pela RLS e o
---    desliga antes de terminar. Chamada direta (API ou SQL) é recusada.
+-- 5. Funções de apoio. Leem sem a RLS para dar a mesma conta a qualquer
+--    usuário; por isso só respondem dentro de registrar_movimentacao_epi ou
+--    baixar_epis_desligamento, que ligam o marcador da transação
+--    'episafety.movimentacao_epi' e o desligam antes de terminar. Chamada
+--    direta (API ou SQL) é recusada.
 CREATE FUNCTION public.empresas_do_mesmo_grupo(_a uuid, _b uuid)
  RETURNS boolean
  LANGUAGE plpgsql
@@ -385,15 +427,44 @@ BEGIN
       USING ERRCODE = 'insufficient_privilege';
   END IF;
   -- Quanto de uma entrega já saiu da posse do trabalhador por substituição,
-  -- perda ou dano ligados a ela.
+  -- perda, dano ou devolução (parcial) ligados a ela.
   RETURN (SELECT coalesce(sum(e.quantidade), 0)::integer
             FROM public.entregas e
            WHERE e.entrega_origem_id = _entrega_id
-             AND e.tipo IN ('substituicao', 'perda', 'dano'));
+             AND e.tipo IN ('substituicao', 'perda', 'dano', 'devolucao'));
 END;
 $function$;
 
--- 5b. Devolução da tela antiga: só o saldo da entrega pode voltar.
+-- Trava a linha do estoque que a movimentação vai baixar e devolve o saldo
+-- já atualizado. FOR UPDATE de verdade: a gravação antiga (gatilhos de
+-- estoque, que atualizam a mesma linha) espera esta transação terminar, e
+-- esta espera a gravação antiga que chegou antes. Fica numa função de apoio
+-- porque quem lança nem sempre tem permissão de UPDATE na tabela de estoque
+-- (a RLS de FOR UPDATE exige isso); o acesso de leitura é conferido antes,
+-- pela RLS, em registrar_movimentacao_epi.
+CREATE FUNCTION public.travar_estoque_da_movimentacao(_contrato_epi_id uuid, _epi_id uuid)
+ RETURNS integer
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE
+  _estoque integer;
+BEGIN
+  IF coalesce(current_setting('episafety.movimentacao_epi', true), '') <> 'em_andamento' THEN
+    RAISE EXCEPTION 'Função interna da movimentação de EPI: use registrar_movimentacao_epi.'
+      USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  IF _contrato_epi_id IS NOT NULL THEN
+    SELECT c.estoque INTO _estoque FROM public.contrato_epis c WHERE c.id = _contrato_epi_id FOR UPDATE;
+  ELSE
+    SELECT e.estoque INTO _estoque FROM public.epis e WHERE e.id = _epi_id FOR UPDATE;
+  END IF;
+  RETURN _estoque;
+END;
+$function$;
+
+-- 5b. Devolução: só o saldo da entrega pode voltar; parcial mantém a entrega.
 --     Mesmo nome, mesmos parâmetros, mesmo retorno: CREATE OR REPLACE mantém
 --     as permissões que a função já tem. Muda só o que está marcado (novo).
 CREATE OR REPLACE FUNCTION public.devolver_entrega_epi(
@@ -414,6 +485,7 @@ DECLARE
   _devolucao_id uuid;
   _baixado integer;
   _disponivel integer;
+  _obs text;
 BEGIN
   IF auth.uid() IS NULL THEN
     RAISE EXCEPTION 'Não autenticado';
@@ -427,13 +499,26 @@ BEGIN
     RAISE EXCEPTION 'Entrega não encontrada';
   END IF;
 
+  -- Empresa da entrega: a gravada nela ou, se vazia, a do trabalhador. O
+  -- parâmetro _empresa_id (que vem do navegador) não decide permissão.
+  _empresa_alvo := coalesce(_entrega.empresa_id,
+                            (SELECT f.empresa_id FROM public.funcionarios f WHERE f.id = _entrega.funcionario_id));
   -- A função é SECURITY DEFINER, então ela ignora RLS: a permissão tem
-  -- de ser conferida aqui, na mão, ou qualquer usuário autenticado
-  -- devolveria EPI de empresa que não é dele.
-  _empresa_alvo := COALESCE(_entrega.empresa_id, _empresa_id);
+  -- de ser conferida aqui. (novo) "Principal" só vale na empresa em que ele
+  -- é principal e nas filiais dela; antes valia para qualquer empresa.
   IF NOT (public.is_super_admin(auth.uid())
-          OR public.is_principal(auth.uid())
-          OR public.is_in_user_company_tree(auth.uid(), _empresa_alvo)) THEN
+          OR (_empresa_alvo IS NOT NULL AND (
+                public.is_in_user_company_tree(auth.uid(), _empresa_alvo)
+             OR EXISTS (SELECT 1
+                          FROM public.usuarios_liberados ul
+                          JOIN auth.users u ON u.email = ul.email
+                         WHERE u.id = auth.uid()
+                           AND ul.is_principal = true
+                           AND coalesce(ul.ativo, true)
+                           AND ul.empresa_id IS NOT NULL
+                           AND (ul.empresa_id = _empresa_alvo
+                                OR ul.empresa_id = (SELECT ec.empresa_pai_id FROM public.empresa_config ec
+                                                     WHERE ec.id = _empresa_alvo)))))) THEN
     RAISE EXCEPTION 'Sem permissão para devolver EPI desta empresa';
   END IF;
 
@@ -445,44 +530,294 @@ BEGIN
   END IF;
 
   -- (novo) Só volta o que ainda está com o trabalhador. Entrega encerrada por
-  -- substituição, perda ou dano não tem o que devolver (a tela já só
-  -- oferece as ativas).
+  -- substituição, perda ou dano não tem o que devolver.
   IF _entrega.status <> 'ativo' THEN
     RAISE EXCEPTION 'Este EPI não está mais com o trabalhador (situação: %).', _entrega.status;
   END IF;
 
-  IF _quantidade < 0 THEN
+  IF _quantidade IS NULL OR _quantidade < 0 THEN
     RAISE EXCEPTION 'Quantidade de devolução não pode ser negativa';
   END IF;
 
   -- (novo) Saldo = o que foi entregue menos o que já saiu por substituição,
-  -- perda ou dano ligados a esta entrega. Devolver mais que isso poria no
-  -- estoque peça que já tinha sido perdida, danificada ou trocada.
+  -- perda, dano ou devolução parcial ligados a esta entrega.
   SELECT coalesce(sum(e.quantidade), 0)::integer INTO _baixado
     FROM public.entregas e
    WHERE e.entrega_origem_id = _entrega.id
-     AND e.tipo IN ('substituicao', 'perda', 'dano');
+     AND e.tipo IN ('substituicao', 'perda', 'dano', 'devolucao');
   _disponivel := greatest(_entrega.quantidade - _baixado, 0);
   IF _quantidade > _disponivel THEN
     RAISE EXCEPTION 'O trabalhador tem % unidade(s) desta entrega ainda com ele; não dá para devolver %.',
       _disponivel, _quantidade;
   END IF;
 
+  -- (novo) A observação diz o que aconteceu, para a trilha não depender da tela:
+  --   quantidade 0      = descarte do saldo inteiro (nada volta ao estoque);
+  --   menos que o saldo = devolução parcial (a entrega continua com o resto);
+  --   o saldo inteiro   = devolução que encerra a entrega (texto como antes).
+  _obs := nullif(btrim(coalesce(_observacao, '')), '');
+  IF _quantidade = 0 THEN
+    IF position('[DESCARTE' IN coalesce(_obs, '')) = 0 THEN
+      _obs := concat_ws(' • ', _obs, '[DESCARTE/AVARIA - não retornado ao estoque]');
+    END IF;
+    _obs := concat_ws(' • ', _obs, format('Descarte do saldo: %s un. (nenhuma volta ao estoque)', _disponivel));
+  ELSIF _quantidade < _disponivel THEN
+    _obs := concat_ws(' • ', _obs, format('Devolução parcial: %s de %s un.; continuam com o trabalhador: %s',
+                                          _quantidade, _disponivel, _disponivel - _quantidade));
+  END IF;
+
   -- funcionario_id e epi_id saem da entrega, não do que o navegador
-  -- mandou: é a devolução DESTA entrega, e ninguém de fora escolhe isso.
+  -- mandou. (novo) A devolução fica ligada à entrega (entrega_origem_id).
   INSERT INTO public.entregas (
     funcionario_id, epi_id, quantidade, data, tipo, status,
-    observacao, empresa_id, created_by
+    observacao, empresa_id, created_by, entrega_origem_id
   ) VALUES (
     _entrega.funcionario_id, _entrega.epi_id, _quantidade, _data,
     'devolucao'::public.tipo_entrega, 'devolvido'::public.status_entrega,
-    _observacao, _empresa_alvo, auth.uid()
+    _obs, _empresa_alvo, auth.uid(), _entrega.id
   )
   RETURNING id INTO _devolucao_id;
 
-  UPDATE public.entregas SET status = 'devolvido'::public.status_entrega WHERE id = _entrega_id;
+  -- (novo) Só encerra quando nada mais fica com o trabalhador: devolução do
+  -- saldo inteiro ou descarte. Devolução parcial deixa a entrega ativa.
+  IF _quantidade = 0 OR _quantidade = _disponivel THEN
+    UPDATE public.entregas SET status = 'devolvido'::public.status_entrega WHERE id = _entrega_id;
+  END IF;
 
   RETURN _devolucao_id;
+END;
+$function$;
+
+-- 5c. Substituição da tela antiga. Mesmo nome, parâmetros e retorno
+--     (CREATE OR REPLACE mantém as permissões). Muda o que está marcado (novo).
+CREATE OR REPLACE FUNCTION public.substituir_entrega_epi(
+  _entrega_antiga_id uuid,
+  _data date,
+  _observacao text,
+  _empresa_id uuid DEFAULT NULL
+)
+RETURNS uuid
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public'
+AS $function$
+DECLARE
+  _antiga public.entregas;
+  _empresa_alvo uuid;
+  _descarte_id uuid;
+  _sub public.entregas;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Não autenticado';
+  END IF;
+
+  -- (novo) FOR UPDATE: espera o gatilho de substituição (que trava a mesma
+  -- linha) e qualquer outra movimentação sobre esta entrega.
+  SELECT * INTO _antiga FROM public.entregas WHERE id = _entrega_antiga_id FOR UPDATE;
+  IF _antiga.id IS NULL THEN
+    RAISE EXCEPTION 'Entrega anterior não encontrada';
+  END IF;
+
+  -- Empresa da entrega: a gravada nela ou, se vazia, a do trabalhador. O
+  -- parâmetro _empresa_id (que vem do navegador) não decide permissão.
+  _empresa_alvo := coalesce(_antiga.empresa_id,
+                            (SELECT f.empresa_id FROM public.funcionarios f WHERE f.id = _antiga.funcionario_id));
+  -- A função é SECURITY DEFINER, então ela ignora RLS: a permissão tem
+  -- de ser conferida aqui. (novo) "Principal" só vale na empresa em que ele
+  -- é principal e nas filiais dela; antes valia para qualquer empresa.
+  IF NOT (public.is_super_admin(auth.uid())
+          OR (_empresa_alvo IS NOT NULL AND (
+                public.is_in_user_company_tree(auth.uid(), _empresa_alvo)
+             OR EXISTS (SELECT 1
+                          FROM public.usuarios_liberados ul
+                          JOIN auth.users u ON u.email = ul.email
+                         WHERE u.id = auth.uid()
+                           AND ul.is_principal = true
+                           AND coalesce(ul.ativo, true)
+                           AND ul.empresa_id IS NOT NULL
+                           AND (ul.empresa_id = _empresa_alvo
+                                OR ul.empresa_id = (SELECT ec.empresa_pai_id FROM public.empresa_config ec
+                                                     WHERE ec.id = _empresa_alvo)))))) THEN
+    RAISE EXCEPTION 'Sem permissão para substituir EPI desta empresa';
+  END IF;
+
+  IF _antiga.status = 'ativo' THEN
+    IF _antiga.tipo = 'devolucao' THEN
+      RAISE EXCEPTION 'Devolução não pode ser substituída';
+    END IF;
+
+    INSERT INTO public.entregas (
+      funcionario_id, epi_id, quantidade, data, tipo, status,
+      observacao, empresa_id, created_by, entrega_origem_id
+    ) VALUES (
+      _antiga.funcionario_id, _antiga.epi_id, 0, _data,
+      'devolucao'::public.tipo_entrega, 'devolvido'::public.status_entrega,
+      _observacao, _empresa_alvo, auth.uid(), _antiga.id
+    )
+    RETURNING id INTO _descarte_id;
+
+    UPDATE public.entregas
+       SET status = 'substituido'::public.status_entrega
+     WHERE id = _entrega_antiga_id;
+
+    RETURN _descarte_id;
+  END IF;
+
+  -- (novo) A tela antiga grava a substituição nova ANTES de chamar esta
+  -- função, e o gatilho já encerrou esta entrega. Só é a MESMA substituição
+  -- quando o banco prova: existe a linha nova de substituição, do mesmo
+  -- trabalhador, que o gatilho ligou a ESTA entrega (entrega_origem_id), sem
+  -- chave do fluxo novo, gravada há no máximo 15 minutos. Provado:
+  --   * descarte desta substituição já registrado -> devolve o mesmo, sem
+  --     gravar nada (pedido repetido);
+  --   * ainda não registrado -> registra o descarte que a tela pediu, ligado
+  --     a esta entrega (é a segunda metade da mesma operação).
+  -- Sem prova: erro, nada gravado.
+  IF _antiga.status = 'substituido' THEN
+    SELECT * INTO _sub
+      FROM public.entregas s
+     WHERE s.entrega_origem_id = _antiga.id
+       AND s.tipo = 'substituicao'
+       AND s.funcionario_id = _antiga.funcionario_id
+       AND s.chave_movimentacao IS NULL
+       AND s.created_at >= now() - interval '15 minutes'
+     ORDER BY s.created_at DESC, s.id DESC
+     LIMIT 1;
+
+    IF _sub.id IS NOT NULL THEN
+      SELECT d.id INTO _descarte_id
+        FROM public.entregas d
+       WHERE d.entrega_origem_id = _antiga.id
+         AND d.tipo = 'devolucao'
+         AND d.quantidade = 0
+       ORDER BY d.created_at, d.id
+       LIMIT 1;
+      IF _descarte_id IS NOT NULL THEN
+        RETURN _descarte_id;
+      END IF;
+
+      INSERT INTO public.entregas (
+        funcionario_id, epi_id, quantidade, data, tipo, status,
+        observacao, empresa_id, created_by, entrega_origem_id
+      ) VALUES (
+        _antiga.funcionario_id, _antiga.epi_id, 0, _data,
+        'devolucao'::public.tipo_entrega, 'devolvido'::public.status_entrega,
+        _observacao, _empresa_alvo, auth.uid(), _antiga.id
+      )
+      RETURNING id INTO _descarte_id;
+      RETURN _descarte_id;
+    END IF;
+  END IF;
+
+  RAISE EXCEPTION 'Só entrega ativa pode ser substituída (situação atual: %). Nada foi gravado.', _antiga.status;
+END;
+$function$;
+
+-- 5d. Baixa por desligamento numa transação só. SECURITY INVOKER: a RLS de
+--     quem chama decide, exatamente como na gravação direta que a tela fazia.
+--     _itens: [{"entrega_id": "...", "acao": "retorno" | "descarte" | "nao_devolvido"}]
+--       retorno       -> devolução do SALDO (ligada à entrega) e entrega encerrada;
+--       descarte      -> entrega "danificado" (nada volta ao estoque);
+--       nao_devolvido -> entrega "perdido".
+--     Qualquer recusa desfaz a baixa inteira.
+CREATE FUNCTION public.baixar_epis_desligamento(
+  _funcionario_id uuid,
+  _data date,
+  _itens jsonb
+)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY INVOKER
+ SET search_path TO ''
+AS $function$
+DECLARE
+  _item record;
+  _entrega public.entregas;
+  _baixado integer;
+  _saldo integer;
+  _dev uuid;
+  _linhas integer;
+  _resultado jsonb := '[]'::jsonb;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Não autenticado.';
+  END IF;
+  IF _funcionario_id IS NULL OR _data IS NULL THEN
+    RAISE EXCEPTION 'Informe o trabalhador e a data do desligamento.';
+  END IF;
+  IF _itens IS NULL OR jsonb_typeof(_itens) <> 'array' OR jsonb_array_length(_itens) = 0 THEN
+    RAISE EXCEPTION 'Nenhum EPI informado para a baixa.';
+  END IF;
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(_itens) i
+              WHERE jsonb_typeof(i) <> 'object'
+                 OR coalesce(i->>'acao', '') NOT IN ('retorno', 'descarte', 'nao_devolvido')
+                 OR coalesce(i->>'entrega_id', '') !~ '^[0-9a-fA-F-]{36}$') THEN
+    RAISE EXCEPTION 'Item da baixa inválido (entrega ou ação).';
+  END IF;
+  IF (SELECT count(*) FROM jsonb_array_elements(_itens))
+     <> (SELECT count(DISTINCT i->>'entrega_id') FROM jsonb_array_elements(_itens) i) THEN
+    RAISE EXCEPTION 'A mesma entrega aparece duas vezes na baixa.';
+  END IF;
+
+  PERFORM set_config('episafety.movimentacao_epi', 'em_andamento', true);
+
+  -- Em ordem de id: duas baixas ao mesmo tempo travam as entregas na mesma
+  -- ordem e uma espera a outra (sem impasse).
+  FOR _item IN
+    SELECT (i->>'entrega_id')::uuid AS entrega_id, i->>'acao' AS acao
+      FROM jsonb_array_elements(_itens) i
+     ORDER BY 1
+  LOOP
+    SELECT * INTO _entrega FROM public.entregas WHERE id = _item.entrega_id FOR UPDATE;
+    IF _entrega.id IS NULL THEN
+      RAISE EXCEPTION 'Entrega % não encontrada ou sem permissão. Nada foi gravado.', _item.entrega_id;
+    END IF;
+    IF _entrega.funcionario_id <> _funcionario_id THEN
+      RAISE EXCEPTION 'A entrega % é de outro trabalhador. Nada foi gravado.', _item.entrega_id;
+    END IF;
+    IF _entrega.tipo = 'devolucao' OR _entrega.status <> 'ativo' THEN
+      RAISE EXCEPTION 'Um dos EPIs não está mais com o trabalhador (situação: %). Nada foi gravado.', _entrega.status;
+    END IF;
+
+    _baixado := public.quantidade_baixada_da_entrega(_entrega.id);
+    _saldo := greatest(_entrega.quantidade - _baixado, 0);
+    _dev := NULL;
+
+    IF _item.acao = 'retorno' THEN
+      IF _saldo > 0 THEN
+        INSERT INTO public.entregas (
+          funcionario_id, epi_id, quantidade, data, tipo, status,
+          observacao, empresa_id, created_by, entrega_origem_id
+        ) VALUES (
+          _entrega.funcionario_id, _entrega.epi_id, _saldo, _data,
+          'devolucao'::public.tipo_entrega, 'devolvido'::public.status_entrega,
+          'Devolução por desligamento', _entrega.empresa_id, auth.uid(), _entrega.id
+        )
+        RETURNING id INTO _dev;
+      END IF;
+      UPDATE public.entregas SET status = 'devolvido'::public.status_entrega WHERE id = _entrega.id;
+    ELSIF _item.acao = 'descarte' THEN
+      UPDATE public.entregas
+         SET status = 'danificado'::public.status_entrega,
+             observacao = concat_ws(' • ', nullif(btrim(coalesce(observacao, '')), ''), 'Descarte por desgaste — Desligamento')
+       WHERE id = _entrega.id;
+    ELSE
+      UPDATE public.entregas
+         SET status = 'perdido'::public.status_entrega,
+             observacao = concat_ws(' • ', nullif(btrim(coalesce(observacao, '')), ''), 'Não devolvido — Desligamento')
+       WHERE id = _entrega.id;
+    END IF;
+    GET DIAGNOSTICS _linhas = ROW_COUNT;
+    IF _linhas <> 1 THEN
+      RAISE EXCEPTION 'Sem permissão para alterar a entrega %. Nada foi gravado.', _entrega.id;
+    END IF;
+
+    _resultado := _resultado || jsonb_build_object('entrega_id', _entrega.id, 'acao', _item.acao,
+                                                   'saldo', _saldo, 'devolucao_id', _dev);
+  END LOOP;
+
+  PERFORM set_config('episafety.movimentacao_epi', '', true);
+  RETURN _resultado;
 END;
 $function$;
 
@@ -625,8 +960,27 @@ BEGIN
     END IF;
   END IF;
 
+  -- 4b. (revisão 4) Trava a linha do estoque ANTES da entrega anterior, na
+  --     mesma ordem em que a gravação antiga trava (estoque da empresa, depois
+  --     a entrega; no contrato, a entrega e depois o estoque — passo 6). Ordem
+  --     igual nos dois caminhos: um espera o outro, sem impasse.
+  IF _tipo IN ('entrega', 'substituicao') THEN
+    SELECT * INTO _alvo FROM public.resolve_contrato_target_for_entrega(_funcionario_id, _empresa_id, _epi_id) LIMIT 1;
+    IF _alvo.contrato_epi_id IS NULL THEN
+      SELECT empresa_id INTO _epi_empresa FROM public.epis WHERE id = _epi_id;
+      IF NOT FOUND THEN
+        RAISE EXCEPTION 'EPI não encontrado.';
+      END IF;
+      IF _epi_empresa IS DISTINCT FROM _empresa_id THEN
+        RAISE EXCEPTION 'Este EPI é do estoque de outra empresa ou unidade. Selecione como empresa ativa a dona do estoque, ou escolha um EPI do estoque da empresa ativa.';
+      END IF;
+      _estoque := public.travar_estoque_da_movimentacao(NULL, _epi_id);
+    END IF;
+  END IF;
+
   -- 5. Substituição, perda e dano partem de uma entrega que o trabalhador
-  --    tem, e só podem baixar o que ainda está com ele.
+  --    tem, e só podem baixar o que ainda está com ele (revisão 4: devolução
+  --    parcial também conta como saída da posse).
   IF _tipo <> 'entrega' THEN
     IF _entrega_origem_id IS NULL THEN
       RAISE EXCEPTION 'Escolha o EPI que o trabalhador recebeu.';
@@ -658,27 +1012,21 @@ BEGIN
     RAISE EXCEPTION 'Entrega não tem EPI anterior.';
   END IF;
 
-  -- 6. Entrega e substituição tiram EPI do estoque. O estoque é o mesmo que
-  --    os gatilhos vão baixar (contrato ou empresa); ele precisa ser da
-  --    empresa ativa e ter quantidade suficiente.
+  -- 6. Entrega e substituição tiram EPI do estoque (passo 4b trava a linha).
+  --    O estoque precisa ser da empresa ativa e ter quantidade suficiente,
+  --    lido DEPOIS da trava: o que outra gravação (nova ou antiga) baixou
+  --    antes já está na conta.
   IF _tipo IN ('entrega', 'substituicao') THEN
-    SELECT * INTO _alvo FROM public.resolve_contrato_target_for_entrega(_funcionario_id, _empresa_id, _epi_id) LIMIT 1;
     IF _alvo.contrato_epi_id IS NOT NULL THEN
-      PERFORM pg_advisory_xact_lock(hashtextextended('estoque_contrato:' || _alvo.contrato_epi_id::text, 0));
+      -- Primeiro a RLS: quem lança precisa enxergar o estoque do contrato.
       SELECT estoque INTO _estoque FROM public.contrato_epis WHERE id = _alvo.contrato_epi_id;
       IF _estoque IS NULL THEN
         RAISE EXCEPTION 'Sem acesso ao estoque do contrato deste EPI.';
       END IF;
-    ELSE
-      SELECT empresa_id INTO _epi_empresa FROM public.epis WHERE id = _epi_id;
-      IF NOT FOUND THEN
-        RAISE EXCEPTION 'EPI não encontrado.';
+      _estoque := public.travar_estoque_da_movimentacao(_alvo.contrato_epi_id, NULL);
+      IF _estoque IS NULL THEN
+        RAISE EXCEPTION 'Sem acesso ao estoque do contrato deste EPI.';
       END IF;
-      IF _epi_empresa IS DISTINCT FROM _empresa_id THEN
-        RAISE EXCEPTION 'Este EPI é do estoque de outra empresa ou unidade. Selecione como empresa ativa a dona do estoque, ou escolha um EPI do estoque da empresa ativa.';
-      END IF;
-      PERFORM pg_advisory_xact_lock(hashtextextended('estoque_epi:' || _epi_id::text, 0));
-      SELECT estoque INTO _estoque FROM public.epis WHERE id = _epi_id;
     END IF;
     IF _estoque < _quantidade THEN
       RAISE EXCEPTION 'Estoque insuficiente: há % unidade(s) disponível(is).', greatest(_estoque, 0);
@@ -722,11 +1070,17 @@ $function$;
 REVOKE ALL ON FUNCTION public.empresas_do_mesmo_grupo(uuid,uuid) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.quantidade_baixada_da_entrega(uuid) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.registrar_movimentacao_epi(uuid,text,uuid,uuid,uuid,uuid,integer,date,text,uuid,text,text) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.travar_estoque_da_movimentacao(uuid,uuid) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.baixar_epis_desligamento(uuid,date,jsonb) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.empresas_do_mesmo_grupo(uuid,uuid) TO authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.quantidade_baixada_da_entrega(uuid) TO authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.registrar_movimentacao_epi(uuid,text,uuid,uuid,uuid,uuid,integer,date,text,uuid,text,text) TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.travar_estoque_da_movimentacao(uuid,uuid) TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.baixar_epis_desligamento(uuid,date,jsonb) TO authenticated, service_role;
 COMMENT ON FUNCTION public.registrar_movimentacao_epi(uuid,text,uuid,uuid,uuid,uuid,integer,date,text,uuid,text,text) IS
   'Grava entrega, substituição, perda ou dano de EPI com assinatura, numa transação. Roda com as permissões de quem chama (RLS vale).';
+COMMENT ON FUNCTION public.baixar_epis_desligamento(uuid,date,jsonb) IS
+  'Baixa dos EPIs no desligamento, numa transação: devolve o saldo, descarta ou registra não devolvido. Roda com as permissões de quem chama (RLS vale).';
 
 -- 7. Confere antes de gravar.
 DO $$
@@ -744,7 +1098,8 @@ BEGIN
   -- Permissões das funções que já existiam: iguais (as três novas ficam de fora).
   IF current_setting('mov.acl_funcoes', true) IS DISTINCT FROM (SELECT md5(string_agg(p.oid::regprocedure::text||'|'||coalesce(p.proacl::text, ''), E'\n'
       ORDER BY p.oid::regprocedure::text)) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace
-      AND p.proname NOT IN ('registrar_movimentacao_epi', 'empresas_do_mesmo_grupo', 'quantidade_baixada_da_entrega')) THEN
+      AND p.proname NOT IN ('registrar_movimentacao_epi', 'empresas_do_mesmo_grupo', 'quantidade_baixada_da_entrega',
+                            'travar_estoque_da_movimentacao', 'baixar_epis_desligamento')) THEN
     RAISE EXCEPTION 'Permissão de alguma função existente mudou. Tudo desfeito.';
   END IF;
   -- Nenhum dado foi tocado: entregas (tipo, situação, quantidade), estoques.
@@ -766,12 +1121,16 @@ BEGIN
     RAISE EXCEPTION 'Texto novo de reverse_contrato_stock_on_entrega_delete não confere. Tudo desfeito.';
   END IF;
   IF (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.auto_substituicao_epi()'::regprocedure)
-       IS DISTINCT FROM 'd405ad95c2f1297a35b7916a4f8122a3' THEN
+       IS DISTINCT FROM '08c5c53869cd52055f3d11c3faca6ae6' THEN
     RAISE EXCEPTION 'Texto novo de auto_substituicao_epi não confere. Tudo desfeito.';
   END IF;
   IF (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.devolver_entrega_epi(uuid,integer,date,text,uuid)'::regprocedure)
-       IS DISTINCT FROM '57cf2ec21a64cb9621b0074fd85f3ab7' THEN
+       IS DISTINCT FROM '75bc46864cd1f6e059a71e08a60e6c2c' THEN
     RAISE EXCEPTION 'Texto novo de devolver_entrega_epi não confere. Tudo desfeito.';
+  END IF;
+  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.substituir_entrega_epi(uuid,date,text,uuid)'::regprocedure)
+       IS DISTINCT FROM '7a510bf6d4cb6be846eee08ae984fb73' THEN
+    RAISE EXCEPTION 'Texto novo de substituir_entrega_epi não confere. Tudo desfeito.';
   END IF;
   -- As funções de apoio não respondem fora de registrar_movimentacao_epi.
   BEGIN
@@ -784,9 +1143,22 @@ BEGIN
     RAISE EXCEPTION 'empresas_do_mesmo_grupo respondeu a chamada direta. Tudo desfeito.';
   EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;
+  BEGIN
+    PERFORM public.travar_estoque_da_movimentacao(NULL, NULL);
+    RAISE EXCEPTION 'travar_estoque_da_movimentacao respondeu a chamada direta. Tudo desfeito.';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  -- registrar_movimentacao_epi e baixar_epis_desligamento rodam com as
+  -- permissões de quem chama; as de apoio, como dona, mas travadas.
+  IF (SELECT prosecdef FROM pg_proc WHERE oid = 'public.registrar_movimentacao_epi(uuid,text,uuid,uuid,uuid,uuid,integer,date,text,uuid,text,text)'::regprocedure)
+  OR (SELECT prosecdef FROM pg_proc WHERE oid = 'public.baixar_epis_desligamento(uuid,date,jsonb)'::regprocedure) THEN
+    RAISE EXCEPTION 'Função que deveria rodar com as permissões de quem chama está como SECURITY DEFINER. Tudo desfeito.';
+  END IF;
   IF has_function_privilege('anon', 'public.registrar_movimentacao_epi(uuid,text,uuid,uuid,uuid,uuid,integer,date,text,uuid,text,text)', 'EXECUTE')
   OR has_function_privilege('anon', 'public.empresas_do_mesmo_grupo(uuid,uuid)', 'EXECUTE')
-  OR has_function_privilege('anon', 'public.quantidade_baixada_da_entrega(uuid)', 'EXECUTE') THEN
+  OR has_function_privilege('anon', 'public.quantidade_baixada_da_entrega(uuid)', 'EXECUTE')
+  OR has_function_privilege('anon', 'public.travar_estoque_da_movimentacao(uuid,uuid)', 'EXECUTE')
+  OR has_function_privilege('anon', 'public.baixar_epis_desligamento(uuid,date,jsonb)', 'EXECUTE') THEN
     RAISE EXCEPTION 'Visitante (anon) não pode executar as funções novas. Tudo desfeito.';
   END IF;
 END $$;

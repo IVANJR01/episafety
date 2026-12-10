@@ -23,6 +23,11 @@
  *    data da última delas;
  *  - a entrega ainda ativa com parte já baixada mostra o SALDO (em_posse):
  *    "2 (1 c/ ele)" na coluna de quantidade.
+ *
+ * Revisão 4: devoluções ligadas à entrega (parciais, do saldo, descarte e o
+ * retorno do desligamento) também gravam entrega_origem_id. Elas contam no
+ * saldo, a entrega encerrada por elas recebe a data da última, e a linha de
+ * devolução sai da ficha (é a coluna "Devolução" da entrega, como sempre).
  */
 export interface MovimentoDaFicha {
   id: string;
@@ -38,8 +43,8 @@ export interface MovimentoDaFicha {
   observacao?: string | null;
 }
 
-const BAIXA = new Set(["substituicao", "perda", "dano"]);
-const ENCERRADA_POR_BAIXA = new Set(["substituido", "perdido", "danificado"]);
+const BAIXA = new Set(["substituicao", "perda", "dano", "devolucao"]);
+const ENCERRADA_POR_BAIXA = new Set(["substituido", "perdido", "danificado", "devolvido"]);
 
 const ENCERRADA = new Set(["devolvido", "substituido"]);
 const ENCERRA = new Set(["devolucao", "substituicao"]);
@@ -66,7 +71,7 @@ export function linhasDaFicha<T extends MovimentoDaFicha>(
   const dataDevolucao = new Map<string, string>();
   for (const e of porCriacao) {
     const ligadas = baixasDe.get(e.id) ?? [];
-    if (ligadas.length > 0 && ENCERRADA_POR_BAIXA.has(e.status)) {
+    if (ligadas.length > 0 && e.tipo !== "devolucao" && ENCERRADA_POR_BAIXA.has(e.status)) {
       /* Fechada pela movimentação: a data é a da última baixa ligada a ela.
          O descarte que a tela antiga grava junto (devolução de quantidade 0
          com "Entrega origem: <id>") é desta entrega e sai da ficha. */
@@ -89,14 +94,18 @@ export function linhasDaFicha<T extends MovimentoDaFicha>(
     const saiu = ligadas.reduce((t, l) => t + (Number(l.quantidade) || 0), 0);
     return Math.max(m.quantidade - saiu, 0);
   };
+  const ids = new Set(movimentos.map((m) => m.id));
+  /* Devolução ligada a uma entrega que está na ficha: é a coluna Devolução dela. */
+  const devolucaoDaFicha = (m: T) =>
+    m.tipo === "devolucao" && (usados.has(m.id) || (!!m.entrega_origem_id && ids.has(m.entrega_origem_id)));
   return movimentos
-    .filter((m) => !(m.tipo === "devolucao" && usados.has(m.id)))
+    .filter((m) => !devolucaoDaFicha(m))
     .map((m) => ({ ...m, data_devolucao: dataDevolucao.get(m.id) ?? null, em_posse: emPosse(m) }));
 }
 
 /**
  * O complemento da coluna "Qtde" da ficha: quando parte da entrega já saiu
- * por substituição, perda ou dano, o saldo que ainda está com o trabalhador
+ * por substituição, perda, dano ou devolução parcial, o saldo que ainda está com o trabalhador
  * ("1 c/ ele"). Sem baixa parcial, nada (a coluna fica como sempre foi).
  */
 export function saldoDaLinha(linha: { quantidade: number; em_posse?: number | null }): string | null {

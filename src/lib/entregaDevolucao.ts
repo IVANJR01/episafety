@@ -46,8 +46,14 @@ export interface RegistroDeDevolucao {
 export interface PlanoDeDevolucao {
   /** A linha nova de devolução. */
   registro: RegistroDeDevolucao;
-  /** O status que a entrega original passa a ter. */
-  statusDaEntregaOriginal: "devolvido";
+  /**
+   * O status que a entrega original passa a ter: "devolvido" quando nada
+   * fica com o colaborador (saldo inteiro ou descarte); "ativo" na devolução
+   * parcial. Quem grava e decide de fato é o banco (devolver_entrega_epi).
+   */
+  statusDaEntregaOriginal: "devolvido" | "ativo";
+  /** Quantas unidades continuam com o colaborador depois desta devolução. */
+  restante: number;
 }
 
 export const DESTINOS_DE_DEVOLUCAO = [
@@ -84,19 +90,29 @@ export function planejarDevolucao(entrada: {
    * inteira, como antes. O banco recusa devolver mais que o saldo.
    */
   disponivel?: number;
+  /**
+   * Quantas unidades o técnico disse que voltaram (devolução parcial). Sem
+   * ela, volta o saldo inteiro. Nunca passa do saldo nem fica abaixo de 1
+   * (devolução ao estoque de 0 peças não existe; isso é descarte).
+   */
+  quantidadeEscolhida?: number;
   /** Só para teste: fixa a data de hoje. */
   hoje?: string;
 }): PlanoDeDevolucao {
   const { entrega, destino } = entrada;
   const devolveAoEstoque = destino === "estoque";
+  const saldo = Math.max(0, Math.min(entrega.quantidade, entrada.disponivel ?? entrega.quantidade));
+  const escolhida = Number.isFinite(entrada.quantidadeEscolhida)
+    ? Math.max(1, Math.floor(entrada.quantidadeEscolhida as number))
+    : saldo;
+  const quantidade = devolveAoEstoque ? Math.min(saldo, escolhida) : 0;
+  const restante = devolveAoEstoque ? saldo - quantidade : 0;
 
   return {
     registro: {
       funcionario_id: entrega.funcionario_id,
       epi_id: entrega.epi_id,
-      quantidade: devolveAoEstoque
-        ? Math.max(0, Math.min(entrega.quantidade, entrada.disponivel ?? entrega.quantidade))
-        : 0,
+      quantidade,
       data: entrada.hoje ?? hojeIso(),
       tipo: "devolucao",
       status: "devolvido",
@@ -104,7 +120,8 @@ export function planejarDevolucao(entrada: {
       empresa_id: entrega.empresa_id || entrada.empresaId || null,
       created_by: entrada.usuarioId || null,
     },
-    statusDaEntregaOriginal: "devolvido",
+    statusDaEntregaOriginal: restante > 0 ? "ativo" : "devolvido",
+    restante,
   };
 }
 

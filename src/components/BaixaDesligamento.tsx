@@ -12,7 +12,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { UserX, Package, RotateCcw, Trash2, AlertTriangle, FileText, Loader2 } from "lucide-react";
 import jsPDF from "jspdf";
 import { lerBaixasDoTrabalhador } from "@/lib/movimentacoesLigadas";
-import { comSaldo, devolucaoDoDesligamento, textoDoSaldo } from "@/lib/desligamentoEpi";
+import { comSaldo, devolucaoDoDesligamento, funcaoDoBancoAusente, itensDaBaixa, textoDoSaldo } from "@/lib/desligamentoEpi";
 
 interface Funcionario {
   id: string;
@@ -135,30 +135,44 @@ export default function BaixaDesligamento({ open, onOpenChange, funcionario, emp
 
     setSaving(true);
     try {
-      for (const item of itens) {
-        if (item.acao === "retorno") {
-          // Mark as devolvido + create devolução entry to restore stock
-          await (supabase.from as any)("entregas").update({ status: "devolvido" }).eq("id", item.entrega.id);
-
-          // Insert a devolução record to trigger stock restoration via trigger.
-          // Volta só o SALDO da entrega (regra em src/lib/desligamentoEpi.ts).
-          await (supabase.from as any)("entregas").insert(devolucaoDoDesligamento({
-            funcionarioId: funcionario.id,
-            entrega: item.entrega,
-            data: dataDemissao,
-            empresaId: item.entrega.empresa_id,
-          }));
-        } else if (item.acao === "descarte") {
-          await (supabase.from as any)("entregas").update({
-            status: "danificado",
-            observacao: "Descarte por desgaste — Desligamento"
-          }).eq("id", item.entrega.id);
-        } else {
-          // nao_devolvido
-          await (supabase.from as any)("entregas").update({
-            status: "perdido",
-            observacao: "Não devolvido — Desligamento"
-          }).eq("id", item.entrega.id);
+      /*
+       * Uma chamada só, uma transação só (baixar_epis_desligamento): o banco
+       * trava cada entrega, confere o saldo e grava tudo — ou nada. Antes eram
+       * gravações soltas cujo resultado ninguém conferia: uma recusa do banco
+       * passava em silêncio e a tela dizia "concluída".
+       */
+      const paraBaixar = itensDaBaixa(itens);
+      const { error: erroDaBaixa } = paraBaixar.length === 0 ? { error: null } : await (supabase.rpc as any)("baixar_epis_desligamento", {
+        _funcionario_id: funcionario.id,
+        _data: dataDemissao,
+        _itens: paraBaixar,
+      });
+      if (erroDaBaixa) {
+        if (!funcaoDoBancoAusente(erroDaBaixa, "baixar_epis_desligamento")) throw erroDaBaixa;
+        /* Banco ainda sem a função (antes da migration): gravação antiga,
+           agora conferindo cada resposta. */
+        const conferir = (r: { error: any }) => { if (r.error) throw r.error; };
+        for (const item of itens) {
+          if (item.acao === "retorno") {
+            conferir(await (supabase.from as any)("entregas").update({ status: "devolvido" }).eq("id", item.entrega.id));
+            // Volta só o SALDO da entrega (regra em src/lib/desligamentoEpi.ts).
+            conferir(await (supabase.from as any)("entregas").insert(devolucaoDoDesligamento({
+              funcionarioId: funcionario.id,
+              entrega: item.entrega,
+              data: dataDemissao,
+              empresaId: item.entrega.empresa_id,
+            })));
+          } else if (item.acao === "descarte") {
+            conferir(await (supabase.from as any)("entregas").update({
+              status: "danificado",
+              observacao: "Descarte por desgaste — Desligamento"
+            }).eq("id", item.entrega.id));
+          } else {
+            conferir(await (supabase.from as any)("entregas").update({
+              status: "perdido",
+              observacao: "Não devolvido — Desligamento"
+            }).eq("id", item.entrega.id));
+          }
         }
       }
 
@@ -166,7 +180,11 @@ export default function BaixaDesligamento({ open, onOpenChange, funcionario, emp
       onComplete(dataDemissao);
     } catch (err) {
       console.error(err);
-      toast({ title: "Erro ao processar baixa", variant: "destructive" });
+      toast({
+        title: "Erro ao processar baixa",
+        description: (err as any)?.message || "Nada foi gravado. Tente de novo.",
+        variant: "destructive",
+      });
     } finally {
       setSaving(false);
     }

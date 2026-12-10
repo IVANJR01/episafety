@@ -614,15 +614,21 @@ CREATE TRIGGER trg_sync_contrato_stock AFTER INSERT ON public.entregas FOR EACH 
 
 -- Políticas com o texto de produção.
 \i supabase/tests/homologacao/movimentacao_epi_politicas.sql
--- funcionarios: as políticas de leitura de produção (a de RH depende de
--- has_permission e fica de fora; ela só AMPLIA a leitura dentro da árvore).
+-- funcionarios: as 9 políticas de produção, com o texto lido em 10/12/2026
+-- (supabase/tests/resultados/2026-12-10_funcionarios_politicas_producao.txt).
+-- has_permission é simulada: nenhum usuário de teste tem permissão de RH.
+CREATE FUNCTION public.has_permission(_user_id uuid, _permissao text) RETURNS boolean LANGUAGE sql STABLE AS $f$ SELECT false $f$;
 CREATE POLICY "Super admin full access funcionarios" ON public.funcionarios AS PERMISSIVE FOR ALL TO authenticated USING (is_super_admin(auth.uid()));
+CREATE POLICY "Tenant delete funcionarios" ON public.funcionarios AS PERMISSIVE FOR DELETE TO authenticated USING ((empresa_id = get_user_empresa_id(auth.uid())));
+CREATE POLICY "Tenant insert funcionarios" ON public.funcionarios AS PERMISSIVE FOR INSERT TO authenticated WITH CHECK ((empresa_id = get_user_empresa_id(auth.uid())));
 CREATE POLICY "Tenant read funcionarios by unidade" ON public.funcionarios AS PERMISSIVE FOR SELECT TO authenticated USING ((unidade_id = get_user_empresa_id(auth.uid())));
 CREATE POLICY "Tenant read funcionarios from parent company" ON public.funcionarios AS PERMISSIVE FOR SELECT TO authenticated USING ((empresa_id IN ( SELECT empresa_config.empresa_pai_id
    FROM empresa_config
   WHERE (empresa_config.id = get_user_empresa_id(auth.uid())))));
+CREATE POLICY "Tenant update funcionarios" ON public.funcionarios AS PERMISSIVE FOR UPDATE TO authenticated USING ((empresa_id = get_user_empresa_id(auth.uid())));
 CREATE POLICY "Users read own funcionario" ON public.funcionarios AS PERMISSIVE FOR SELECT TO authenticated USING ((user_id = auth.uid()));
 CREATE POLICY funcionarios_isolation_all ON public.funcionarios AS PERMISSIVE FOR ALL TO authenticated USING ((is_super_admin(auth.uid()) OR is_in_user_company_tree(auth.uid(), empresa_id))) WITH CHECK ((is_super_admin(auth.uid()) OR is_in_user_company_tree(auth.uid(), empresa_id)));
+CREATE POLICY funcionarios_rh_select_v3 ON public.funcionarios AS PERMISSIVE FOR SELECT TO authenticated USING ((has_permission(auth.uid(), 'portal_rh:funcionarios:visualizar'::text) AND is_in_user_company_tree(auth.uid(), empresa_id)));
 
 -- -------------------------------------------------------------------------
 -- Dados fictícios
@@ -640,20 +646,23 @@ INSERT INTO auth.users VALUES
  ('11111111-0000-0000-0000-000000000003','super@ficticio.test'),
  ('11111111-0000-0000-0000-000000000004','contrato.z@ficticio.test'),
  ('11111111-0000-0000-0000-000000000005','tecnico.f@ficticio.test'),
- ('11111111-0000-0000-0000-000000000006','principal.m@ficticio.test');
+ ('11111111-0000-0000-0000-000000000006','principal.m@ficticio.test'),
+ ('11111111-0000-0000-0000-000000000007','principal.y@ficticio.test');
 INSERT INTO public.profiles VALUES
  ('11111111-0000-0000-0000-000000000001','tecnico.m@ficticio.test','Técnico M','00000000-0000-0000-0000-00000000000a'),
  ('11111111-0000-0000-0000-000000000002','tecnico.y@ficticio.test','Técnico Y','00000000-0000-0000-0000-00000000000b'),
  ('11111111-0000-0000-0000-000000000003','super@ficticio.test','Super','00000000-0000-0000-0000-00000000000c'),
  ('11111111-0000-0000-0000-000000000004','contrato.z@ficticio.test','Contrato Z','00000000-0000-0000-0000-00000000000c'),
  ('11111111-0000-0000-0000-000000000005','tecnico.f@ficticio.test','Técnico F','00000000-0000-0000-0000-00000000000f'),
- ('11111111-0000-0000-0000-000000000006','principal.m@ficticio.test','Principal M','00000000-0000-0000-0000-00000000000a');
+ ('11111111-0000-0000-0000-000000000006','principal.m@ficticio.test','Principal M','00000000-0000-0000-0000-00000000000a'),
+ ('11111111-0000-0000-0000-000000000007','principal.y@ficticio.test','Principal Y','00000000-0000-0000-0000-00000000000b');
 INSERT INTO public.user_roles VALUES ('11111111-0000-0000-0000-000000000003','super_admin');
 INSERT INTO public.contratos VALUES ('cccccccc-0000-0000-0000-00000000000c','Contrato Z1','00000000-0000-0000-0000-00000000000c','00000000-0000-0000-0000-00000000000c');
 INSERT INTO public.usuarios_liberados (email, empresa_id, contrato_id) VALUES
  ('contrato.z@ficticio.test','00000000-0000-0000-0000-00000000000c','cccccccc-0000-0000-0000-00000000000c');
 INSERT INTO public.usuarios_liberados (email, empresa_id, is_principal) VALUES
- ('principal.m@ficticio.test','00000000-0000-0000-0000-00000000000a',true);
+ ('principal.m@ficticio.test','00000000-0000-0000-0000-00000000000a',true),
+ ('principal.y@ficticio.test','00000000-0000-0000-0000-00000000000b',true);
 INSERT INTO public.funcionarios (id, nome, empresa_id, contrato_id, unidade_id) VALUES
  ('22222222-0000-0000-0000-00000000000a','Trabalhador M (fictício)','00000000-0000-0000-0000-00000000000a',NULL,NULL),
  ('22222222-0000-0000-0000-00000000000f','Trabalhador F (fictício)','00000000-0000-0000-0000-00000000000f',NULL,NULL),

@@ -89,7 +89,7 @@ describe("linhasDaFicha — movimentação de EPI (baixa ligada à entrega de or
     const linhaE = l.find((x) => x.id === "e")!;
     expect(linhaE.em_posse).toBe(1);
     expect(linhaE.data_devolucao).toBeNull();
-    expect(saldoDaLinha(linhaE)).toBe("1 c/ ele");
+    expect(saldoDaLinha({ quantidade: linhaE.quantidade ?? 0, em_posse: linhaE.em_posse })).toBe("1 c/ ele");
   });
 
   it("substituição parcial e depois do restante: a entrega fecha com a data da última", () => {
@@ -125,5 +125,38 @@ describe("linhasDaFicha — movimentação de EPI (baixa ligada à entrega de or
   it("sem vínculo (registros antigos), nada muda: em_posse fica vazio", () => {
     const e = base({ id: "e", quantidade: 2, status: "ativo" });
     expect(linhasDaFicha([e], ca)[0].em_posse).toBeNull();
+  });
+});
+
+describe("ficha com devolução parcial ligada à entrega (revisão 4)", () => {
+  it("entrega de 3 com 1 devolvida: continua na ficha com '2 c/ ele' e sem linha de devolução", () => {
+    const e = mov({ id: "e", quantidade: 3, status: "ativo", created_at: "2026-11-01T08:00:00", data: "2026-11-01" });
+    const d = mov({ id: "d", tipo: "devolucao", status: "devolvido", quantidade: 1, entrega_origem_id: "e", data: "2026-11-05", created_at: "2026-11-05T08:00:00" });
+    const linhas = linhasDaFicha([e, d], ca);
+    expect(linhas.map((l) => l.id)).toEqual(["e"]);
+    expect(linhas[0].em_posse).toBe(2);
+    expect(linhas[0].data_devolucao).toBeNull();
+    expect(saldoDaLinha({ quantidade: 3, em_posse: linhas[0].em_posse })).toBe("2 c/ ele");
+  });
+
+  it("devolvida em duas vezes: a data de devolução é a da última, e nenhuma linha de devolução sobra", () => {
+    const e = mov({ id: "e", quantidade: 3, status: "devolvido", created_at: "2026-11-01T08:00:00", data: "2026-11-01" });
+    const d1 = mov({ id: "d1", tipo: "devolucao", status: "devolvido", quantidade: 1, entrega_origem_id: "e", data: "2026-11-05", created_at: "2026-11-05T08:00:00" });
+    const d2 = mov({ id: "d2", tipo: "devolucao", status: "devolvido", quantidade: 2, entrega_origem_id: "e", data: "2026-11-20", created_at: "2026-11-20T08:00:00" });
+    const linhas = linhasDaFicha([e, d1, d2], ca);
+    expect(linhas.map((l) => [l.id, l.data_devolucao])).toEqual([["e", "2026-11-20"]]);
+  });
+
+  it("substituição da tela antiga ligada pelo gatilho + descarte ligado: a antiga fecha na data da troca; o descarte sai", () => {
+    const velha = mov({ id: "v", status: "substituido", created_at: "2026-11-01T08:00:00", data: "2026-11-01" });
+    const nova = mov({ id: "n", tipo: "substituicao", status: "ativo", entrega_origem_id: "v", data: "2026-11-10", created_at: "2026-11-10T08:00:00" });
+    const desc = mov({ id: "x", tipo: "devolucao", status: "devolvido", quantidade: 0, entrega_origem_id: "v", data: "2026-11-10", created_at: "2026-11-10T08:00:01" });
+    const linhas = linhasDaFicha([velha, nova, desc], ca);
+    expect(linhas.map((l) => [l.id, l.data_devolucao])).toEqual([["v", "2026-11-10"], ["n", null]]);
+  });
+
+  it("devolução ligada a uma entrega que não está na ficha (apagada) continua aparecendo", () => {
+    const d = mov({ id: "d", tipo: "devolucao", status: "devolvido", quantidade: 1, entrega_origem_id: "sumiu" });
+    expect(linhasDaFicha([d], ca).map((l) => l.id)).toEqual(["d"]);
   });
 });

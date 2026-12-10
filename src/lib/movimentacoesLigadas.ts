@@ -1,8 +1,9 @@
 /**
  * Leitura das movimentações ligadas a uma entrega anterior (coluna
  * entrega_origem_id): substituição, perda e dano registrados pelo fluxo de
- * movimentação. É delas que sai o SALDO de cada entrega — o que ainda está
- * com o trabalhador.
+ * movimentação e, desde a revisão 4, as devoluções (parciais ou do saldo).
+ * É delas que sai o SALDO de cada entrega — o que ainda está com o
+ * trabalhador.
  *
  * Antes da migration pendente a coluna não existe e a consulta dá erro. Nesse
  * caso devolve vazio e tudo continua valendo a quantidade inteira da
@@ -19,7 +20,7 @@ export interface MovimentacaoLigada {
   tipo: string;
 }
 
-/** Substituições, perdas e danos ligados às entregas de um trabalhador. */
+/** Substituições, perdas, danos e devoluções ligados às entregas de um trabalhador. */
 export async function lerMovimentacoesLigadas(funcionarioId: string): Promise<MovimentacaoLigada[]> {
   if (!funcionarioId) return [];
   try {

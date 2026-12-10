@@ -144,13 +144,22 @@ describe("baixa parcial: o que ainda está com o trabalhador", () => {
     { id: "e3", epi_id: "x", quantidade: 1, data: "2026-11-03", tipo: "substituicao", status: "ativo", funcionario_id: "f1" },
   ];
 
-  it("soma só substituição, perda e dano ligados a uma entrega", () => {
+  it("soma substituição, perda, dano e devolução (parcial) ligados a uma entrega", () => {
     expect(somarBaixas([
       { entrega_origem_id: "e1", quantidade: 1, tipo: "perda" },
       { entrega_origem_id: "e1", quantidade: 1, tipo: "substituicao" },
       { entrega_origem_id: "e2", quantidade: 1, tipo: "devolucao" },
       { entrega_origem_id: null, quantidade: 5, tipo: "dano" },
-    ])).toEqual({ e1: 2 });
+      { entrega_origem_id: "e1", quantidade: 3, tipo: "entrega" },
+    ])).toEqual({ e1: 2, e2: 1 });
+  });
+
+  it("devolução parcial: entrega de 3 com 1 devolvida segue com 2; descarte (0) não muda o saldo", () => {
+    const b = somarBaixas([
+      { entrega_origem_id: "e", quantidade: 1, tipo: "devolucao" },
+      { entrega_origem_id: "e", quantidade: 0, tipo: "devolucao" },
+    ]);
+    expect(saldoDaEntrega({ id: "e", quantidade: 3 }, b)).toBe(2);
   });
 
   it("entrega de 2 com 1 perdida continua na lista com 1; a totalmente baixada sai", () => {

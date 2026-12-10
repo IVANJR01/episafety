@@ -270,6 +270,8 @@ export default function Entregas() {
 
   // Devolução confirmation modal state
   const [devolucaoTarget, setDevolucaoTarget] = useState<Entrega | null>(null);
+  /** Quantas unidades voltaram (devolução parcial). Vazio = o saldo inteiro. */
+  const [devolucaoQtd, setDevolucaoQtd] = useState("");
   /* Saldo das entregas do colaborador escolhido na devolução: parte de uma
      entrega pode já ter saído por substituição, perda ou dano. */
   const [baixasDevolucao, setBaixasDevolucao] = useState<BaixasPorEntrega>({});
@@ -1133,6 +1135,8 @@ export default function Entregas() {
       usuarioId: user?.id || null,
       // Só o que ainda está com o colaborador volta ao estoque.
       disponivel: saldoDaEntrega(entrega, baixasDevolucao),
+      // Devolução parcial: o técnico informa quantas voltaram.
+      quantidadeEscolhida: devolucaoQtd.trim() ? Number(devolucaoQtd) : undefined,
     });
 
     try {
@@ -1157,9 +1161,14 @@ export default function Entregas() {
       // banco (trg_sync_contrato_stock).
 
       toast({
-        title: devolucaoDestino === "estoque" ? "EPI devolvido ao estoque!" : "EPI registrado como descarte/avaria",
-        description: `${epiObj?.nome || "EPI"} — ${funcObj?.nome || "colaborador"}.`,
+        title: devolucaoDestino === "estoque"
+          ? (plano.restante > 0 ? "Devolução parcial registrada" : "EPI devolvido ao estoque!")
+          : "EPI registrado como descarte/avaria",
+        description: plano.restante > 0
+          ? `${epiObj?.nome || "EPI"} — ${funcObj?.nome || "colaborador"}: voltaram ${plano.registro.quantidade}; ${plano.restante} continua(m) com o colaborador.`
+          : `${epiObj?.nome || "EPI"} — ${funcObj?.nome || "colaborador"}.`,
       });
+      setDevolucaoQtd("");
       refetch();
       refetchEpis();
     } catch (erro: any) {
@@ -2164,7 +2173,7 @@ export default function Entregas() {
         } : undefined}
       />
 
-      <Dialog open={open} onOpenChange={v => { setOpen(v); if (!v) { setFormFuncSearch(""); setEpiCaSearch(""); setEpiList([]); setEpiDropdownResults([]); setDescarteSubstituicao(true); setDescarteDescricao(""); setDevolucaoTarget(null); setDevolucaoObs(""); setDevolucaoDestino("estoque"); } }}>
+      <Dialog open={open} onOpenChange={v => { setOpen(v); if (!v) { setFormFuncSearch(""); setEpiCaSearch(""); setEpiList([]); setEpiDropdownResults([]); setDescarteSubstituicao(true); setDescarteDescricao(""); setDevolucaoTarget(null); setDevolucaoQtd(""); setDevolucaoObs(""); setDevolucaoDestino("estoque"); } }}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>Nova Movimentação</DialogTitle>
@@ -2260,7 +2269,7 @@ export default function Entregas() {
                           <button
                             key={it.id}
                             type="button"
-                            onClick={() => setDevolucaoTarget(it)}
+                            onClick={() => { setDevolucaoTarget(it); setDevolucaoQtd(""); }}
                             className={`w-full text-left px-3 py-2 text-sm transition-colors ${escolhido ? "bg-primary/10" : "hover:bg-accent"}`}
                           >
                             <span className="font-medium">{epi?.nome || "EPI não localizado"}</span>
@@ -2290,9 +2299,31 @@ export default function Entregas() {
                   <p className="text-[11px] text-muted-foreground mt-1">
                     {devolucaoDestino === "estoque"
                       ? "O EPI volta para o estoque e fica disponível."
-                      : "O EPI não retorna ao estoque (avaria ou descarte)."}
+                      : "Todo o saldo com o colaborador é descartado: nada volta ao estoque e a entrega é encerrada."}
                   </p>
                 </div>
+
+                {devolucaoTarget && devolucaoDestino === "estoque" && saldoDaEntrega(devolucaoTarget, baixasDevolucao) > 1 && (
+                  <div>
+                    <Label htmlFor="devolucao-qtd">Quantidade devolvida</Label>
+                    <Input
+                      id="devolucao-qtd"
+                      data-testid="devolucao-quantidade"
+                      type="number"
+                      inputMode="numeric"
+                      min={1}
+                      max={saldoDaEntrega(devolucaoTarget, baixasDevolucao)}
+                      placeholder={String(saldoDaEntrega(devolucaoTarget, baixasDevolucao))}
+                      value={devolucaoQtd}
+                      onChange={(e) => setDevolucaoQtd(e.target.value.replace(/[^0-9]/g, ""))}
+                      className="min-h-[44px]"
+                    />
+                    <p className="text-[11px] text-muted-foreground mt-1">
+                      Em branco, voltam todas as {saldoDaEntrega(devolucaoTarget, baixasDevolucao)} unidades. Se voltar menos,
+                      a entrega continua ativa com o restante.
+                    </p>
+                  </div>
+                )}
               </>
             ) : (
             <div>
@@ -2470,7 +2501,8 @@ export default function Entregas() {
             {normalizeEntregaTipo(form.tipo) === "devolucao" ? (
               <Button
                 onClick={async () => { await confirmDevolver(); setOpen(false); }}
-                disabled={!devolucaoTarget || devolucaoSaving}
+                disabled={!devolucaoTarget || devolucaoSaving
+                  || (devolucaoDestino === "estoque" && saldoDaEntrega(devolucaoTarget, baixasDevolucao) < 1)}
               >
                 {devolucaoSaving ? "Registrando..." : "Registrar Devolução"}
               </Button>

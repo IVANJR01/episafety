@@ -349,3 +349,38 @@ describe("devolução limitada ao saldo da entrega (movimentação de EPI)", () 
     expect(plano(undefined).registro.quantidade).toBe(3);
   });
 });
+
+describe("devolução parcial (revisão 4): a entrega continua com o restante", () => {
+  const plano = (escolhida: number | undefined, destino: "estoque" | "descarte" = "estoque", disponivel = 3) =>
+    planejarDevolucao({ entrega: ENTREGA, destino, disponivel, quantidadeEscolhida: escolhida, hoje: "2026-12-10" });
+
+  it("devolver 1 de 3: grava 1, a entrega segue ativa com 2", () => {
+    const p = plano(1);
+    expect(p.registro.quantidade).toBe(1);
+    expect(p.statusDaEntregaOriginal).toBe("ativo");
+    expect(p.restante).toBe(2);
+  });
+
+  it("em branco: o saldo inteiro, e a entrega é encerrada", () => {
+    const p = plano(undefined);
+    expect(p.registro.quantidade).toBe(3);
+    expect(p.statusDaEntregaOriginal).toBe("devolvido");
+    expect(p.restante).toBe(0);
+  });
+
+  it("nunca mais que o saldo (o banco recusa de qualquer jeito)", () => {
+    expect(plano(9, "estoque", 2).registro.quantidade).toBe(2);
+  });
+
+  it("zero ou negativo não vira descarte escondido: devolução ao estoque é de pelo menos 1", () => {
+    expect(plano(0).registro.quantidade).toBe(1);
+    expect(plano(-4).registro.quantidade).toBe(1);
+  });
+
+  it("descarte ignora a quantidade: grava 0 e encerra a entrega", () => {
+    const p = plano(1, "descarte");
+    expect(p.registro.quantidade).toBe(0);
+    expect(p.statusDaEntregaOriginal).toBe("devolvido");
+    expect(p.registro.observacao).toContain("[DESCARTE/AVARIA");
+  });
+});

@@ -11,6 +11,7 @@
 \set cz '\'11111111-0000-0000-0000-000000000004\''
 \set tf '\'11111111-0000-0000-0000-000000000005\''
 \set pm '\'11111111-0000-0000-0000-000000000006\''
+\set py '\'11111111-0000-0000-0000-000000000007\''
 \set M '\'00000000-0000-0000-0000-00000000000a\''
 \set F '\'00000000-0000-0000-0000-00000000000f\''
 \set G '\'00000000-0000-0000-0000-00000000000e\''
@@ -62,7 +63,7 @@ CREATE FUNCTION pg_temp.k(n int) RETURNS text LANGUAGE sql AS $$ SELECT 'aaaa000
 -- Quanto de uma entrega já saiu (soma direta, como superusuário do teste: as
 -- funções de apoio do banco não respondem fora da movimentação).
 CREATE FUNCTION pg_temp.baixado(origem uuid) RETURNS int LANGUAGE sql AS $$
-  SELECT coalesce(sum(quantidade), 0)::int FROM entregas WHERE entrega_origem_id = origem AND tipo IN ('substituicao', 'perda', 'dano') $$;
+  SELECT coalesce(sum(quantidade), 0)::int FROM entregas WHERE entrega_origem_id = origem AND tipo IN ('substituicao', 'perda', 'dano', 'devolucao') $$;
 -- Roda um comando SQL como o usuário dado (papel authenticated + JWT, RLS ligada).
 CREATE FUNCTION pg_temp.como(u uuid, comando text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE _r text;
@@ -92,6 +93,16 @@ BEGIN
   RETURN _id;
 END $$;
 CREATE FUNCTION pg_temp.sid(id uuid) RETURNS text LANGUAGE sql AS $$ SELECT status::text FROM entregas WHERE entregas.id = $1 $$;
+-- Substituição pela função da tela antiga (substituir_entrega_epi), como o usuário dado.
+CREATE FUNCTION pg_temp.subst(u uuid, entrega uuid, obs text DEFAULT 'Descarte pela tela antiga') RETURNS text LANGUAGE sql AS $$
+  SELECT pg_temp.como(u, format('SELECT public.substituir_entrega_epi(%L, current_date, %L, NULL)::text', entrega, obs)) $$;
+-- Baixa por desligamento (baixar_epis_desligamento), como o usuário dado.
+CREATE FUNCTION pg_temp.desl(u uuid, func uuid, itens text) RETURNS text LANGUAGE sql AS $$
+  SELECT pg_temp.como(u, format('SELECT public.baixar_epis_desligamento(%L, current_date, %L::jsonb)::text', func, itens)) $$;
+-- Retrato de uma pessoa: entregas (id, situação, quantidade, observação) e estoque do contrato.
+CREATE FUNCTION pg_temp.retrato(func uuid) RETURNS text LANGUAGE sql AS $$
+  SELECT md5(coalesce(string_agg(id||'|'||status||'|'||quantidade||'|'||coalesce(observacao,''), ',' ORDER BY id), '')) || '/' || pg_temp.ctr()
+    FROM entregas WHERE funcionario_id = func $$;
 \o /dev/null
 
 -- ==== 1. EMPRESA × TRABALHADOR × ESTOQUE ====================================
@@ -335,9 +346,13 @@ SELECT pg_temp.caso('H03 técnico M, sobre a própria entrega, chamando direto �
   pg_temp.como(:tm, format('SELECT public.quantidade_baixada_da_entrega(%L)::text', pg_temp.id(pg_temp.k(511)))), 'Função interna');
 SELECT pg_temp.caso('H04 super admin chamando direto → recusa',
   pg_temp.como(:su, format('SELECT public.empresas_do_mesmo_grupo(%L, %L)::text', :M, :Y)), 'Função interna');
-SELECT pg_temp.confere('H06 visitante (anon) sem EXECUTE nas duas funções de apoio',
+SELECT pg_temp.caso('H05 técnico M chamando direto a trava de estoque (revisão 4) → recusa',
+  pg_temp.como(:tm, format('SELECT public.travar_estoque_da_movimentacao(NULL, %L)::text', :botina)), 'Função interna');
+SELECT pg_temp.confere('H06 visitante (anon) sem EXECUTE nas funções de apoio e nas funções novas',
   NOT has_function_privilege('anon', 'public.quantidade_baixada_da_entrega(uuid)', 'EXECUTE')
-  AND NOT has_function_privilege('anon', 'public.empresas_do_mesmo_grupo(uuid,uuid)', 'EXECUTE'));
+  AND NOT has_function_privilege('anon', 'public.empresas_do_mesmo_grupo(uuid,uuid)', 'EXECUTE')
+  AND NOT has_function_privilege('anon', 'public.travar_estoque_da_movimentacao(uuid,uuid)', 'EXECUTE')
+  AND NOT has_function_privilege('anon', 'public.baixar_epis_desligamento(uuid,date,jsonb)', 'EXECUTE'));
 SELECT pg_temp.caso('H07 a movimentação continua usando as funções de apoio normalmente',
   pg_temp.mov(:tm, pg_temp.k(801), 'entrega', :fM, :M, :botina, NULL, 1, current_date, NULL, :ass), '^OK');
 SELECT pg_temp.confere('H08 depois da movimentação o marcador fica desligado',
@@ -450,6 +465,8 @@ SELECT set_config('t.w2n', pg_temp.leg(:tm, 'substituicao', :W2, :botina)::text,
 SELECT pg_temp.confere('T12 offline: ao sincronizar, encerra UMA entrega — a mais recente do mesmo EPI; a mais antiga segue ativa',
   pg_temp.sid(current_setting('t.w2a')::uuid) = 'ativo' AND pg_temp.sid(current_setting('t.w2b')::uuid) = 'substituido' AND pg_temp.sid(current_setting('t.w2n')::uuid) = 'ativo',
   pg_temp.sid(current_setting('t.w2a')::uuid) || '/' || pg_temp.sid(current_setting('t.w2b')::uuid) || '/' || pg_temp.sid(current_setting('t.w2n')::uuid));
+SELECT pg_temp.confere('T12 (revisão 4) a substituição sincronizada ficou ligada à entrega que encerrou',
+  (SELECT entrega_origem_id FROM entregas WHERE id = current_setting('t.w2n')::uuid) = current_setting('t.w2b')::uuid);
 -- T13: online com o descarte desmarcado (mesma gravação sem a anterior), com
 -- outro EPI ativo no trabalhador: só o do mesmo EPI é encerrado.
 SELECT set_config('t.w3a', pg_temp.leg(:tm, 'entrega', :W3, :botina)::text, false);
@@ -472,19 +489,187 @@ SELECT pg_temp.confere('T14b há o mesmo cadastro e outro do mesmo CA: só o MES
   pg_temp.sid(current_setting('t.w5a')::uuid) = 'substituido' AND pg_temp.sid(current_setting('t.w5b')::uuid) = 'ativo',
   pg_temp.sid(current_setting('t.w5a')::uuid) || '/' || pg_temp.sid(current_setting('t.w5b')::uuid));
 -- T15: aplicativo antigo ainda em cache no aparelho (online, descarte marcado,
--- sem informar a anterior): o gatilho encerra a mais recente — a mesma que a
--- tela escolheu — e a função antiga avisa que ela já não está ativa. Fica UMA
--- encerrada (antes: todas do mesmo CA).
+-- sem informar a anterior): grava a substituição (o gatilho encerra a mais
+-- recente — a mesma que a tela escolheu — e LIGA a linha nova a ela) e depois
+-- chama a função antiga. Revisão 4: o banco prova que é a mesma substituição
+-- e responde OK, registrando o descarte que a tela pediu. Sem aviso falso.
 SELECT set_config('t.w6a', pg_temp.leg(:tm, 'entrega', :W6, :botina)::text, false);
 SELECT set_config('t.w6b', pg_temp.leg(:tm, 'entrega', :W6, :botina)::text, false);
 SELECT set_config('t.w6n', pg_temp.leg(:tm, 'substituicao', :W6, :botina)::text, false);
-SELECT pg_temp.caso('T15 aplicativo antigo: a função antiga recusa (a escolhida já foi encerrada pelo gatilho)',
-  pg_temp.como(:tm, format('SELECT substituir_entrega_epi(%L, current_date, %L, %L)::text', current_setting('t.w6b'), 'x', :M)), 'Só entrega ativa');
+SELECT set_config('t.w6d', pg_temp.subst(:tm, current_setting('t.w6b')::uuid), false);
+SELECT pg_temp.caso('T15 aplicativo antigo: a função antiga responde OK (mesma substituição, provada pelo vínculo)',
+  current_setting('t.w6d'), '^OK');
 SELECT pg_temp.confere('T15 só a escolhida ficou encerrada; a outra segue ativa',
   pg_temp.sid(current_setting('t.w6a')::uuid) = 'ativo' AND pg_temp.sid(current_setting('t.w6b')::uuid) = 'substituido',
   pg_temp.sid(current_setting('t.w6a')::uuid) || '/' || pg_temp.sid(current_setting('t.w6b')::uuid));
+SELECT pg_temp.confere('T15 um descarte só, ligado à escolhida, com o texto da tela',
+  (SELECT count(*) FROM entregas WHERE tipo = 'devolucao' AND funcionario_id = :W6) = 1
+  AND EXISTS (SELECT 1 FROM entregas WHERE tipo = 'devolucao' AND quantidade = 0 AND entrega_origem_id = current_setting('t.w6b')::uuid
+              AND observacao = 'Descarte pela tela antiga'));
+SELECT pg_temp.caso('C01 a tela antiga repete o pedido (reenvio) → OK com o MESMO registro',
+  pg_temp.subst(:tm, current_setting('t.w6b')::uuid), '^' || current_setting('t.w6d') || '$');
+SELECT pg_temp.confere('C01 o reenvio não gravou nada novo',
+  (SELECT count(*) FROM entregas WHERE funcionario_id = :W6) = 4, (SELECT count(*) FROM entregas WHERE funcionario_id = :W6)::text);
+-- C02–C05: entrega encerrada SEM a prova de mesma substituição → erro, nada gravado.
+INSERT INTO funcionarios (id, nome, empresa_id) VALUES ('22222222-0000-0000-0000-0000000001a7', 'W7 (fictício)', :M);
+\set W7 '\'22222222-0000-0000-0000-0000000001a7\''
+SELECT pg_temp.mov(:tm, pg_temp.k(2201), 'entrega', :W7, :M, :botina, NULL, 1, current_date, NULL, :ass);
+SELECT pg_temp.mov(:tm, pg_temp.k(2202), 'substituicao', :W7, :M, :botina, pg_temp.id(pg_temp.k(2201)), 1, current_date, 'Desgaste', :ass);
+SELECT set_config('t.w7', pg_temp.retrato(:W7), false);
+SELECT pg_temp.caso('C02 entrega encerrada pelo fluxo NOVO → a função antiga recusa',
+  pg_temp.subst(:tm, pg_temp.id(pg_temp.k(2201))), 'Só entrega ativa.*Nada foi gravado');
+SELECT pg_temp.confere('C02 nada gravado', pg_temp.retrato(:W7) = current_setting('t.w7'));
+SELECT set_config('t.w7b', pg_temp.leg(:tm, 'entrega', :W7, :capacete)::text, false);
+SELECT set_config('t.w7n', pg_temp.leg(:tm, 'substituicao', :W7, :capacete)::text, false);
+UPDATE entregas SET created_at = now() - interval '20 minutes' WHERE id = current_setting('t.w7n')::uuid;
+SELECT set_config('t.w7', pg_temp.retrato(:W7), false);
+SELECT pg_temp.caso('C03 substituição da tela antiga gravada há mais de 15 minutos → recusa (não é o mesmo pedido)',
+  pg_temp.subst(:tm, current_setting('t.w7b')::uuid), 'Só entrega ativa.*Nada foi gravado');
+SELECT pg_temp.confere('C03 nada gravado', pg_temp.retrato(:W7) = current_setting('t.w7'));
+SELECT pg_temp.mov(:tm, pg_temp.k(2203), 'entrega', :W7, :M, :botina, NULL, 1, current_date, NULL, :ass);
+SELECT pg_temp.mov(:tm, pg_temp.k(2204), 'perda', :W7, :M, :botina, pg_temp.id(pg_temp.k(2203)), 1, current_date, 'Perdida', :ass);
+SELECT set_config('t.w7', pg_temp.retrato(:W7), false);
+SELECT pg_temp.caso('C04 entrega perdida → recusa', pg_temp.subst(:tm, pg_temp.id(pg_temp.k(2203))), 'situação atual: perdido\). Nada foi gravado');
+SELECT pg_temp.confere('C04 nada gravado', pg_temp.retrato(:W7) = current_setting('t.w7'));
+SELECT pg_temp.mov(:tm, pg_temp.k(2205), 'entrega', :W7, :M, :botina, NULL, 1, current_date, NULL, :ass);
+SELECT pg_temp.dev(:tm, pg_temp.id(pg_temp.k(2205)), 1);
+SELECT set_config('t.w7', pg_temp.retrato(:W7), false);
+SELECT pg_temp.caso('C05 entrega devolvida → recusa', pg_temp.subst(:tm, pg_temp.id(pg_temp.k(2205))), 'situação atual: devolvido\). Nada foi gravado');
+SELECT pg_temp.confere('C05 nada gravado', pg_temp.retrato(:W7) = current_setting('t.w7'));
+SELECT pg_temp.caso('C06 fluxo antigo online da tela NOVA (L01) repetido → OK com o mesmo descarte, nada novo',
+  pg_temp.subst(:tm, pg_temp.id(pg_temp.k(402)), 'Substituição pela tela antiga'),
+  '^OK ' || (SELECT id::text FROM entregas WHERE entrega_origem_id = pg_temp.id(pg_temp.k(402)) AND tipo = 'devolucao') || '$');
 SELECT pg_temp.confere('T16 histórico: nenhuma linha antiga sem relação foi tocada (as entregas do E01 e do C01 continuam ativas)',
   pg_temp.st(pg_temp.k(101)) = 'ativo' AND pg_temp.st(pg_temp.k(403)) = 'ativo');
+
+-- ==== 12. DEVOLUÇÃO PARCIAL (revisão 4) =====================================
+-- A entrega continua ativa enquanto houver saldo; cada devolução é registrada
+-- e ligada a ela; nunca passa do saldo; só encerra no zero.
+SELECT pg_temp.mov(:tm, pg_temp.k(1901), 'entrega', :fM, :M, :botina, NULL, 3, current_date, NULL, :ass);
+SELECT set_config('t.p1', pg_temp.id(pg_temp.k(1901))::text, false);
+SELECT pg_temp.caso('P01 devolver 1 de 3 → aceita', pg_temp.dev(:tm, current_setting('t.p1')::uuid, 1), '^OK');
+SELECT pg_temp.confere('P01 a entrega CONTINUA ativa (2 com o trabalhador)',
+  pg_temp.sid(current_setting('t.p1')::uuid) = 'ativo' AND pg_temp.baixado(current_setting('t.p1')::uuid) = 1,
+  pg_temp.sid(current_setting('t.p1')::uuid) || ' / saiu ' || pg_temp.baixado(current_setting('t.p1')::uuid));
+SELECT pg_temp.confere('P01 a devolução parcial ficou registrada, ligada à entrega, com o que aconteceu na observação',
+  EXISTS (SELECT 1 FROM entregas WHERE entrega_origem_id = current_setting('t.p1')::uuid AND tipo = 'devolucao' AND quantidade = 1
+          AND observacao LIKE 'Devolução de teste • Devolução parcial: 1 de 3 un.; continuam com o trabalhador: 2'));
+SELECT pg_temp.caso('P02 devolver mais 1 → aceita', pg_temp.dev(:tm, current_setting('t.p1')::uuid, 1), '^OK');
+SELECT pg_temp.confere('P02 a entrega segue ativa (1 com o trabalhador)', pg_temp.sid(current_setting('t.p1')::uuid) = 'ativo');
+SELECT pg_temp.caso('P03 devolver 2 quando só resta 1 → recusa', pg_temp.dev(:tm, current_setting('t.p1')::uuid, 2), 'tem 1 unidade');
+SELECT pg_temp.caso('P04 perda de 2 quando só resta 1 (movimentação nova) → recusa',
+  pg_temp.mov(:tm, pg_temp.k(1902), 'perda', :fM, :M, :botina, current_setting('t.p1')::uuid, 2, current_date, 'x', :ass), 'tem 1 unidade');
+SELECT pg_temp.caso('P05 devolver o último → aceita', pg_temp.dev(:tm, current_setting('t.p1')::uuid, 1), '^OK');
+SELECT pg_temp.confere('P05 só agora a entrega foi encerrada; 3 devoluções registradas, somando 3',
+  pg_temp.sid(current_setting('t.p1')::uuid) = 'devolvido'
+  AND (SELECT count(*) || '/' || sum(quantidade) FROM entregas WHERE entrega_origem_id = current_setting('t.p1')::uuid AND tipo = 'devolucao') = '3/3',
+  (SELECT count(*) || '/' || sum(quantidade) FROM entregas WHERE entrega_origem_id = current_setting('t.p1')::uuid AND tipo = 'devolucao'));
+SELECT pg_temp.confere('P05 a última devolução (do saldo inteiro) não leva a nota de parcial',
+  (SELECT observacao FROM entregas WHERE entrega_origem_id = current_setting('t.p1')::uuid AND tipo = 'devolucao' ORDER BY created_at DESC, id DESC LIMIT 1) = 'Devolução de teste');
+-- P06 parcial e depois perda do resto: encerra como perdida.
+SELECT pg_temp.mov(:tm, pg_temp.k(1911), 'entrega', :fM, :M, :botina, NULL, 2, current_date, NULL, :ass);
+SELECT pg_temp.dev(:tm, pg_temp.id(pg_temp.k(1911)), 1);
+SELECT pg_temp.caso('P06 perda do que sobrou depois de devolução parcial → aceita',
+  pg_temp.mov(:tm, pg_temp.k(1912), 'perda', :fM, :M, :botina, pg_temp.id(pg_temp.k(1911)), 1, current_date, 'Perdida', :ass), '^OK');
+SELECT pg_temp.confere('P06 a entrega fechou como perdida', pg_temp.st(pg_temp.k(1911)) = 'perdido', pg_temp.st(pg_temp.k(1911)));
+-- P07 descarte (quantidade 0) depois de devolução parcial: operação distinta, identificada.
+SELECT pg_temp.mov(:tm, pg_temp.k(1921), 'entrega', :fM, :M, :botina, NULL, 3, current_date, NULL, :ass);
+SELECT pg_temp.dev(:tm, pg_temp.id(pg_temp.k(1921)), 1);
+SELECT pg_temp.caso('P07 descarte do saldo (0) → aceita', pg_temp.dev(:tm, pg_temp.id(pg_temp.k(1921)), 0), '^OK');
+SELECT pg_temp.confere('P07 a entrega foi encerrada (devolvido) e o descarte diz quantas unidades e que nada voltou ao estoque',
+  pg_temp.st(pg_temp.k(1921)) = 'devolvido'
+  AND EXISTS (SELECT 1 FROM entregas WHERE entrega_origem_id = pg_temp.id(pg_temp.k(1921)) AND tipo = 'devolucao' AND quantidade = 0
+              AND observacao = 'Devolução de teste • [DESCARTE/AVARIA - não retornado ao estoque] • Descarte do saldo: 2 un. (nenhuma volta ao estoque)'));
+SELECT pg_temp.mov(:tm, pg_temp.k(1931), 'entrega', :fM, :M, :botina, NULL, 1, current_date, NULL, :ass);
+SELECT pg_temp.caso('P07 descarte que já vem marcado pela tela → aceita',
+  pg_temp.como(:tm, format('SELECT public.devolver_entrega_epi(%L, 0, current_date, %L, NULL)::text', pg_temp.id(pg_temp.k(1931)),
+    'Devolução ref. • [DESCARTE/AVARIA - não retornado ao estoque]')), '^OK');
+SELECT pg_temp.confere('P07 … e não ganha marca repetida (só a quantidade descartada)',
+  (SELECT observacao FROM entregas WHERE entrega_origem_id = pg_temp.id(pg_temp.k(1931)) AND tipo = 'devolucao')
+      = 'Devolução ref. • [DESCARTE/AVARIA - não retornado ao estoque] • Descarte do saldo: 1 un. (nenhuma volta ao estoque)',
+  (SELECT observacao FROM entregas WHERE entrega_origem_id = pg_temp.id(pg_temp.k(1931)) AND tipo = 'devolucao'));
+-- P08 contrato: a devolução parcial soma de volta só o que voltou.
+INSERT INTO funcionarios (id, nome, empresa_id, contrato_id) VALUES
+ ('22222222-0000-0000-0000-0000000000c2', 'Trabalhador Z2 do contrato (fictício)', :Z, 'cccccccc-0000-0000-0000-00000000000c');
+\set fZ2 '\'22222222-0000-0000-0000-0000000000c2\''
+UPDATE contrato_epis SET estoque = 10 WHERE id = '44444444-0000-0000-0000-0000000000c1';
+SELECT pg_temp.mov(:cz, pg_temp.k(1941), 'entrega', :fZ2, :Z, :protZ, NULL, 3, current_date, NULL, :ass);
+SELECT pg_temp.caso('P08 contrato: devolver 1 de 3 → aceita', pg_temp.dev(:cz, pg_temp.id(pg_temp.k(1941)), 1), '^OK');
+SELECT pg_temp.confere('P08 estoque do contrato 10 − 3 + 1 = 8; entrega ativa', pg_temp.ctr() = 8 AND pg_temp.st(pg_temp.k(1941)) = 'ativo',
+  pg_temp.ctr() || '/' || pg_temp.st(pg_temp.k(1941)));
+SELECT pg_temp.caso('P09 quantidade negativa → recusa', pg_temp.dev(:cz, pg_temp.id(pg_temp.k(1941)), -1), 'negativa');
+SELECT pg_temp.caso('P10 quantidade vazia → recusa', pg_temp.como(:cz, format('SELECT public.devolver_entrega_epi(%L, NULL, current_date, %L, NULL)::text', pg_temp.id(pg_temp.k(1941)), 'x')), 'negativa');
+
+-- ==== 13. BAIXA POR DESLIGAMENTO NUMA TRANSAÇÃO (revisão 4) =================
+-- Trabalhador Z2 (contrato): entrega de 3 com 1 devolvida (P08); mais 1 perdida;
+-- mais duas entregas. Saldo da 1ª: 1.
+SELECT pg_temp.mov(:cz, pg_temp.k(2001), 'perda', :fZ2, :Z, :protZ, pg_temp.id(pg_temp.k(1941)), 1, current_date, 'Perdido', :ass);
+SELECT pg_temp.mov(:cz, pg_temp.k(2002), 'entrega', :fZ2, :Z, :protZ, NULL, 2, current_date, NULL, :ass);
+SELECT pg_temp.mov(:cz, pg_temp.k(2003), 'entrega', :fZ2, :Z, :protZ, NULL, 1, current_date, 'Observação anterior', :ass);
+SELECT pg_temp.confere('DS00 antes: contrato 8 − 2 − 1 = 5 (a perda não baixa)', pg_temp.ctr() = 5, pg_temp.ctr()::text);
+-- Uma entrega já encerrada do mesmo trabalhador, com o maior id possível: é a
+-- última que a função processa, então as outras já foram gravadas quando ela recusa.
+INSERT INTO entregas (id, funcionario_id, epi_id, quantidade, tipo, status, empresa_id, created_by)
+VALUES ('ffffffff-ffff-ffff-ffff-ffffffffffff', :fZ2, :botina, 1, 'entrega', 'perdido', :Z, :cz);
+SELECT set_config('t.z2', pg_temp.retrato(:fZ2), false);
+SELECT pg_temp.caso('DS01 uma das entregas já não está com o trabalhador → recusa a baixa INTEIRA',
+  pg_temp.desl(:cz, :fZ2, format('[{"entrega_id":"%s","acao":"retorno"},{"entrega_id":"%s","acao":"retorno"},{"entrega_id":"ffffffff-ffff-ffff-ffff-ffffffffffff","acao":"retorno"}]',
+    pg_temp.id(pg_temp.k(1941)), pg_temp.id(pg_temp.k(2002)))), 'não está mais com o trabalhador.*Nada foi gravado');
+SELECT pg_temp.confere('DS01 nada gravado (entregas, devoluções e estoque do contrato iguais)', pg_temp.retrato(:fZ2) = current_setting('t.z2'));
+SELECT pg_temp.caso('DS02 a mesma entrega duas vezes → recusa',
+  pg_temp.desl(:cz, :fZ2, format('[{"entrega_id":"%1$s","acao":"retorno"},{"entrega_id":"%1$s","acao":"descarte"}]', pg_temp.id(pg_temp.k(2002)))), 'duas vezes');
+SELECT pg_temp.caso('DS03 ação desconhecida → recusa',
+  pg_temp.desl(:cz, :fZ2, format('[{"entrega_id":"%s","acao":"apagar"}]', pg_temp.id(pg_temp.k(2002)))), 'inválido');
+SELECT pg_temp.caso('DS04 entrega de outro trabalhador → recusa',
+  pg_temp.desl(:cz, :fZ2, format('[{"entrega_id":"%s","acao":"retorno"}]', pg_temp.id(pg_temp.k(113)))), 'outro trabalhador');
+SELECT pg_temp.caso('DS05 técnico de outra empresa (Y) → recusa (a RLS não deixa ver a entrega)',
+  pg_temp.desl(:ty, :fZ2, format('[{"entrega_id":"%s","acao":"retorno"}]', pg_temp.id(pg_temp.k(2002)))), 'não encontrada ou sem permissão');
+SELECT pg_temp.confere('DS02–DS05 nada gravado', pg_temp.retrato(:fZ2) = current_setting('t.z2'));
+SELECT pg_temp.caso('DS06 usuário do contrato: retorno, descarte e não devolvido numa chamada → aceita',
+  pg_temp.desl(:cz, :fZ2, format('[{"entrega_id":"%s","acao":"retorno"},{"entrega_id":"%s","acao":"descarte"},{"entrega_id":"%s","acao":"nao_devolvido"}]',
+    pg_temp.id(pg_temp.k(1941)), pg_temp.id(pg_temp.k(2002)), pg_temp.id(pg_temp.k(2003)))), '^OK');
+SELECT pg_temp.confere('DS06 retorno devolveu só o SALDO (1 de 3: 1 já devolvida, 1 perdida): contrato 5 + 1 = 6', pg_temp.ctr() = 6, pg_temp.ctr()::text);
+SELECT pg_temp.confere('DS06 a devolução do desligamento ficou ligada à entrega, com 1 unidade',
+  EXISTS (SELECT 1 FROM entregas WHERE entrega_origem_id = pg_temp.id(pg_temp.k(1941)) AND tipo = 'devolucao' AND quantidade = 1
+          AND observacao = 'Devolução por desligamento'));
+SELECT pg_temp.confere('DS06 situações: devolvido / danificado / perdido',
+  pg_temp.st(pg_temp.k(1941)) || '/' || pg_temp.st(pg_temp.k(2002)) || '/' || pg_temp.st(pg_temp.k(2003)) = 'devolvido/danificado/perdido',
+  pg_temp.st(pg_temp.k(1941)) || '/' || pg_temp.st(pg_temp.k(2002)) || '/' || pg_temp.st(pg_temp.k(2003)));
+SELECT pg_temp.confere('DS06 a observação anterior foi mantida e a nota do desligamento acrescentada',
+  (SELECT observacao FROM entregas WHERE id = pg_temp.id(pg_temp.k(2003))) = 'Observação anterior • Não devolvido — Desligamento'
+  AND (SELECT observacao FROM entregas WHERE id = pg_temp.id(pg_temp.k(2002))) = 'Descarte por desgaste — Desligamento');
+SELECT set_config('t.z2', pg_temp.retrato(:fZ2), false);
+SELECT pg_temp.caso('DS07 repetir a baixa → recusa (nada mais está com o trabalhador)',
+  pg_temp.desl(:cz, :fZ2, format('[{"entrega_id":"%s","acao":"retorno"}]', pg_temp.id(pg_temp.k(1941)))), 'não está mais com o trabalhador');
+SELECT pg_temp.confere('DS07 nada gravado', pg_temp.retrato(:fZ2) = current_setting('t.z2'));
+SELECT pg_temp.confere('DS08 marcador das funções de apoio desligado depois da baixa',
+  coalesce(current_setting('episafety.movimentacao_epi', true), '') = '');
+SELECT pg_temp.confere('DS09 baixar_epis_desligamento roda com as permissões de quem chama (SECURITY INVOKER)',
+  NOT (SELECT prosecdef FROM pg_proc WHERE oid = 'public.baixar_epis_desligamento(uuid,date,jsonb)'::regprocedure));
+
+-- ==== 14. PRINCIPAL DE OUTRA EMPRESA NAS FUNÇÕES DA TELA ANTIGA (revisão 4) =
+SELECT pg_temp.mov(:tm, pg_temp.k(2101), 'entrega', :fM, :M, :botina, NULL, 2, current_date, NULL, :ass);
+SELECT set_config('t.fm', pg_temp.retrato(:fM), false);
+SELECT pg_temp.caso('I01 principal da empresa Y devolvendo entrega da empresa M → recusa',
+  pg_temp.dev(:py, pg_temp.id(pg_temp.k(2101)), 1), 'Sem permissão');
+SELECT pg_temp.caso('I02 principal da empresa Y substituindo entrega da empresa M → recusa',
+  pg_temp.subst(:py, pg_temp.id(pg_temp.k(2101))), 'Sem permissão');
+SELECT pg_temp.confere('I01/I02 nada gravado', pg_temp.retrato(:fM) = current_setting('t.fm'));
+SELECT pg_temp.caso('I03 principal da empresa M devolvendo entrega da própria empresa → aceita',
+  pg_temp.dev(:pm, pg_temp.id(pg_temp.k(2101)), 1), '^OK');
+SELECT pg_temp.caso('I04 principal da matriz M devolvendo entrega da filial F → aceita',
+  pg_temp.dev(:pm, pg_temp.id(pg_temp.k(102)), 1), '^OK');
+-- Entrega antiga gravada sem empresa: antes valia a empresa que o navegador mandava.
+INSERT INTO entregas (id, funcionario_id, epi_id, quantidade, tipo, status, empresa_id)
+VALUES ('eeeeeeee-0000-0000-0000-000000000001', :fM, :botina, 1, 'entrega', 'ativo', NULL);
+SELECT set_config('t.fm', pg_temp.retrato(:fM), false);
+SELECT pg_temp.caso('I05 entrega sem empresa: técnico Y informando a própria empresa como alvo → recusa (vale a empresa do trabalhador)',
+  pg_temp.como(:ty, format('SELECT public.devolver_entrega_epi(%L, 1, current_date, %L, %L)::text', 'eeeeeeee-0000-0000-0000-000000000001', 'x', :Y)), 'Sem permissão');
+SELECT pg_temp.caso('I05 o mesmo pela substituição → recusa',
+  pg_temp.como(:ty, format('SELECT public.substituir_entrega_epi(%L, current_date, %L, %L)::text', 'eeeeeeee-0000-0000-0000-000000000001', 'x', :Y)), 'Sem permissão');
+SELECT pg_temp.confere('I05 nada gravado', pg_temp.retrato(:fM) = current_setting('t.fm'));
+SELECT pg_temp.caso('I06 a mesma entrega pelo técnico da empresa do trabalhador (M) → aceita',
+  pg_temp.dev(:tm, 'eeeeeeee-0000-0000-0000-000000000001', 1), '^OK');
 
 \o
 \echo

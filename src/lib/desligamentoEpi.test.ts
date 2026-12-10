@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { comSaldo, textoDoSaldo, devolucaoDoDesligamento } from "./desligamentoEpi";
+import { comSaldo, textoDoSaldo, devolucaoDoDesligamento, itensDaBaixa, funcaoDoBancoAusente } from "./desligamentoEpi";
 import { somarBaixas } from "./movimentacaoEpi";
 
 /**
@@ -40,5 +40,25 @@ describe("baixa por desligamento com perdas e substituições anteriores", () =>
 
   it("sem baixas (antes da migration), tudo como antes", () => {
     expect(comSaldo(ativas).map((i) => i.saldo)).toEqual([3, 1, 2]);
+  });
+});
+
+describe("baixa por desligamento numa chamada só (revisão 4)", () => {
+  const ent = (id: string) => ({ id });
+  it("manda só os itens selecionados, cada entrega uma vez", () => {
+    expect(itensDaBaixa([
+      { entrega: ent("a"), selecionado: true, acao: "retorno" },
+      { entrega: ent("b"), selecionado: false, acao: "descarte" },
+      { entrega: ent("a"), selecionado: true, acao: "descarte" },
+      { entrega: ent("c"), selecionado: true, acao: "nao_devolvido" },
+    ])).toEqual([{ entrega_id: "a", acao: "retorno" }, { entrega_id: "c", acao: "nao_devolvido" }]);
+  });
+  it("só cai na gravação antiga quando a função do banco não existe", () => {
+    expect(funcaoDoBancoAusente({ code: "PGRST202", message: "x" }, "baixar_epis_desligamento")).toBe(true);
+    expect(funcaoDoBancoAusente({ code: "42883", message: "x" }, "baixar_epis_desligamento")).toBe(true);
+    expect(funcaoDoBancoAusente({ message: "Could not find the function public.baixar_epis_desligamento(...)" }, "baixar_epis_desligamento")).toBe(true);
+    expect(funcaoDoBancoAusente({ code: "P0001", message: "Um dos EPIs não está mais com o trabalhador" }, "baixar_epis_desligamento")).toBe(false);
+    expect(funcaoDoBancoAusente({ code: "42501", message: "permission denied" }, "baixar_epis_desligamento")).toBe(false);
+    expect(funcaoDoBancoAusente(null, "baixar_epis_desligamento")).toBe(false);
   });
 });
