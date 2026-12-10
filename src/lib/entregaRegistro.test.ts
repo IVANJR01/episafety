@@ -9,6 +9,8 @@ import {
   entregaAtivaParaSubstituir,
   descarteDaSubstituicao,
   previsaoDeSubstituicao,
+  origemDaSubstituicao,
+  erroDeColunaAusente,
   type EntregaAtiva,
 } from "./entregaRegistro";
 import { lerAuditoriaDaDevolucao } from "./entregaDevolucao";
@@ -385,5 +387,25 @@ describe("previsão de substituição", () => {
     expect(previsaoDeSubstituicao("2026-12-08", 0)).toBeNull();
     expect(previsaoDeSubstituicao("2026-12-08", null)).toBeNull();
     expect(previsaoDeSubstituicao("", 10)).toBeNull();
+  });
+});
+
+describe("substituição pela tela antiga: qual entrega a linha nova aponta", () => {
+  it("online com descarte marcado: aponta a entrega escolhida (o banco não encerra outra)", () => {
+    expect(origemDaSubstituicao({ tipo: "substituicao", descarteMarcado: true, entregaAntiga: { id: "x" } })).toBe("x");
+  });
+  it("descarte desmarcado: não aponta (o banco encerra a mais recente do mesmo EPI, como a tela)", () => {
+    expect(origemDaSubstituicao({ tipo: "substituicao", descarteMarcado: false, entregaAntiga: { id: "x" } })).toBeNull();
+  });
+  it("entrega comum: nunca aponta", () => {
+    expect(origemDaSubstituicao({ tipo: "entrega", descarteMarcado: true, entregaAntiga: { id: "x" } })).toBeNull();
+  });
+  it("sem entrega anterior: não aponta", () => {
+    expect(origemDaSubstituicao({ tipo: "substituicao", descarteMarcado: true, entregaAntiga: null })).toBeNull();
+  });
+  it("banco ainda sem a coluna (antes da migration): reconhece o erro para gravar do jeito antigo", () => {
+    expect(erroDeColunaAusente({ code: "PGRST204", message: "Could not find the 'entrega_origem_id' column of 'entregas' in the schema cache" }, "entrega_origem_id")).toBe(true);
+    expect(erroDeColunaAusente({ code: "42501", message: "new row violates row-level security policy" }, "entrega_origem_id")).toBe(false);
+    expect(erroDeColunaAusente(null, "entrega_origem_id")).toBe(false);
   });
 });

@@ -29,6 +29,19 @@ export interface EpiComEstoque {
 const SAIDAS = new Set(["entrega", "troca", "substituicao", "perda", "dano"]);
 export const ehSaida = (m: { tipo: string }) => SAIDAS.has(m.tipo);
 
+/**
+ * Tira da conta as perdas e danos registrados pela movimentação de EPI
+ * (ligados a uma entrega anterior). Eles são ocorrência de um EPI que JÁ
+ * estava com o trabalhador e não tiram nada do estoque: contá-los como
+ * saída somaria duas vezes a mesma peça (a entrega dela e a ocorrência),
+ * e de novo quando ela é substituída. Perda e dano antigos, sem vínculo,
+ * continuam contando como antes.
+ */
+export function semOcorrencias<T extends { id?: string }>(movs: T[], ocorrencias: Set<string>): T[] {
+  if (ocorrencias.size === 0) return movs;
+  return movs.filter((m) => !m.id || !ocorrencias.has(m.id));
+}
+
 const DIA_MS = 86_400_000;
 
 /** Dias inteiros entre duas datas AAAA-MM-DD (b - a). */

@@ -140,6 +140,16 @@ export function episEmPosse<T extends EntregaEmPosse>(entregas: T[], funcionario
     .filter((e) => e.disponivel > 0);
 }
 
+/**
+ * Saldo de uma entrega: o que foi entregue menos o que já saiu dela por
+ * substituição, perda ou dano. É o máximo que uma devolução ou a baixa por
+ * desligamento pode pôr de volta no estoque (o banco confere o mesmo na
+ * devolução).
+ */
+export function saldoDaEntrega(e: { id: string; quantidade: number }, baixas: BaixasPorEntrega = {}): number {
+  return Math.max((Number(e.quantidade) || 0) - (baixas[e.id] || 0), 0);
+}
+
 /** Quanto da entrega anterior ainda está com o trabalhador. */
 export function disponivelDaEntrega(e: EntregaEmPosse): number {
   return typeof e.disponivel === "number" ? e.disponivel : e.quantidade;

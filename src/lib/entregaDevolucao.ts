@@ -78,6 +78,12 @@ export function planejarDevolucao(entrada: {
   empresaId?: string | null;
   /** Id do usuário, gravado em created_by. */
   usuarioId?: string | null;
+  /**
+   * Saldo da entrega: o que ainda está com o colaborador (entregue menos o
+   * que já saiu por substituição, perda ou dano). Sem ele, vale a quantidade
+   * inteira, como antes. O banco recusa devolver mais que o saldo.
+   */
+  disponivel?: number;
   /** Só para teste: fixa a data de hoje. */
   hoje?: string;
 }): PlanoDeDevolucao {
@@ -88,7 +94,9 @@ export function planejarDevolucao(entrada: {
     registro: {
       funcionario_id: entrega.funcionario_id,
       epi_id: entrega.epi_id,
-      quantidade: devolveAoEstoque ? entrega.quantidade : 0,
+      quantidade: devolveAoEstoque
+        ? Math.max(0, Math.min(entrega.quantidade, entrada.disponivel ?? entrega.quantidade))
+        : 0,
       data: entrada.hoje ?? hojeIso(),
       tipo: "devolucao",
       status: "devolvido",

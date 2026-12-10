@@ -74,10 +74,13 @@ import { situacaoDoCa } from "@/lib/validadeDoCa";
 import {
   impedimentoParaSalvar, statusDaEntrega, registroDeEntrega, registroOffline,
   linhaDoCache, entregaAtivaParaSubstituir, descarteDaSubstituicao, previsaoDeSubstituicao,
+  origemDaSubstituicao, erroDeColunaAusente,
   /* Era uma cópia idêntica aqui dentro; duas cópias da mesma regra é o
      jeito mais fácil de uma divergir da outra sem ninguém perceber. */
   normalizarTipo as normalizeEntregaTipo,
 } from "@/lib/entregaRegistro";
+import { lerBaixasDoTrabalhador, lerMovimentacoesLigadas } from "@/lib/movimentacoesLigadas";
+import { saldoDaEntrega, type BaixasPorEntrega } from "@/lib/movimentacaoEpi";
 
 const tipoTone: Record<string, StatusTone> = {
   entrega: "info",
@@ -267,6 +270,9 @@ export default function Entregas() {
 
   // Devolução confirmation modal state
   const [devolucaoTarget, setDevolucaoTarget] = useState<Entrega | null>(null);
+  /* Saldo das entregas do colaborador escolhido na devolução: parte de uma
+     entrega pode já ter saído por substituição, perda ou dano. */
+  const [baixasDevolucao, setBaixasDevolucao] = useState<BaixasPorEntrega>({});
   const [devolucaoObs, setDevolucaoObs] = useState("");
   const [devolucaoDestino, setDevolucaoDestino] = useState<DestinoDevolucao>("estoque");
   const [devolucaoSaving, setDevolucaoSaving] = useState(false);
@@ -882,7 +888,14 @@ export default function Entregas() {
           .filter((item) => entregaAtivaParaSubstituir(entregas, form.funcionario_id, item.epi.source_epi_id || item.epi.id))
           .map((item) => item.epi.nome);
         if (antigos.length > 0) {
-          toast({
+          /* Substituição: ao sincronizar, o banco encerra UMA entrega — a mais
+             recente do mesmo EPI —, mas sem o registro de descarte. Nos
+             outros tipos nada é encerrado. */
+          toast(normalizedTipo === "substituicao" ? {
+            title: "Descarte do EPI antigo não registrado",
+            description: `Sem internet não dá para registrar o descarte de: ${antigos.join(", ")}. Ao sincronizar, o sistema encerra a entrega mais recente deste EPI.`,
+            duration: 15000,
+          } : {
             title: "O EPI antigo continua ativo",
             description: `Sem internet, a troca não encerra o anterior de: ${antigos.join(", ")}. Quando tiver sinal, faça a devolução dele.`,
             variant: "destructive",
@@ -916,12 +929,26 @@ export default function Entregas() {
 
     const results = await Promise.allSettled(
       epiList.map(async (item) => {
-        const insertResult = await (supabase.from as any)("entregas")
-          .insert(registroDeEntrega({
-            form, item, status, empresaId, usuarioId: currentUserId,
-          }))
+        const registro = registroDeEntrega({
+          form, item, status, empresaId, usuarioId: currentUserId,
+        });
+        /* Substituição com descarte marcado: a linha nova já aponta a entrega
+           que ela substitui, para o banco não encerrar outra por conta
+           própria (regra em src/lib/entregaRegistro.ts). */
+        const origem = origemDaSubstituicao({
+          tipo: normalizedTipo,
+          descarteMarcado: descarteSubstituicao,
+          entregaAntiga: entregaAtivaParaSubstituir(entregas, form.funcionario_id, item.epi.source_epi_id || item.epi.id),
+        });
+        const gravar = (linha: Record<string, unknown>) => (supabase.from as any)("entregas")
+          .insert(linha)
           .select("id")
           .single();
+        let insertResult = await gravar(origem ? { ...registro, entrega_origem_id: origem } : registro);
+        // Banco ainda sem a coluna nova (antes da migration): grava como sempre.
+        if (insertResult.error && origem && erroDeColunaAusente(insertResult.error, "entrega_origem_id")) {
+          insertResult = await gravar(registro);
+        }
 
         if (insertResult.error) {
           console.error("Entrega insert error:", JSON.stringify(insertResult.error), "payload:", { funcionario_id: form.funcionario_id, epi_id: item.epi.id, empresa_id: empresaId, tipo: normalizedTipo, tipo_raw: form.tipo });
@@ -1104,6 +1131,8 @@ export default function Entregas() {
       operador: user?.email || user?.id || null,
       empresaId,
       usuarioId: user?.id || null,
+      // Só o que ainda está com o colaborador volta ao estoque.
+      disponivel: saldoDaEntrega(entrega, baixasDevolucao),
     });
 
     try {
@@ -1409,6 +1438,14 @@ export default function Entregas() {
     ),
     [entregas, form.funcionario_id],
   );
+  const ehDevolucao = normalizeEntregaTipo(form.tipo) === "devolucao";
+  useEffect(() => {
+    setBaixasDevolucao({});
+    if (!ehDevolucao || !form.funcionario_id || !isOnline()) return;
+    let vivo = true;
+    void lerBaixasDoTrabalhador(form.funcionario_id).then((b) => { if (vivo) setBaixasDevolucao(b); });
+    return () => { vivo = false; };
+  }, [ehDevolucao, form.funcionario_id]);
 
   /*
    * Índices por id. Antes cada célula fazia um `find` na lista inteira: com
@@ -1486,7 +1523,15 @@ export default function Entregas() {
      * A devolução vira a data na coluna "Devolução" da própria entrega,
      * e não uma linha a mais sem assinatura (regra em fichaEpiLinhas.ts).
      */
-    const linhas = linhasDaFicha(funcEntregas, (epiId) => epis.find(ep => ep.id === epiId)?.ca);
+    /* Vínculo de cada substituição/perda/dano com a entrega de origem: dá o
+       saldo de cada entrega na ficha. Sem internet (ou antes da migration),
+       fica como era. */
+    const ligadas = isOnline() ? await lerMovimentacoesLigadas(fichaFuncId) : [];
+    const origemDe = new Map(ligadas.map((l) => [l.id, l.entrega_origem_id]));
+    const linhas = linhasDaFicha(
+      funcEntregas.map((e) => ({ ...e, entrega_origem_id: origemDe.get(e.id) ?? null })),
+      (epiId) => epis.find(ep => ep.id === epiId)?.ca,
+    );
     const entregasData = linhas.map(e => {
       const epiCa = epis.find(ep => ep.id === e.epi_id)?.ca || null;
       const dataDevolucao = e.data_devolucao;
@@ -1496,6 +1541,7 @@ export default function Entregas() {
         // entregas assinadas igual no mesmo instante teriam o mesmo código.
         id: e.id,
         data: e.data, created_at: e.created_at, quantidade: e.quantidade,
+        em_posse: e.em_posse,
         epi_nome: epiObj?.nome || "—",
         epi_ca: epiCa,
         epi_descricao: epiObj?.descricao && !/importação do histórico/i.test(epiObj.descricao) ? epiObj.descricao : null,
@@ -2219,8 +2265,10 @@ export default function Entregas() {
                           >
                             <span className="font-medium">{epi?.nome || "EPI não localizado"}</span>
                             {epi?.ca && <span className="text-muted-foreground ml-2">C.A.: {epi.ca}</span>}
-                            <span className="block text-xs text-muted-foreground">
-                              {it.quantidade}x • entregue em {fmtData(it.data)}
+                            <span className="block text-xs text-muted-foreground" data-testid="saldo-devolucao">
+                              {saldoDaEntrega(it, baixasDevolucao) === it.quantidade
+                                ? `${it.quantidade}x`
+                                : `${saldoDaEntrega(it, baixasDevolucao)} de ${it.quantidade} un. com ele`} • entregue em {fmtData(it.data)}
                             </span>
                           </button>
                         );

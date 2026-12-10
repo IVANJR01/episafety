@@ -1,5 +1,5 @@
 #!/bin/bash
-# Homologação descartável da MOVIMENTAÇÃO DE EPI (migration pendente, revisão 2).
+# Homologação descartável da MOVIMENTAÇÃO DE EPI (migration pendente, revisão 3).
 # Postgres 16 local, sem ligação com o Supabase, só dados fictícios.
 # Uso (como root, na raiz do repositório):
 #   D=/caminho/vazio bash supabase/tests/movimentacao_epi/rodar_homologacao.sh
@@ -34,6 +34,10 @@ snap(){ $P -tA -c "select 'politicas='||(select count(*)||'/'||md5(string_agg(ta
  ||' | colunas='||(select md5(string_agg(table_name||'.'||column_name||':'||data_type,',' order by table_name,column_name)) from information_schema.columns where table_schema='public')
  ||' | dados='||md5(coalesce((select string_agg(id||'|'||tipo||'|'||status||'|'||quantidade,',' order by id) from entregas),'')||(select string_agg(id||'='||estoque,',' order by id) from epis)||(select string_agg(id||'='||estoque,',' order by id) from contrato_epis))
  ||' | entregas='||(select count(*) from entregas)"; }
+# Permissões legíveis: quem pode executar cada função da etapa (antes e depois).
+acl_legivel(){ $P -tA -c "select p.oid::regprocedure::text||'  EXECUTE: '||coalesce((select string_agg(r, ', ' order by r) from (select case when a.grantee=0 then 'PUBLIC' else a.grantee::regrole::text end r from aclexplode(p.proacl) a where a.privilege_type='EXECUTE') x), '(padrão do Postgres: PUBLIC)')||'  | SECURITY '||case when p.prosecdef then 'DEFINER' else 'INVOKER' end from pg_proc p where p.pronamespace='public'::regnamespace and p.proname in ('registrar_movimentacao_epi','empresas_do_mesmo_grupo','quantidade_baixada_da_entrega','devolver_entrega_epi','substituir_entrega_epi') order by 1"; }
+grants_legivel(){ $P -tA -c "select table_name||': '||string_agg(grantee||'='||privs, '; ' order by grantee) from (select table_name, grantee, string_agg(privilege_type, ',' order by privilege_type) privs from information_schema.role_table_grants where table_schema='public' and table_name in ('entregas','epis','contrato_epis','funcionarios','empresa_config') group by 1,2) x group by table_name order by 1"; }
+pol_legivel(){ $P -tA -c "select tablename||': '||count(*)||' políticas, md5 '||md5(string_agg(policyname||'|'||cmd||'|'||coalesce(qual,'')||'|'||coalesce(with_check,''),E'\n' order by policyname)) from pg_policies where schemaname='public' group by tablename order by 1"; }
 acl_existentes(){ $P -tA -c "select md5(string_agg(p.oid::regprocedure::text||'|'||coalesce(p.proacl::text,''),E'\n' order by p.oid::regprocedure::text)) from pg_proc p where p.pronamespace='public'::regnamespace and p.proname not in ('registrar_movimentacao_epi','empresas_do_mesmo_grupo','quantidade_baixada_da_entrega')"; }
 FALHAS=0
 confere(){ if [ "$2" = "$3" ]; then echo "PASSOU  $1  ($2)"; else echo "FALHOU  $1  (obtido: $2; esperado: $3)"; FALHAS=$((FALHAS+1)); fi; }
@@ -43,7 +47,7 @@ sessao(){ # $1 = arquivo de saída, $2 = SQL dentro da transação, $3 = segundo
   printf '%s\n' "\\set jpeg \`cat \"$D/assinatura_jpeg.txt\"\`" "\\o /dev/null" "begin;" "$como_tm" "\\o" "$2" "\\o /dev/null" "select pg_sleep($3);" "commit;" > $1.sql
   $P -tA -f $1.sql > $1.out 2>&1; }
 {
-echo "HOMOLOGAÇÃO LOCAL — MOVIMENTAÇÃO DE EPI (revisão 2) — $(date -u '+%d/%m/%Y %H:%M UTC')"
+echo "HOMOLOGAÇÃO LOCAL — MOVIMENTAÇÃO DE EPI (revisão 3) — $(date -u '+%d/%m/%Y %H:%M UTC')"
 echo "Postgres $($P -tA -c 'show server_version') descartável. Só dados fictícios. Nenhuma ligação com produção."
 echo "Arquivos: MOVIMENTACAO_EPI.sql sha256 $(sha256sum supabase/pendentes/MOVIMENTACAO_EPI.sql | cut -c1-64)"
 echo "          MOVIMENTACAO_EPI_ROLLBACK.sql sha256 $(sha256sum supabase/pendentes/MOVIMENTACAO_EPI_ROLLBACK.sql | cut -c1-64)"
@@ -55,11 +59,20 @@ confere "políticas das 5 tabelas = produção" "$F1" "64/693d14cf8e071be3da4b2c
 F2=$($P -tA -c "select md5(string_agg(proname||'|'||md5(prosrc),',' order by proname)) from pg_proc where pronamespace='public'::regnamespace and proname in ('adjust_epi_stock','restore_epi_stock','auto_substituicao_epi','sync_contrato_stock_on_entrega','reverse_contrato_stock_on_entrega_delete','resolve_contrato_target_for_entrega','entregas_preencher_codigo','calcular_codigo_verificacao','is_super_admin','is_principal','get_user_empresa_id','is_in_user_company_tree')")
 confere "12 funções de gatilho/empresa = produção" "$F2" "3173fb2786ed22d3d465c2678687391d"
 echo; echo "### 1. ANTES"; S0=$(snap); echo "$S0"; A0=$(acl_existentes)
+echo "-- permissões das funções da etapa, ANTES:"; acl_legivel | tee $D/acl0
+echo "-- GRANTs das tabelas envolvidas, ANTES:"; grants_legivel | tee $D/gr0
+echo "-- políticas RLS por tabela, ANTES:"; pol_legivel | tee $D/pol0
 echo; echo "### 2. Aplica a migration pendente"; apl supabase/pendentes/MOVIMENTACAO_EPI.sql && echo "aplicada sem erro"
 S1=$(snap); echo "$S1"
 confere "políticas RLS e GRANTs de tabela iguais" "$(echo "$S1" | grep -o 'politicas=[^|]*| grants=[^|]*')" "$(echo "$S0" | grep -o 'politicas=[^|]*| grants=[^|]*')"
 confere "permissões das funções que já existiam iguais" "$(acl_existentes)" "$A0"
 confere "dados (entregas e estoques) iguais" "$(echo "$S1" | grep -o 'dados=[^|]*')" "$(echo "$S0" | grep -o 'dados=[^|]*')"
+echo "-- permissões das funções da etapa, DEPOIS:"; acl_legivel | tee $D/acl1
+echo "-- GRANTs das tabelas envolvidas, DEPOIS:"; grants_legivel | tee $D/gr1
+echo "-- políticas RLS por tabela, DEPOIS:"; pol_legivel | tee $D/pol1
+confere "GRANTs das tabelas (lista legível) iguais" "$(md5sum < $D/gr1)" "$(md5sum < $D/gr0)"
+confere "políticas RLS por tabela (lista legível) iguais" "$(md5sum < $D/pol1)" "$(md5sum < $D/pol0)"
+confere "devolver_entrega_epi e substituir_entrega_epi com as MESMAS permissões" "$(grep -E 'devolver|substituir' $D/acl1 | md5sum)" "$(grep -E 'devolver|substituir' $D/acl0 | md5sum)"
 echo; echo "### 3. Casos: empresa, assinatura, substituição, sequências, idempotência, permissão"
 $P -f supabase/tests/movimentacao_epi/testes.sql 2>&1 | limpa | tee $D/casos.out
 N=$(grep -c "| FALHOU " $D/casos.out); FALHAS=$((FALHAS+N))
@@ -92,6 +105,28 @@ sessao $D/k4a "$(reg aaaa0000-0000-0000-0000-000000000931 entrega $B null 1 null
 sleep 0.7; sessao $D/k4b "$(reg aaaa0000-0000-0000-0000-000000000931 entrega $B null 3 null)" 0; wait
 confere "K4 a segunda foi recusada" "$(grep -c 'dados diferentes' $D/k4b.out)" "1"
 confere "K4 ficou só a primeira (quantidade 1)" "$($P -tA -c "select count(*)||'/'||max(quantidade) from entregas where chave_movimentacao='aaaa0000-0000-0000-0000-000000000931'")" "1/1"
+echo "K5: devolução × perda ao mesmo tempo sobre a mesma entrega (2 unidades)"
+sessao $D/k5o "$(reg aaaa0000-0000-0000-0000-000000000941 entrega $B null 2 null)" 0
+O5=$($P -tA -c "select id from entregas where chave_movimentacao='aaaa0000-0000-0000-0000-000000000941'")
+sessao $D/k5a "$(reg aaaa0000-0000-0000-0000-000000000942 perda $B "'$O5'" 1 "'Perdida'")" 2 &
+sleep 0.7; sessao $D/k5b "select devolver_entrega_epi('$O5', 2, current_date, 'Devolução concorrente', null);" 0; wait
+echo "   sessão A (perda 1): $(grep -v '^$' $D/k5a.out | head -1)"; echo "   sessão B (devolver 2): $(grep -o 'ERROR.*' $D/k5b.out | head -1)"
+confere "K5 a devolução esperou a perda e foi recusada (só resta 1)" "$(grep -c 'tem 1 unidade' $D/k5b.out)" "1"
+confere "K5 nenhuma devolução gravada; entrega segue ativa com a perda" "$($P -tA -c "select (select count(*) from entregas where observacao='Devolução concorrente')||'/'||(select status from entregas where id='$O5')||'/'||(select count(*) from entregas where entrega_origem_id='$O5')")" "0/ativo/1"
+echo "K6: perda × devolução ao mesmo tempo (a devolução chega primeiro)"
+sessao $D/k6o "$(reg aaaa0000-0000-0000-0000-000000000951 entrega $B null 1 null)" 0
+O6=$($P -tA -c "select id from entregas where chave_movimentacao='aaaa0000-0000-0000-0000-000000000951'")
+sessao $D/k6a "select devolver_entrega_epi('$O6', 1, current_date, 'Devolução concorrente 2', null);" 2 &
+sleep 0.7; sessao $D/k6b "$(reg aaaa0000-0000-0000-0000-000000000952 perda $B "'$O6'" 1 "'Perdida'")" 0; wait
+echo "   sessão B (perda 1): $(grep -o 'ERROR.*' $D/k6b.out | head -1)"
+confere "K6 a perda esperou a devolução e foi recusada (entrega já devolvida)" "$(grep -c 'não está mais com o trabalhador' $D/k6b.out)" "1"
+confere "K6 só a devolução ficou (1 linha, entrega devolvida, nenhuma ocorrência)" "$($P -tA -c "select (select count(*) from entregas where observacao='Devolução concorrente 2')||'/'||(select status from entregas where id='$O6')||'/'||(select count(*) from entregas where entrega_origem_id='$O6')")" "1/devolvido/0"
+echo "K7: duas devoluções ao mesmo tempo da mesma entrega"
+sessao $D/k7o "$(reg aaaa0000-0000-0000-0000-000000000961 entrega $B null 1 null)" 0
+O7=$($P -tA -c "select id from entregas where chave_movimentacao='aaaa0000-0000-0000-0000-000000000961'")
+sessao $D/k7a "select devolver_entrega_epi('$O7', 1, current_date, 'Devolução dupla', null);" 2 &
+sleep 0.7; sessao $D/k7b "select devolver_entrega_epi('$O7', 1, current_date, 'Devolução dupla', null);" 0; wait
+confere "K7 só uma devolução gravada (a outra esperou e foi recusada)" "$($P -tA -c "select count(*) from entregas where observacao='Devolução dupla'")/$(grep -c 'já foi devolvida' $D/k7b.out)" "1/1"
 echo; echo "### 5. Rollback com movimentações gravadas (deve BARRAR sem mudar nada)"
 S4=$(snap); apl supabase/pendentes/MOVIMENTACAO_EPI_ROLLBACK.sql; R=$?
 confere "rollback barrado" "$R" "3"

@@ -304,6 +304,34 @@ export function entregaAtivaParaSubstituir<T extends EntregaAtiva>(
 }
 
 /**
+ * Na substituição pela tela antiga com o descarte marcado, a linha nova já
+ * diz qual entrega ela substitui (entrega_origem_id). Assim o gatilho do
+ * banco não encerra nenhuma outra por conta própria, e substituir_entrega_epi
+ * — chamada logo depois — encontra a escolhida ainda ativa, encerra e grava o
+ * descarte. Sem descarte marcado (ou sem entrega anterior), nada é informado:
+ * o gatilho encerra UMA entrega, a mais recente do mesmo EPI (a mesma desta
+ * lista, que vem da mais nova para a mais velha).
+ */
+export function origemDaSubstituicao(entrada: {
+  tipo: string;
+  descarteMarcado: boolean;
+  entregaAntiga: { id: string } | null;
+}): string | null {
+  if (entrada.tipo !== "substituicao" || !entrada.descarteMarcado) return null;
+  return entrada.entregaAntiga?.id ?? null;
+}
+
+/**
+ * O banco ainda sem a coluna nova (antes da migration): o PostgREST responde
+ * PGRST204 ("Could not find the 'x' column"). Nesse caso a tela grava do
+ * jeito antigo, sem a coluna, e nada se perde.
+ */
+export function erroDeColunaAusente(erro: { code?: string; message?: string } | null | undefined, coluna: string): boolean {
+  if (!erro) return false;
+  return erro.code === "PGRST204" || (typeof erro.message === "string" && erro.message.includes(coluna));
+}
+
+/**
  * O descarte automático de quando o EPI novo substitui o antigo.
  *
  * O EPI antigo não volta ao estoque: ele foi substituído porque acabou,

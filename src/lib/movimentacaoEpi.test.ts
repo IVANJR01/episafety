@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   TAMANHO_MAXIMO_DA_ASSINATURA, argumentosDoRegistro, efeitoNoEstoque, epiDoEstoqueDaEmpresa, episEmPosse, hojeLocal,
-  impedimentoDoPasso, mensagemDoErro, primeiroPassoPendente, problemaDaAssinatura, rotulosDosCampos, somarBaixas,
+  impedimentoDoPasso, mensagemDoErro, primeiroPassoPendente, problemaDaAssinatura, rotulosDosCampos, somarBaixas, saldoDaEntrega,
   type Rascunho,
 } from "./movimentacaoEpi";
 
@@ -195,5 +195,13 @@ describe("estoque da empresa ativa", () => {
     expect(epiDoEstoqueDaEmpresa({ empresa_id: "matriz" }, "matriz")).toBe(true);
     expect(epiDoEstoqueDaEmpresa({ empresa_id: "matriz" }, "filial")).toBe(false);
     expect(epiDoEstoqueDaEmpresa({ empresa_id: "outra", source_epi_id: "x" }, "filial")).toBe(true);
+  });
+});
+
+describe("saldoDaEntrega", () => {
+  it("entregue menos o que já saiu; nunca negativo", () => {
+    expect(saldoDaEntrega({ id: "e", quantidade: 3 }, { e: 2 })).toBe(1);
+    expect(saldoDaEntrega({ id: "e", quantidade: 1 }, { e: 2 })).toBe(0);
+    expect(saldoDaEntrega({ id: "e", quantidade: 2 })).toBe(2);
   });
 });

@@ -11,6 +11,8 @@ import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
 import { UserX, Package, RotateCcw, Trash2, AlertTriangle, FileText, Loader2 } from "lucide-react";
 import jsPDF from "jspdf";
+import { lerBaixasDoTrabalhador } from "@/lib/movimentacoesLigadas";
+import { comSaldo, devolucaoDoDesligamento, textoDoSaldo } from "@/lib/desligamentoEpi";
 
 interface Funcionario {
   id: string;
@@ -29,8 +31,11 @@ interface EntregaAtiva {
   epi_nome: string;
   epi_ca: string | null;
   quantidade: number;
+  /** O que ainda está com o trabalhador: quantidade menos o que já saiu por substituição, perda ou dano. */
+  saldo: number;
   data: string;
   tipo: string;
+  empresa_id: string | null;
 }
 
 interface ItemBaixa {
@@ -74,7 +79,7 @@ export default function BaixaDesligamento({ open, onOpenChange, funcionario, emp
     const load = async () => {
       const { data, error } = await supabase
         .from("entregas")
-        .select("id, epi_id, quantidade, data, tipo, epis!inner(nome, ca)")
+        .select("id, epi_id, quantidade, data, tipo, empresa_id, epis!inner(nome, ca)")
         .eq("funcionario_id", funcionario.id)
         .eq("status", "ativo")
         .order("data", { ascending: false });
@@ -87,7 +92,10 @@ export default function BaixaDesligamento({ open, onOpenChange, funcionario, emp
         return;
       }
 
-      const mapped: EntregaAtiva[] = ((data || []) as any[]).map(e => ({
+      /* Saldo de cada entrega: parte dela pode já ter sido substituída,
+         perdida ou danificada pela movimentação de EPI. */
+      const baixas = await lerBaixasDoTrabalhador(funcionario.id);
+      const mapped: EntregaAtiva[] = comSaldo(((data || []) as any[]).map(e => ({
         id: e.id,
         epi_id: e.epi_id,
         epi_nome: e.epis?.nome || "EPI",
@@ -95,7 +103,8 @@ export default function BaixaDesligamento({ open, onOpenChange, funcionario, emp
         quantidade: e.quantidade,
         data: e.data,
         tipo: e.tipo,
-      }));
+        empresa_id: e.empresa_id ?? null,
+      })), baixas);
 
       setEntregas(mapped);
       setItens(mapped.map(e => ({ entrega: e, selecionado: true, acao: "retorno" })));
@@ -131,17 +140,14 @@ export default function BaixaDesligamento({ open, onOpenChange, funcionario, emp
           // Mark as devolvido + create devolução entry to restore stock
           await (supabase.from as any)("entregas").update({ status: "devolvido" }).eq("id", item.entrega.id);
 
-          // Insert a devolução record to trigger stock restoration via trigger
-          await (supabase.from as any)("entregas").insert({
-            funcionario_id: funcionario.id,
-            epi_id: item.entrega.epi_id,
-            quantidade: item.entrega.quantidade,
+          // Insert a devolução record to trigger stock restoration via trigger.
+          // Volta só o SALDO da entrega (regra em src/lib/desligamentoEpi.ts).
+          await (supabase.from as any)("entregas").insert(devolucaoDoDesligamento({
+            funcionarioId: funcionario.id,
+            entrega: item.entrega,
             data: dataDemissao,
-            tipo: "devolucao",
-            status: "devolvido",
-            observacao: "Devolução por desligamento",
-            empresa_id: (await supabase.from("entregas").select("empresa_id").eq("id", item.entrega.id).single()).data?.empresa_id,
-          });
+            empresaId: item.entrega.empresa_id,
+          }));
         } else if (item.acao === "descarte") {
           await (supabase.from as any)("entregas").update({
             status: "danificado",
@@ -249,7 +255,7 @@ export default function BaixaDesligamento({ open, onOpenChange, funcionario, emp
       x += cols[1];
       doc.text(item.entrega.epi_ca || "—", x + 2, y + 5);
       x += cols[2];
-      doc.text(String(item.entrega.quantidade), x + 2, y + 5);
+      doc.text(textoDoSaldo(item.entrega), x + 2, y + 5);
       x += cols[3];
       doc.text(acaoLabels[item.acao] || item.acao, x + 2, y + 5);
       y += 7;
@@ -366,7 +372,7 @@ export default function BaixaDesligamento({ open, onOpenChange, funcionario, emp
                           {item.entrega.epi_ca && (
                             <Badge variant="outline" className="text-[10px] shrink-0">C.A. {item.entrega.epi_ca}</Badge>
                           )}
-                          <span className="text-xs text-muted-foreground">Qtd: {item.entrega.quantidade}</span>
+                          <span className="text-xs text-muted-foreground" data-testid="saldo-desligamento">Qtd: {textoDoSaldo(item.entrega)}</span>
                         </div>
                         <p className="text-[11px] text-muted-foreground mt-0.5">
                           Entregue em {formatDate(item.entrega.data)}

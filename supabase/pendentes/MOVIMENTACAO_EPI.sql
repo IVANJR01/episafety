@@ -1,8 +1,9 @@
 -- =============================================================================
 -- MOVIMENTAÇÃO DE EPI — Entrega, Substituição, Perda e Dano num passo só
--- (revisão 2: vínculo empresa × trabalhador × estoque, assinatura em imagem,
---  baixa parcial por quantidade, gatilho de substituição sem efeito em massa,
---  chave de idempotência que confere os dados)
+-- (revisão 3: funções de apoio só respondem dentro da movimentação, devolução
+--  limitada ao saldo da entrega, gatilho da tela antiga encerrando UMA entrega;
+--  revisão 2: vínculo empresa × trabalhador × estoque, assinatura em imagem,
+--  baixa parcial por quantidade, chave de idempotência que confere os dados)
 -- =============================================================================
 --
 -- ⚠️  AGUARDANDO APROVAÇÃO. NÃO APLICAR antes do OK do responsável.
@@ -22,19 +23,30 @@
 --     contrato — é ocorrência de um EPI que já estava com o trabalhador. O
 --     resto do texto é igual ao de produção; registros antigos seguem iguais.
 --  3. Gatilho auto_substituicao_epi: deixa de marcar como "substituído" TODAS
---     as entregas ativas do trabalhador com o mesmo CA. A entrega anterior
---     passa a ser encerrada só por quem sabe qual é ela: a função nova (pela
---     entrega_origem_id, respeitando a quantidade) ou, no fluxo antigo,
---     substituir_entrega_epi (a entrega escolhida na tela). Nenhum registro
---     já gravado é alterado.
+--     as entregas ativas do trabalhador com o mesmo CA. Encerra no máximo UMA:
+--       * fluxo novo: nenhuma (quem encerra é registrar_movimentacao_epi, pela
+--         entrega_origem_id e pela quantidade);
+--       * tela antiga com a entrega anterior informada (entrega_origem_id):
+--         nenhuma (quem encerra é substituir_entrega_epi, logo depois);
+--       * tela antiga sem a anterior informada (sem internet, descarte
+--         desmarcado, aplicativo antigo em cache): a entrega ativa MAIS
+--         RECENTE do mesmo EPI (a mesma que a tela antiga escolhe) ou, se não
+--         houver, a mais recente de outro cadastro com o mesmo CA.
+--     Nenhum registro já gravado é alterado.
 --  4. Duas funções de apoio, só leitura:
 --       empresas_do_mesmo_grupo(a, b)       — as duas empresas existem e são
 --                                             da mesma matriz (matriz e filiais);
 --       quantidade_baixada_da_entrega(id)   — quanto de uma entrega já saiu por
 --                                             substituição, perda ou dano.
 --     São SECURITY DEFINER para dar a mesma resposta a qualquer usuário (a
---     conta não pode depender do que a RLS deixa cada um ver), e devolvem só
---     um sim/não e um número.
+--     conta não pode depender do que a RLS deixa cada um ver). Por isso NÃO
+--     respondem a chamada direta: só funcionam enquanto
+--     registrar_movimentacao_epi está rodando (marcador da transação que só
+--     ela liga e desliga). Chamadas pela API, recusam.
+--  4b. devolver_entrega_epi (já existe; mesma assinatura e mesmas permissões):
+--     passa a travar a entrega (FOR UPDATE), a recusar entrega que não está
+--     ativa e a recusar quantidade maior que o saldo da entrega (o entregue
+--     menos o que já saiu por substituição, perda ou dano).
 --  5. Nova função registrar_movimentacao_epi(...). SECURITY INVOKER: roda com
 --     as permissões de quem chama, então as políticas RLS de entregas, epis,
 --     funcionarios, contratos e contrato_epis continuam decidindo quem pode o
@@ -73,6 +85,13 @@ BEGIN
   IF (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.auto_substituicao_epi()'::regprocedure)
        IS DISTINCT FROM '207a76d5c0baa433a29c0fd6fa809442' THEN
     RAISE EXCEPTION 'auto_substituicao_epi mudou desde a leitura. Nada foi alterado.';
+  END IF;
+  -- Texto da migration 20261103120000 do repositório (não conferido contra
+  -- produção nesta revisão: SQL em produção não foi autorizado). Se produção
+  -- estiver diferente, a etapa para aqui sem mudar nada.
+  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.devolver_entrega_epi(uuid,integer,date,text,uuid)'::regprocedure)
+       IS DISTINCT FROM '5cd4ca709639c4479f667f558ff552a7' THEN
+    RAISE EXCEPTION 'devolver_entrega_epi está diferente do texto revisado. Nada foi alterado.';
   END IF;
   -- Retratos para a conferência final: políticas, GRANTs de tabela,
   -- permissões das funções que já existem e os dados que a etapa não pode tocar.
@@ -272,59 +291,199 @@ BEGIN
 END;
 $function$;
 
--- 4. Gatilho de substituição: nada de encerrar entregas em massa.
+-- 4. Gatilho de substituição: encerra no máximo UMA entrega, e só quando
+--    ninguém informou qual.
 CREATE OR REPLACE FUNCTION public.auto_substituicao_epi()
  RETURNS trigger
  LANGUAGE plpgsql
  SECURITY DEFINER
  SET search_path TO 'public'
 AS $function$
+DECLARE
+  v_ca TEXT;
+  v_alvo uuid;
 BEGIN
   -- Antes, toda substituição marcava como 'substituido' TODAS as entregas
-  -- ativas do trabalhador com o mesmo CA do EPI novo, inclusive as que o
-  -- técnico não escolheu. Este gatilho não encerra mais nada: a entrega
-  -- anterior é encerrada só por quem sabe qual é ela —
-  --   * fluxo novo: registrar_movimentacao_epi, pela entrega_origem_id e
-  --     respeitando a quantidade (substituição parcial deixa o resto ativo);
-  --   * fluxo antigo: substituir_entrega_epi, com a entrega escolhida na tela.
+  -- ativas do trabalhador com o mesmo CA, inclusive as que o técnico não
+  -- escolheu. Agora encerra no máximo uma, e só quando ninguém disse qual:
+  --   * fluxo novo (chave_movimentacao preenchida): quem encerra é
+  --     registrar_movimentacao_epi, pela entrega_origem_id e pela quantidade;
+  --   * tela antiga com a anterior informada (entrega_origem_id preenchida):
+  --     quem encerra é substituir_entrega_epi, chamada logo em seguida;
+  --   * tela antiga sem a anterior informada (sem internet, descarte
+  --     desmarcado, aplicativo antigo): encerra a entrega ativa mais recente
+  --     do mesmo EPI (a mesma que a tela antiga escolhe: a primeira da lista,
+  --     que vem da mais nova para a mais velha) ou, se não houver, a mais
+  --     recente de outro cadastro com o mesmo CA.
   -- Registros já gravados não são tocados.
+  IF NEW.tipo = 'substituicao'
+     AND NEW.chave_movimentacao IS NULL
+     AND NEW.entrega_origem_id IS NULL THEN
+    SELECT ca INTO v_ca FROM public.epis WHERE id = NEW.epi_id;
+
+    IF v_ca IS NOT NULL THEN
+      SELECT e.id INTO v_alvo
+        FROM public.entregas e
+       WHERE e.funcionario_id = NEW.funcionario_id
+         AND e.status = 'ativo'
+         AND e.id <> NEW.id
+         AND e.tipo <> 'devolucao'
+         AND e.epi_id IN (SELECT id FROM public.epis WHERE ca = v_ca)
+       ORDER BY (e.epi_id = NEW.epi_id) DESC, e.created_at DESC, e.id DESC
+       LIMIT 1
+       FOR UPDATE;
+
+      IF v_alvo IS NOT NULL THEN
+        UPDATE public.entregas SET status = 'substituido' WHERE id = v_alvo;
+      END IF;
+    END IF;
+  END IF;
   RETURN NEW;
 END;
 $function$;
 
--- 5. Funções de apoio (só leitura).
+-- 5. Funções de apoio (só leitura). Leem sem a RLS para dar a mesma conta a
+--    qualquer usuário; por isso só respondem dentro de
+--    registrar_movimentacao_epi, que liga o marcador da transação
+--    'episafety.movimentacao_epi' depois de conferir o usuário pela RLS e o
+--    desliga antes de terminar. Chamada direta (API ou SQL) é recusada.
 CREATE FUNCTION public.empresas_do_mesmo_grupo(_a uuid, _b uuid)
  RETURNS boolean
- LANGUAGE sql
+ LANGUAGE plpgsql
  STABLE
  SECURITY DEFINER
  SET search_path TO ''
 AS $function$
+BEGIN
+  IF coalesce(current_setting('episafety.movimentacao_epi', true), '') <> 'em_andamento' THEN
+    RAISE EXCEPTION 'Função interna da movimentação de EPI: use registrar_movimentacao_epi.'
+      USING ERRCODE = 'insufficient_privilege';
+  END IF;
   -- Verdadeiro quando as duas empresas existem e têm a mesma matriz (a
   -- própria matriz conta como raiz dela mesma). É a mesma árvore que o
   -- aplicativo usa como escopo da empresa ativa (matriz + filiais).
-  SELECT EXISTS (
+  RETURN EXISTS (
     SELECT 1
       FROM public.empresa_config a
       JOIN public.empresa_config b
         ON coalesce(b.empresa_pai_id, b.id) = coalesce(a.empresa_pai_id, a.id)
      WHERE a.id = _a AND b.id = _b
-  )
+  );
+END;
 $function$;
 
 CREATE FUNCTION public.quantidade_baixada_da_entrega(_entrega_id uuid)
  RETURNS integer
- LANGUAGE sql
+ LANGUAGE plpgsql
  STABLE
  SECURITY DEFINER
  SET search_path TO ''
 AS $function$
+BEGIN
+  IF coalesce(current_setting('episafety.movimentacao_epi', true), '') <> 'em_andamento' THEN
+    RAISE EXCEPTION 'Função interna da movimentação de EPI: use registrar_movimentacao_epi.'
+      USING ERRCODE = 'insufficient_privilege';
+  END IF;
   -- Quanto de uma entrega já saiu da posse do trabalhador por substituição,
-  -- perda ou dano registrados no fluxo de movimentação.
-  SELECT coalesce(sum(e.quantidade), 0)::integer
+  -- perda ou dano ligados a ela.
+  RETURN (SELECT coalesce(sum(e.quantidade), 0)::integer
+            FROM public.entregas e
+           WHERE e.entrega_origem_id = _entrega_id
+             AND e.tipo IN ('substituicao', 'perda', 'dano'));
+END;
+$function$;
+
+-- 5b. Devolução da tela antiga: só o saldo da entrega pode voltar.
+--     Mesmo nome, mesmos parâmetros, mesmo retorno: CREATE OR REPLACE mantém
+--     as permissões que a função já tem. Muda só o que está marcado (novo).
+CREATE OR REPLACE FUNCTION public.devolver_entrega_epi(
+  _entrega_id uuid,
+  _quantidade integer,
+  _data date,
+  _observacao text,
+  _empresa_id uuid DEFAULT NULL
+)
+RETURNS uuid
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public'
+AS $function$
+DECLARE
+  _entrega public.entregas;
+  _empresa_alvo uuid;
+  _devolucao_id uuid;
+  _baixado integer;
+  _disponivel integer;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Não autenticado';
+  END IF;
+
+  -- (novo) FOR UPDATE: a devolução e uma substituição, perda, dano ou outra
+  -- devolução sobre a mesma entrega esperam uma pela outra. A segunda já
+  -- enxerga o que a primeira gravou.
+  SELECT * INTO _entrega FROM public.entregas WHERE id = _entrega_id FOR UPDATE;
+  IF _entrega.id IS NULL THEN
+    RAISE EXCEPTION 'Entrega não encontrada';
+  END IF;
+
+  -- A função é SECURITY DEFINER, então ela ignora RLS: a permissão tem
+  -- de ser conferida aqui, na mão, ou qualquer usuário autenticado
+  -- devolveria EPI de empresa que não é dele.
+  _empresa_alvo := COALESCE(_entrega.empresa_id, _empresa_id);
+  IF NOT (public.is_super_admin(auth.uid())
+          OR public.is_principal(auth.uid())
+          OR public.is_in_user_company_tree(auth.uid(), _empresa_alvo)) THEN
+    RAISE EXCEPTION 'Sem permissão para devolver EPI desta empresa';
+  END IF;
+
+  -- Devolver duas vezes a mesma entrega creditava o EPI duas vezes no
+  -- estoque. Dava para fazer sem querer, com a tela aberta em duas abas
+  -- ou com dois toques no botão em conexão ruim.
+  IF _entrega.status = 'devolvido' THEN
+    RAISE EXCEPTION 'Esta entrega já foi devolvida';
+  END IF;
+
+  -- (novo) Só volta o que ainda está com o trabalhador. Entrega encerrada por
+  -- substituição, perda ou dano não tem o que devolver (a tela já só
+  -- oferece as ativas).
+  IF _entrega.status <> 'ativo' THEN
+    RAISE EXCEPTION 'Este EPI não está mais com o trabalhador (situação: %).', _entrega.status;
+  END IF;
+
+  IF _quantidade < 0 THEN
+    RAISE EXCEPTION 'Quantidade de devolução não pode ser negativa';
+  END IF;
+
+  -- (novo) Saldo = o que foi entregue menos o que já saiu por substituição,
+  -- perda ou dano ligados a esta entrega. Devolver mais que isso poria no
+  -- estoque peça que já tinha sido perdida, danificada ou trocada.
+  SELECT coalesce(sum(e.quantidade), 0)::integer INTO _baixado
     FROM public.entregas e
-   WHERE e.entrega_origem_id = _entrega_id
-     AND e.tipo IN ('substituicao', 'perda', 'dano')
+   WHERE e.entrega_origem_id = _entrega.id
+     AND e.tipo IN ('substituicao', 'perda', 'dano');
+  _disponivel := greatest(_entrega.quantidade - _baixado, 0);
+  IF _quantidade > _disponivel THEN
+    RAISE EXCEPTION 'O trabalhador tem % unidade(s) desta entrega ainda com ele; não dá para devolver %.',
+      _disponivel, _quantidade;
+  END IF;
+
+  -- funcionario_id e epi_id saem da entrega, não do que o navegador
+  -- mandou: é a devolução DESTA entrega, e ninguém de fora escolhe isso.
+  INSERT INTO public.entregas (
+    funcionario_id, epi_id, quantidade, data, tipo, status,
+    observacao, empresa_id, created_by
+  ) VALUES (
+    _entrega.funcionario_id, _entrega.epi_id, _quantidade, _data,
+    'devolucao'::public.tipo_entrega, 'devolvido'::public.status_entrega,
+    _observacao, _empresa_alvo, auth.uid()
+  )
+  RETURNING id INTO _devolucao_id;
+
+  UPDATE public.entregas SET status = 'devolvido'::public.status_entrega WHERE id = _entrega_id;
+
+  RETURN _devolucao_id;
+END;
 $function$;
 
 -- 6. A função que grava a movimentação inteira de uma vez.
@@ -391,6 +550,11 @@ BEGIN
     END IF;
     RAISE EXCEPTION 'Esta chave de movimentação já foi usada em outra operação, com dados diferentes. Nada foi gravado.';
   END IF;
+
+  -- Liga o marcador que deixa as funções de apoio responderem. Vale só
+  -- nesta transação e é desligado no fim; se algo der erro, o Postgres
+  -- desfaz junto com o resto.
+  PERFORM set_config('episafety.movimentacao_epi', 'em_andamento', true);
 
   -- 2. Dados básicos.
   IF _tipo IS NULL OR _tipo NOT IN ('entrega', 'substituicao', 'perda', 'dano') THEN
@@ -550,6 +714,7 @@ BEGIN
      WHERE id = _origem.id;
   END IF;
 
+  PERFORM set_config('episafety.movimentacao_epi', '', true);
   RETURN _novo;
 END;
 $function$;
@@ -601,9 +766,24 @@ BEGIN
     RAISE EXCEPTION 'Texto novo de reverse_contrato_stock_on_entrega_delete não confere. Tudo desfeito.';
   END IF;
   IF (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.auto_substituicao_epi()'::regprocedure)
-       IS DISTINCT FROM '3bbd1e4bb7f22110562442aa599cb97a' THEN
+       IS DISTINCT FROM 'd405ad95c2f1297a35b7916a4f8122a3' THEN
     RAISE EXCEPTION 'Texto novo de auto_substituicao_epi não confere. Tudo desfeito.';
   END IF;
+  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.devolver_entrega_epi(uuid,integer,date,text,uuid)'::regprocedure)
+       IS DISTINCT FROM '57cf2ec21a64cb9621b0074fd85f3ab7' THEN
+    RAISE EXCEPTION 'Texto novo de devolver_entrega_epi não confere. Tudo desfeito.';
+  END IF;
+  -- As funções de apoio não respondem fora de registrar_movimentacao_epi.
+  BEGIN
+    PERFORM public.quantidade_baixada_da_entrega(NULL);
+    RAISE EXCEPTION 'quantidade_baixada_da_entrega respondeu a chamada direta. Tudo desfeito.';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    PERFORM public.empresas_do_mesmo_grupo(NULL, NULL);
+    RAISE EXCEPTION 'empresas_do_mesmo_grupo respondeu a chamada direta. Tudo desfeito.';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
   IF has_function_privilege('anon', 'public.registrar_movimentacao_epi(uuid,text,uuid,uuid,uuid,uuid,integer,date,text,uuid,text,text)', 'EXECUTE')
   OR has_function_privilege('anon', 'public.empresas_do_mesmo_grupo(uuid,uuid)', 'EXECUTE')
   OR has_function_privilege('anon', 'public.quantidade_baixada_da_entrega(uuid)', 'EXECUTE') THEN

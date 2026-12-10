@@ -1,6 +1,7 @@
 -- =============================================================================
--- DESFAZ a MOVIMENTAÇÃO DE EPI (revisão 2) — volta os três gatilhos ao texto
--- de 10/12/2026, apaga as três funções novas e as duas colunas novas.
+-- DESFAZ a MOVIMENTAÇÃO DE EPI (revisão 3) — volta os três gatilhos ao texto
+-- de 10/12/2026 e devolver_entrega_epi ao texto da migration 20261103120000,
+-- apaga as três funções novas e as duas colunas novas.
 --
 -- ⚠️  Só usar em emergência e com autorização.
 -- ⚠️  As colunas só saem se NENHUMA linha as usou. Se já houver movimentação
@@ -27,8 +28,10 @@ BEGIN
   OR (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.reverse_contrato_stock_on_entrega_delete()'::regprocedure)
        IS DISTINCT FROM '1faff9cf53ddb9dd4008d153ea5089a8'
   OR (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.auto_substituicao_epi()'::regprocedure)
-       IS DISTINCT FROM '3bbd1e4bb7f22110562442aa599cb97a' THEN
-    RAISE EXCEPTION 'Os gatilhos não estão como a etapa deixou. Nada foi alterado.';
+       IS DISTINCT FROM 'd405ad95c2f1297a35b7916a4f8122a3'
+  OR (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.devolver_entrega_epi(uuid,integer,date,text,uuid)'::regprocedure)
+       IS DISTINCT FROM '57cf2ec21a64cb9621b0074fd85f3ab7' THEN
+    RAISE EXCEPTION 'Os gatilhos ou a devolução não estão como a etapa deixou. Nada foi alterado.';
   END IF;
   IF to_regprocedure('public.registrar_movimentacao_epi(uuid,text,uuid,uuid,uuid,uuid,integer,date,text,uuid,text,text)') IS NULL
   OR to_regprocedure('public.empresas_do_mesmo_grupo(uuid,uuid)') IS NULL
@@ -46,6 +49,9 @@ BEGIN
   PERFORM set_config('rb.grants', (SELECT md5(string_agg(table_schema||'.'||table_name||'|'||grantee||'|'||privilege_type, E'\n'
       ORDER BY table_schema, table_name, grantee, privilege_type))
       FROM information_schema.role_table_grants WHERE table_schema IN ('public','storage')), true);
+  PERFORM set_config('rb.acl_funcoes', (SELECT md5(string_agg(p.oid::regprocedure::text||'|'||coalesce(p.proacl::text, ''), E'\n'
+      ORDER BY p.oid::regprocedure::text)) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace
+      AND p.proname NOT IN ('registrar_movimentacao_epi', 'empresas_do_mesmo_grupo', 'quantidade_baixada_da_entrega')), true);
 END $$;
 
 -- Os gatilhos voltam ANTES das colunas saírem: o texto novo cita entrega_origem_id.
@@ -232,6 +238,73 @@ BEGIN
 END;
 $function$;
 
+-- devolver_entrega_epi volta ao texto da migration 20261103120000 (permissões
+-- mantidas: CREATE OR REPLACE não mexe nelas).
+CREATE OR REPLACE FUNCTION public.devolver_entrega_epi(
+  _entrega_id uuid,
+  _quantidade integer,
+  _data date,
+  _observacao text,
+  _empresa_id uuid DEFAULT NULL
+)
+RETURNS uuid
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public'
+AS $function$
+DECLARE
+  _entrega public.entregas;
+  _empresa_alvo uuid;
+  _devolucao_id uuid;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Não autenticado';
+  END IF;
+
+  SELECT * INTO _entrega FROM public.entregas WHERE id = _entrega_id;
+  IF _entrega.id IS NULL THEN
+    RAISE EXCEPTION 'Entrega não encontrada';
+  END IF;
+
+  -- A função é SECURITY DEFINER, então ela ignora RLS: a permissão tem
+  -- de ser conferida aqui, na mão, ou qualquer usuário autenticado
+  -- devolveria EPI de empresa que não é dele.
+  _empresa_alvo := COALESCE(_entrega.empresa_id, _empresa_id);
+  IF NOT (public.is_super_admin(auth.uid())
+          OR public.is_principal(auth.uid())
+          OR public.is_in_user_company_tree(auth.uid(), _empresa_alvo)) THEN
+    RAISE EXCEPTION 'Sem permissão para devolver EPI desta empresa';
+  END IF;
+
+  -- Devolver duas vezes a mesma entrega creditava o EPI duas vezes no
+  -- estoque. Dava para fazer sem querer, com a tela aberta em duas abas
+  -- ou com dois toques no botão em conexão ruim.
+  IF _entrega.status = 'devolvido' THEN
+    RAISE EXCEPTION 'Esta entrega já foi devolvida';
+  END IF;
+
+  IF _quantidade < 0 THEN
+    RAISE EXCEPTION 'Quantidade de devolução não pode ser negativa';
+  END IF;
+
+  -- funcionario_id e epi_id saem da entrega, não do que o navegador
+  -- mandou: é a devolução DESTA entrega, e ninguém de fora escolhe isso.
+  INSERT INTO public.entregas (
+    funcionario_id, epi_id, quantidade, data, tipo, status,
+    observacao, empresa_id, created_by
+  ) VALUES (
+    _entrega.funcionario_id, _entrega.epi_id, _quantidade, _data,
+    'devolucao'::public.tipo_entrega, 'devolvido'::public.status_entrega,
+    _observacao, _empresa_alvo, auth.uid()
+  )
+  RETURNING id INTO _devolucao_id;
+
+  UPDATE public.entregas SET status = 'devolvido'::public.status_entrega WHERE id = _entrega_id;
+
+  RETURN _devolucao_id;
+END;
+$function$;
+
 DROP FUNCTION public.registrar_movimentacao_epi(uuid,text,uuid,uuid,uuid,uuid,integer,date,text,uuid,text,text);
 DROP FUNCTION public.quantidade_baixada_da_entrega(uuid);
 DROP FUNCTION public.empresas_do_mesmo_grupo(uuid,uuid);
@@ -246,8 +319,14 @@ BEGIN
   OR (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.reverse_contrato_stock_on_entrega_delete()'::regprocedure)
        IS DISTINCT FROM '155f9c4944afd8ea38102653530bd979'
   OR (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.auto_substituicao_epi()'::regprocedure)
-       IS DISTINCT FROM '207a76d5c0baa433a29c0fd6fa809442' THEN
-    RAISE EXCEPTION 'Rollback não reproduziu o texto original dos gatilhos. Tudo desfeito.';
+       IS DISTINCT FROM '207a76d5c0baa433a29c0fd6fa809442'
+  OR (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.devolver_entrega_epi(uuid,integer,date,text,uuid)'::regprocedure)
+       IS DISTINCT FROM '5cd4ca709639c4479f667f558ff552a7' THEN
+    RAISE EXCEPTION 'Rollback não reproduziu o texto original dos gatilhos e da devolução. Tudo desfeito.';
+  END IF;
+  IF current_setting('rb.acl_funcoes', true) IS DISTINCT FROM (SELECT md5(string_agg(p.oid::regprocedure::text||'|'||coalesce(p.proacl::text, ''), E'\n'
+      ORDER BY p.oid::regprocedure::text)) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace) THEN
+    RAISE EXCEPTION 'Permissão de alguma função existente mudou. Tudo desfeito.';
   END IF;
   IF current_setting('rb.dados', true) IS DISTINCT FROM md5(
       coalesce((SELECT string_agg(id::text||'|'||tipo::text||'|'||status::text||'|'||quantidade, ',' ORDER BY id) FROM public.entregas), '') || '#' ||

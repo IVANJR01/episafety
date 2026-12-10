@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   previsaoDeEstoque, usoRealPorEpi, trocasRapidas, porDiaDaSemana, porHoraDoDia, filtrar,
-  diasEntre, dataIso, type MovimentoEpi,
+  diasEntre, dataIso, semOcorrencias, type MovimentoEpi,
 } from "./analiseEpi";
 
 const HOJE = "2026-11-23";
@@ -121,5 +121,32 @@ describe("filtros", () => {
   });
   it("diasEntre", () => {
     expect(diasEntre("2026-02-27", "2026-03-01")).toBe(2);
+  });
+});
+
+describe("semOcorrencias — perda e dano da movimentação não são saída de estoque", () => {
+  // Entrega de 2 botinas; 1 perdida (ocorrência ligada à entrega) e depois
+  // substituída por 1 nova. Saíram do estoque 3 botinas, não 4.
+  const movs = [
+    { ...mov({ epi_id: "bota", quantidade: 2, data: "2026-11-10" }), id: "e1" },
+    { ...mov({ epi_id: "bota", quantidade: 1, data: "2026-11-12", tipo: "perda" }), id: "p1" },
+    { ...mov({ epi_id: "bota", quantidade: 1, data: "2026-11-12", tipo: "substituicao" }), id: "s1" },
+    { ...mov({ epi_id: "bota", quantidade: 1, data: "2026-11-12", tipo: "perda" }), id: "antiga" }, // perda antiga, sem vínculo
+  ];
+  const epis = [{ id: "bota", nome: "Bota", estoque: 30 }];
+
+  it("tira só as ocorrências ligadas; a perda antiga (sem vínculo) continua contando", () => {
+    expect(semOcorrencias(movs, new Set(["p1"])).map((m) => m.id)).toEqual(["e1", "s1", "antiga"]);
+  });
+
+  it("o painel passa a contar a saída certa (2 + 1 + perda antiga 1 = 4, e não 5)", () => {
+    const antes = previsaoDeEstoque(epis, movs, HOJE, 90)[0].consumo;
+    const depois = previsaoDeEstoque(epis, semOcorrencias(movs, new Set(["p1"])), HOJE, 90)[0].consumo;
+    expect(antes).toBe(5);
+    expect(depois).toBe(4);
+  });
+
+  it("sem a lista (antes da migration ou sem internet), nada muda", () => {
+    expect(semOcorrencias(movs, new Set())).toBe(movs);
   });
 });

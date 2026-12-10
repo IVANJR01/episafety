@@ -532,6 +532,77 @@ $function$;
 REVOKE EXECUTE ON FUNCTION public.substituir_entrega_epi(uuid, date, text, uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.substituir_entrega_epi(uuid, date, text, uuid) TO authenticated;
 
+-- Devolução da tela antiga, com o texto da migration do repositório
+-- (supabase/migrations/20261103120000_devolucao_epi_atomica.sql). A migration
+-- pendente confere o md5 deste texto antes de trocá-lo; se produção estiver
+-- diferente, ela para sem mudar nada.
+CREATE OR REPLACE FUNCTION public.devolver_entrega_epi(
+  _entrega_id uuid,
+  _quantidade integer,
+  _data date,
+  _observacao text,
+  _empresa_id uuid DEFAULT NULL
+)
+RETURNS uuid
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public'
+AS $function$
+DECLARE
+  _entrega public.entregas;
+  _empresa_alvo uuid;
+  _devolucao_id uuid;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Não autenticado';
+  END IF;
+
+  SELECT * INTO _entrega FROM public.entregas WHERE id = _entrega_id;
+  IF _entrega.id IS NULL THEN
+    RAISE EXCEPTION 'Entrega não encontrada';
+  END IF;
+
+  -- A função é SECURITY DEFINER, então ela ignora RLS: a permissão tem
+  -- de ser conferida aqui, na mão, ou qualquer usuário autenticado
+  -- devolveria EPI de empresa que não é dele.
+  _empresa_alvo := COALESCE(_entrega.empresa_id, _empresa_id);
+  IF NOT (public.is_super_admin(auth.uid())
+          OR public.is_principal(auth.uid())
+          OR public.is_in_user_company_tree(auth.uid(), _empresa_alvo)) THEN
+    RAISE EXCEPTION 'Sem permissão para devolver EPI desta empresa';
+  END IF;
+
+  -- Devolver duas vezes a mesma entrega creditava o EPI duas vezes no
+  -- estoque. Dava para fazer sem querer, com a tela aberta em duas abas
+  -- ou com dois toques no botão em conexão ruim.
+  IF _entrega.status = 'devolvido' THEN
+    RAISE EXCEPTION 'Esta entrega já foi devolvida';
+  END IF;
+
+  IF _quantidade < 0 THEN
+    RAISE EXCEPTION 'Quantidade de devolução não pode ser negativa';
+  END IF;
+
+  -- funcionario_id e epi_id saem da entrega, não do que o navegador
+  -- mandou: é a devolução DESTA entrega, e ninguém de fora escolhe isso.
+  INSERT INTO public.entregas (
+    funcionario_id, epi_id, quantidade, data, tipo, status,
+    observacao, empresa_id, created_by
+  ) VALUES (
+    _entrega.funcionario_id, _entrega.epi_id, _quantidade, _data,
+    'devolucao'::public.tipo_entrega, 'devolvido'::public.status_entrega,
+    _observacao, _empresa_alvo, auth.uid()
+  )
+  RETURNING id INTO _devolucao_id;
+
+  UPDATE public.entregas SET status = 'devolvido'::public.status_entrega WHERE id = _entrega_id;
+
+  RETURN _devolucao_id;
+END;
+$function$;
+REVOKE EXECUTE ON FUNCTION public.devolver_entrega_epi(uuid, integer, date, text, uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.devolver_entrega_epi(uuid, integer, date, text, uuid) TO authenticated;
+
 -- Os 7 gatilhos de produção.
 CREATE TRIGGER audit_entregas AFTER INSERT OR DELETE OR UPDATE ON public.entregas FOR EACH ROW EXECUTE FUNCTION audit_trigger();
 CREATE TRIGGER on_entrega_created AFTER INSERT ON public.entregas FOR EACH ROW EXECUTE FUNCTION adjust_epi_stock();

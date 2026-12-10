@@ -1,3 +1,4 @@
+import { saldoDaLinha } from "@/lib/fichaEpiLinhas";
 import jsPDF from "jspdf";
 import { encaixar } from "@/lib/assinaturaDeitada";
 import { dataHoraComSegundos } from "./codigoAssinatura";
@@ -26,6 +27,8 @@ interface EntregaItem {
   data: string;
   created_at: string;
   quantidade: number;
+  /** Saldo com o trabalhador quando parte da entrega já saiu (movimentação de EPI). */
+  em_posse?: number | null;
   epi_nome: string;
   epi_ca: string | null;
   epi_descricao: string | null;
@@ -403,8 +406,17 @@ export function gerarFichaEPI(data: FichaData) {
     }
     x += colWidths[1];
 
-    // Qtde
-    doc.text(String(entrega.quantidade), x + colWidths[2] / 2, y + ROW_H / 2 + 1, { align: "center" });
+    // Qtde — e, se parte da entrega já saiu (substituição, perda ou dano),
+    // o saldo que ainda está com o trabalhador, em letra menor embaixo.
+    const saldo = saldoDaLinha(entrega);
+    if (saldo) {
+      doc.text(String(entrega.quantidade), x + colWidths[2] / 2, y + ROW_H / 2 - 1, { align: "center" });
+      doc.setFontSize(5.5);
+      doc.text(saldo, x + colWidths[2] / 2, y + ROW_H / 2 + 3, { align: "center" });
+      doc.setFontSize(7);
+    } else {
+      doc.text(String(entrega.quantidade), x + colWidths[2] / 2, y + ROW_H / 2 + 1, { align: "center" });
+    }
     x += colWidths[2];
 
     // Equipamento

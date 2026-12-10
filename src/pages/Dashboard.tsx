@@ -16,6 +16,8 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { EmptyState } from "@/components/ui/empty-state";
 import { resolveResponsavelName } from "@/lib/userResolver";
 import AnaliseEpi from "@/components/dashboard/AnaliseEpi";
+import { lerOcorrenciasSemSaida } from "@/lib/movimentacoesLigadas";
+import { semOcorrencias } from "@/lib/analiseEpi";
 
 const MotionCard = motion.create(Card);
 
@@ -219,6 +221,20 @@ export default function Dashboard() {
     return list.filter(e => e && e.empresa_id && companyTreeIds.has(e.empresa_id));
   }, [allEntregas, empresaId, companyTreeIds]);
 
+  /*
+   * Perdas e danos da movimentação de EPI (ligados a uma entrega anterior)
+   * não tiram nada do estoque: o EPI já estava com o trabalhador. Nas contas
+   * de saída e consumo eles saem, senão a mesma peça conta duas vezes. Antes
+   * da migration (ou sem internet) a lista vem vazia e tudo fica como era.
+   */
+  const [ocorrenciasSemSaida, setOcorrenciasSemSaida] = useState<Set<string>>(() => new Set());
+  useEffect(() => {
+    let vivo = true;
+    void lerOcorrenciasSemSaida().then((ids) => { if (vivo) setOcorrenciasSemSaida(ids); });
+    return () => { vivo = false; };
+  }, [empresaScopeKey]);
+  const saidas = useMemo(() => semOcorrencias(entregas, ocorrenciasSemSaida), [entregas, ocorrenciasSemSaida]);
+
   useEffect(() => {
     let cancelled = false;
     const creatorIds = Array.from(new Set(
@@ -392,7 +408,7 @@ export default function Dashboard() {
     });
 
     // 2) Direct deliveries for EPIs NOT managed through contracts
-    entregas.filter(e => saidaTypes.has(e.tipo) && !epiIdsInContracts.has(e.epi_id)).forEach(e => {
+    saidas.filter(e => saidaTypes.has(e.tipo) && !epiIdsInContracts.has(e.epi_id)).forEach(e => {
       const epi = epis.find(ep => ep.id === e.epi_id);
       const valor = (Number(epi?.valor) || 0) * e.quantidade;
       const mes = e.data?.substring(0, 7);
@@ -417,7 +433,7 @@ export default function Dashboard() {
       saida: Number(mesesSaida[mes].toFixed(2)),
       estoque: Number(valorEstoqueAtual.toFixed(2)),
     }));
-  }, [entregas, epis, valorEstoqueAtual, movimentacoes, contratoEpis]);
+  }, [saidas, epis, valorEstoqueAtual, movimentacoes, contratoEpis]);
 
   // Pareto de Consumo (baseado em entregas reais + saídas genéricas)
   const { consumoChartData, totalConsumoValor } = useMemo(() => {
@@ -542,12 +558,12 @@ export default function Dashboard() {
   const CHART_COLORS_SAIDA = ["hsl(0, 72%, 51%)", "hsl(24, 95%, 53%)", "hsl(346, 77%, 50%)", "hsl(0, 72%, 65%)"];
 
   const { mediaMensalEPI, mesesOrdenados } = useMemo(() => {
-    if (entregas.length === 0) return { mediaMensalEPI: [], mesesOrdenados: [] as string[] };
+    if (saidas.length === 0) return { mediaMensalEPI: [], mesesOrdenados: [] as string[] };
 
     const mesesSet = new Set<string>();
     const consumoPorEpi: Record<string, Record<string, number>> = {};
 
-    entregas.forEach(e => {
+    saidas.forEach(e => {
       const mes = e.data?.substring(0, 7);
       if (!mes) return;
       mesesSet.add(mes);
@@ -581,7 +597,7 @@ export default function Dashboard() {
       .sort((a, b) => b.media - a.media);
 
     return { mediaMensalEPI: items, mesesOrdenados };
-  }, [entregas, epis, estoqueConsolidadoPorEpi]);
+  }, [saidas, epis, estoqueConsolidadoPorEpi]);
 
   const { valorSaida, totalTransferencias } = useMemo(() => {
     // 1) Contract-based exits: entries into contracts = exits from matriz
@@ -595,14 +611,14 @@ export default function Dashboard() {
     const epiIdsInContracts = new Set(contratoEpis.map(ce => ce.epi_id));
     const saidaTypes = new Set(["entrega", "troca", "substituicao", "perda", "dano"]);
     let directCount = 0;
-    entregas.filter(e => saidaTypes.has(e.tipo) && !epiIdsInContracts.has(e.epi_id)).forEach(e => {
+    saidas.filter(e => saidaTypes.has(e.tipo) && !epiIdsInContracts.has(e.epi_id)).forEach(e => {
       const epi = epis.find(ep => ep.id === e.epi_id);
       valorTotal += (epi?.valor || 0) * e.quantidade;
       directCount++;
     });
 
     return { valorSaida: valorTotal, totalTransferencias: entradasContratos.length + directCount };
-  }, [movimentacoes, epis, entregas, contratoEpis]);
+  }, [movimentacoes, epis, saidas, contratoEpis]);
 
   // Entregas por responsável (usuário que registrou a entrega)
   const entregasPorResponsavel = useMemo(() => {
@@ -1399,7 +1415,7 @@ export default function Dashboard() {
 
       {/* Previsão de estoque, tempo de uso real e quando se entrega mais. */}
       <motion.div variants={fadeUp} custom={10}>
-        <AnaliseEpi epis={epis} entregas={entregas} funcionarios={funcionarios} />
+        <AnaliseEpi epis={epis} entregas={saidas} funcionarios={funcionarios} />
       </motion.div>
     </motion.div>
   );

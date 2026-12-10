@@ -222,3 +222,29 @@ describe("ficha de EPI — numeração das páginas", () => {
     }
   });
 });
+
+describe("ficha de EPI — saldo da entrega com baixa parcial (movimentação de EPI)", () => {
+  const ficha = (em_posse: number | null) => trechosDoPdf(new Uint8Array(gerarFichaEPI({
+    empresa: { nome: "EMPRESA", cnpj: null, endereco: null, logo_url: null },
+    funcionario: { nome: "FULANO", cargo: null, setor: null, cpf: null, matricula: null, data_admissao: null },
+    entregas: [{
+      id: "abc", data: "2026-09-09", created_at: "2026-09-09T09:12:07.000Z",
+      quantidade: 2, em_posse, epi_nome: "BOTINA", epi_ca: "18190", epi_descricao: null,
+      epi_validade: null, observacao: null, tipo: "entrega", status: "ativo",
+      data_devolucao: null, assinatura_colaborador: "BIOMETRIA_DIGITAL",
+    }],
+    fotosBase64: new Map(),
+    codigosAssinatura: [CODIGO],
+  }).output("arraybuffer")));
+
+  it("entrega de 2 com 1 já perdida: imprime 2 e, embaixo, o saldo (1 c/ ele)", () => {
+    const t = ficha(1);
+    expect(t).toContain("2");
+    expect(t).toContain("1 c/ ele");
+  });
+
+  it("sem baixa parcial, a coluna fica como sempre (só a quantidade)", () => {
+    expect(ficha(null).some((s) => s.includes("c/ ele"))).toBe(false);
+    expect(ficha(2).some((s) => s.includes("c/ ele"))).toBe(false);
+  });
+});

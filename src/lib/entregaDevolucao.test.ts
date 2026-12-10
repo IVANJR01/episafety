@@ -324,3 +324,28 @@ describe("acrescentar observação", () => {
     expect(acrescentarObservacao("   ", "Só a nova")).toBe("Só a nova");
   });
 });
+
+describe("devolução limitada ao saldo da entrega (movimentação de EPI)", () => {
+  const plano = (disponivel?: number, destino: "estoque" | "descarte" = "estoque") =>
+    planejarDevolucao({ entrega: ENTREGA, destino, disponivel, hoje: "2026-12-10" });
+
+  it("devolução depois de perda/dano/substituição parcial: volta só o saldo", () => {
+    expect(plano(1).registro.quantidade).toBe(1); // entrega de 3, saíram 2
+  });
+
+  it("devolução integral do saldo restante", () => {
+    expect(plano(3).registro.quantidade).toBe(3);
+  });
+
+  it("nunca mais que a quantidade da entrega, mesmo com saldo informado errado", () => {
+    expect(plano(9).registro.quantidade).toBe(3);
+  });
+
+  it("descarte continua zero", () => {
+    expect(plano(1, "descarte").registro.quantidade).toBe(0);
+  });
+
+  it("sem saldo informado (antes da migration), vale a quantidade inteira, como antes", () => {
+    expect(plano(undefined).registro.quantidade).toBe(3);
+  });
+});
