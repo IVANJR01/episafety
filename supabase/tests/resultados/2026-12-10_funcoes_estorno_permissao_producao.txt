@@ -1,0 +1,119 @@
+Leitura em produção — SOMENTE catálogo (definições de função), autorizada na revisão 5
+Projeto: estmuducawmftvpbeutm   Data: 10/12/2026
+Autorização: "Autorizo consultar exclusivamente: definição de has_permission; definição de
+estornar_devolucao_epi; metadados estritamente necessários para identificar assinatura e
+permissões dessas funções." Nenhum dado de trabalhador, empresa, usuário, estoque ou
+movimentação foi lido. Nenhuma função de negócio foi executada. Nada foi gravado.
+
+Consulta executada (uma única, só leitura de pg_proc/pg_namespace):
+
+SELECT p.oid::regprocedure::text AS assinatura, p.prosecdef AS security_definer,
+       p.provolatile AS volatilidade, p.proconfig AS config,
+       pg_get_userbyid(p.proowner) AS dono, p.proacl::text AS permissoes,
+       md5(p.prosrc) AS md5_corpo, pg_get_functiondef(p.oid) AS definicao
+  FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+ WHERE n.nspname = 'public' AND p.proname IN ('has_permission','estornar_devolucao_epi')
+ ORDER BY 1;
+
+Resultado (2 linhas):
+
+------------------------------------------------------------------------------
+1) estornar_devolucao_epi(uuid,uuid,text,text,integer)
+   security_definer = true | volatilidade = v | config = {search_path=public} | dono = postgres
+   permissoes = {postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}
+   md5_corpo  = 8ae34ff7880c36c0eaae2be0f5478a15
+
+CREATE OR REPLACE FUNCTION public.estornar_devolucao_epi(_devolucao_id uuid, _entrega_origem_id uuid, _status_restaurado text, _observacao_origem text, _novo_estoque integer DEFAULT NULL::integer)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  _devolucao public.entregas;
+  _origem public.entregas;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Não autenticado';
+  END IF;
+
+  SELECT * INTO _devolucao FROM public.entregas WHERE id = _devolucao_id;
+  IF _devolucao.id IS NULL THEN
+    RAISE EXCEPTION 'Devolução não encontrada';
+  END IF;
+
+  SELECT * INTO _origem FROM public.entregas WHERE id = _entrega_origem_id;
+  IF _origem.id IS NULL THEN
+    RAISE EXCEPTION 'Entrega de origem não encontrada';
+  END IF;
+
+  IF NOT (public.is_super_admin(auth.uid())
+          OR public.is_principal(auth.uid())
+          OR public.is_in_user_company_tree(auth.uid(), COALESCE(_devolucao.empresa_id, _origem.empresa_id))) THEN
+    RAISE EXCEPTION 'Sem permissão para desfazer devolução desta empresa';
+  END IF;
+
+  IF _devolucao.tipo <> 'devolucao' THEN
+    RAISE EXCEPTION 'O registro informado não é uma devolução';
+  END IF;
+
+  IF _origem.funcionario_id <> _devolucao.funcionario_id
+     OR _origem.epi_id <> _devolucao.epi_id THEN
+    RAISE EXCEPTION 'A entrega de origem não corresponde a esta devolução';
+  END IF;
+
+  UPDATE public.entregas
+     SET status = _status_restaurado::public.status_entrega,
+         observacao = _observacao_origem
+   WHERE id = _entrega_origem_id;
+
+  DELETE FROM public.entregas WHERE id = _devolucao_id;
+
+  IF _novo_estoque IS NOT NULL THEN
+    UPDATE public.epis
+       SET estoque = GREATEST(_novo_estoque, 0)
+     WHERE id = _devolucao.epi_id;
+  END IF;
+END;
+$function$
+
+------------------------------------------------------------------------------
+2) has_permission(uuid,text)
+   security_definer = true | volatilidade = s | config = {search_path=public} | dono = postgres
+   permissoes = {=X/postgres,postgres=X/postgres,anon=X/postgres,authenticated=X/postgres,service_role=X/postgres}
+   md5_corpo  = fff5dd1e80db2cac04688067d285e2a2
+
+CREATE OR REPLACE FUNCTION public.has_permission(_user_id uuid, _permission text)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+  SELECT
+    public.is_super_admin(_user_id)
+    OR public.is_principal(_user_id)
+    OR EXISTS (
+      SELECT 1
+      FROM public.usuarios_liberados u
+      WHERE u.email = (SELECT email FROM auth.users WHERE id = _user_id)
+        AND COALESCE(u.ativo, true) = true
+        AND (
+          _permission = ANY(u.modulos_permitidos)
+          OR split_part(_permission, ':', 1) = ANY(u.modulos_permitidos)
+        )
+    )
+$function$
+
+------------------------------------------------------------------------------
+Comparação com o repositório
+- estornar_devolucao_epi: a lógica é a mesma de
+  supabase/migrations/20261103120000_devolucao_epi_atomica.sql; a de produção não tem
+  os comentários (por isso o md5 do corpo é outro). A migration da revisão 5 confere o
+  md5 de PRODUÇÃO (8ae34ff7...) e para sem mudar nada se for diferente. O ambiente de
+  homologação passa a instalar exatamente este texto.
+- has_permission: igual, em lógica e texto, à de
+  supabase/migrations/20260623235300_6774ac05-bab2-42e9-900a-5bc291a4f7fe.sql.
+  Atenção: is_principal libera em QUALQUER empresa; na política funcionarios_rh_select_v3
+  isso é limitado pelo "AND is_in_user_company_tree(auth.uid(), empresa_id)".
+  O ambiente de homologação passa a usar esta definição real (deixa de ser simulada).
+- Observação (não alterado, fora do escopo): has_permission tem EXECUTE para PUBLIC e anon.

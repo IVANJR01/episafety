@@ -12,6 +12,9 @@
 \set tf '\'11111111-0000-0000-0000-000000000005\''
 \set pm '\'11111111-0000-0000-0000-000000000006\''
 \set py '\'11111111-0000-0000-0000-000000000007\''
+\set rh '\'11111111-0000-0000-0000-000000000008\''
+\set rhi '\'11111111-0000-0000-0000-000000000009\''
+\set rhs '\'11111111-0000-0000-0000-000000000010\''
 \set M '\'00000000-0000-0000-0000-00000000000a\''
 \set F '\'00000000-0000-0000-0000-00000000000f\''
 \set G '\'00000000-0000-0000-0000-00000000000e\''
@@ -99,6 +102,13 @@ CREATE FUNCTION pg_temp.subst(u uuid, entrega uuid, obs text DEFAULT 'Descarte p
 -- Baixa por desligamento (baixar_epis_desligamento), como o usuário dado.
 CREATE FUNCTION pg_temp.desl(u uuid, func uuid, itens text) RETURNS text LANGUAGE sql AS $$
   SELECT pg_temp.como(u, format('SELECT public.baixar_epis_desligamento(%L, current_date, %L::jsonb)::text', func, itens)) $$;
+-- Estorno de devolução (estornar_devolucao_epi), como o usuário dado. Os três
+-- últimos parâmetros são os que a tela antiga mandava (o banco os ignora).
+CREATE FUNCTION pg_temp.estorno(u uuid, dev uuid, origem uuid, st text DEFAULT NULL, obs text DEFAULT NULL, novo int DEFAULT NULL) RETURNS text LANGUAGE sql AS $$
+  SELECT pg_temp.como(u, format('SELECT public.estornar_devolucao_epi(%L, %L, %L, %L, %s)::text', dev, origem, st, obs, coalesce(novo::text, 'NULL'))) $$;
+-- A n-ésima devolução ligada a uma entrega (ordem de gravação).
+CREATE FUNCTION pg_temp.devn(origem uuid, n int) RETURNS uuid LANGUAGE sql AS $$
+  SELECT id FROM entregas WHERE entrega_origem_id = origem AND tipo = 'devolucao' ORDER BY created_at, id OFFSET n - 1 LIMIT 1 $$;
 -- Retrato de uma pessoa: entregas (id, situação, quantidade, observação) e estoque do contrato.
 CREATE FUNCTION pg_temp.retrato(func uuid) RETURNS text LANGUAGE sql AS $$
   SELECT md5(coalesce(string_agg(id||'|'||status||'|'||quantidade||'|'||coalesce(observacao,''), ',' ORDER BY id), '')) || '/' || pg_temp.ctr()
@@ -539,6 +549,41 @@ SELECT pg_temp.confere('C05 nada gravado', pg_temp.retrato(:W7) = current_settin
 SELECT pg_temp.caso('C06 fluxo antigo online da tela NOVA (L01) repetido → OK com o mesmo descarte, nada novo',
   pg_temp.subst(:tm, pg_temp.id(pg_temp.k(402)), 'Substituição pela tela antiga'),
   '^OK ' || (SELECT id::text FROM entregas WHERE entrega_origem_id = pg_temp.id(pg_temp.k(402)) AND tipo = 'devolucao') || '$');
+-- C07–C10 (revisão 5): a prova exige o MESMO usuário, o mesmo EPI ou CA, e que
+-- a substituição seja a ÚNICA movimentação ligada. Sem isso: erro, nada gravado.
+INSERT INTO funcionarios (id, nome, empresa_id) VALUES ('22222222-0000-0000-0000-0000000001a8', 'W8 (fictício)', :M);
+\set W8 '\'22222222-0000-0000-0000-0000000001a8\''
+SELECT set_config('t.w8a', pg_temp.leg(:tm, 'entrega', :W8, :botina)::text, false);
+SELECT set_config('t.w8an', pg_temp.leg(:tm, 'substituicao', :W8, :botina)::text, false);
+SELECT set_config('t.w8', pg_temp.retrato(:W8), false);
+SELECT pg_temp.caso('C07 substituição lançada pelo técnico M; outro usuário (principal M) pede o descarte → recusa',
+  pg_temp.subst(:pm, current_setting('t.w8a')::uuid), 'Só entrega ativa.*Nada foi gravado');
+SELECT pg_temp.confere('C07 nada gravado', pg_temp.retrato(:W8) = current_setting('t.w8'));
+SELECT pg_temp.caso('C07 o mesmo usuário que lançou → aceita (descarte gravado uma vez)',
+  pg_temp.subst(:tm, current_setting('t.w8a')::uuid), '^OK');
+-- C08: duas movimentações ligadas à mesma entrega (não dá para saber qual é a "mesma").
+SELECT set_config('t.w8b', pg_temp.leg(:tm, 'entrega', :W8, :botina)::text, false);
+SELECT pg_temp.leg(:tm, 'substituicao', :W8, :botina, current_setting('t.w8b')::uuid);
+SELECT pg_temp.leg(:tm, 'substituicao', :W8, :botina, current_setting('t.w8b')::uuid);
+UPDATE entregas SET status = 'substituido' WHERE id = current_setting('t.w8b')::uuid;
+SELECT set_config('t.w8', pg_temp.retrato(:W8), false);
+SELECT pg_temp.caso('C08 duas substituições ligadas à mesma entrega → recusa', pg_temp.subst(:tm, current_setting('t.w8b')::uuid), 'Só entrega ativa.*Nada foi gravado');
+SELECT pg_temp.confere('C08 nada gravado', pg_temp.retrato(:W8) = current_setting('t.w8'));
+-- C09: a substituição ligada é de outro EPI, de outro CA.
+SELECT set_config('t.w8c', pg_temp.leg(:tm, 'entrega', :W8, :capacete)::text, false);
+SELECT pg_temp.leg(:tm, 'substituicao', :W8, :botina, current_setting('t.w8c')::uuid);
+UPDATE entregas SET status = 'substituido' WHERE id = current_setting('t.w8c')::uuid;
+SELECT set_config('t.w8', pg_temp.retrato(:W8), false);
+SELECT pg_temp.caso('C09 substituição ligada de outro EPI e outro CA → recusa', pg_temp.subst(:tm, current_setting('t.w8c')::uuid), 'Só entrega ativa.*Nada foi gravado');
+SELECT pg_temp.confere('C09 nada gravado', pg_temp.retrato(:W8) = current_setting('t.w8'));
+-- C10: descarte desta substituição já gravado por OUTRO usuário.
+SELECT set_config('t.w8d', pg_temp.leg(:tm, 'entrega', :W8, :botina)::text, false);
+SELECT pg_temp.leg(:tm, 'substituicao', :W8, :botina);
+INSERT INTO entregas (funcionario_id, epi_id, quantidade, tipo, status, empresa_id, created_by, entrega_origem_id, observacao)
+VALUES (:W8, :botina, 0, 'devolucao', 'devolvido', :M, :pm, current_setting('t.w8d')::uuid, 'Descarte de outro usuário');
+SELECT set_config('t.w8', pg_temp.retrato(:W8), false);
+SELECT pg_temp.caso('C10 descarte já gravado por outro usuário → recusa', pg_temp.subst(:tm, current_setting('t.w8d')::uuid), 'outro usuário. Nada foi gravado');
+SELECT pg_temp.confere('C10 nada gravado', pg_temp.retrato(:W8) = current_setting('t.w8'));
 SELECT pg_temp.confere('T16 histórico: nenhuma linha antiga sem relação foi tocada (as entregas do E01 e do C01 continuam ativas)',
   pg_temp.st(pg_temp.k(101)) = 'ativo' AND pg_temp.st(pg_temp.k(403)) = 'ativo');
 
@@ -670,6 +715,138 @@ SELECT pg_temp.caso('I05 o mesmo pela substituição → recusa',
 SELECT pg_temp.confere('I05 nada gravado', pg_temp.retrato(:fM) = current_setting('t.fm'));
 SELECT pg_temp.caso('I06 a mesma entrega pelo técnico da empresa do trabalhador (M) → aceita',
   pg_temp.dev(:tm, 'eeeeeeee-0000-0000-0000-000000000001', 1), '^OK');
+
+-- ==== 15. ESTORNO DE DEVOLUÇÃO DECIDIDO PELO BANCO (revisão 5) ================
+-- Trabalhador Z3 (contrato): entrega de 3; devolve 1 e depois 2 (encerra).
+INSERT INTO funcionarios (id, nome, empresa_id, contrato_id) VALUES
+ ('22222222-0000-0000-0000-0000000000c3', 'Trabalhador Z3 do contrato (fictício)', :Z, 'cccccccc-0000-0000-0000-00000000000c');
+\set fZ3 '\'22222222-0000-0000-0000-0000000000c3\''
+UPDATE contrato_epis SET estoque = 20 WHERE id = '44444444-0000-0000-0000-0000000000c1';
+SELECT pg_temp.mov(:cz, pg_temp.k(2301), 'entrega', :fZ3, :Z, :protZ, NULL, 3, current_date, 'Observação da entrega', :ass);
+SELECT pg_temp.dev(:cz, pg_temp.id(pg_temp.k(2301)), 1);
+SELECT pg_temp.dev(:cz, pg_temp.id(pg_temp.k(2301)), 2);
+SELECT set_config('t.es', pg_temp.id(pg_temp.k(2301))::text, false);
+SELECT set_config('t.d1', pg_temp.devn(current_setting('t.es')::uuid, 1)::text, false);
+SELECT set_config('t.d2', pg_temp.devn(current_setting('t.es')::uuid, 2)::text, false);
+SELECT pg_temp.confere('ES00 antes: entrega devolvida em 2 vezes (1 + 2); contrato 20 − 3 + 1 + 2 = 20',
+  pg_temp.st(pg_temp.k(2301)) = 'devolvido' AND pg_temp.ctr() = 20, pg_temp.st(pg_temp.k(2301)) || '/' || pg_temp.ctr());
+SELECT set_config('t.pz', (SELECT estoque FROM epis WHERE id = :protZ)::text, false);
+SELECT pg_temp.caso('ES01 estorno da 1ª devolução (fora de ordem: a 2ª encerrou a entrega) → aceita',
+  pg_temp.estorno(:cz, current_setting('t.d1')::uuid, current_setting('t.es')::uuid), '^OK');
+SELECT pg_temp.confere('ES01 o banco reabre a entrega porque sobra 1 com o trabalhador (3 − 2); só a 2ª devolução continua',
+  pg_temp.st(pg_temp.k(2301)) = 'ativo' AND pg_temp.baixado(current_setting('t.es')::uuid) = 2
+  AND NOT EXISTS (SELECT 1 FROM entregas WHERE id = current_setting('t.d1')::uuid),
+  pg_temp.st(pg_temp.k(2301)) || '/' || pg_temp.baixado(current_setting('t.es')::uuid));
+SELECT pg_temp.confere('ES01 estoque do contrato tira só o que a devolução somou: 20 − 1 = 19', pg_temp.ctr() = 19, pg_temp.ctr()::text);
+SELECT pg_temp.confere('ES02 observação da entrega mantida, com a nota do estorno acrescentada',
+  (SELECT observacao FROM entregas WHERE id = current_setting('t.es')::uuid)
+    LIKE 'Observação da entrega • Estorno de devolução em % por contrato.z@ficticio.test: desfeita a devolução de 1 un. de %',
+  (SELECT observacao FROM entregas WHERE id = current_setting('t.es')::uuid));
+SELECT pg_temp.caso('ES03 estorno da 2ª devolução → aceita', pg_temp.estorno(:cz, current_setting('t.d2')::uuid, current_setting('t.es')::uuid), '^OK');
+SELECT pg_temp.confere('ES03 entrega ativa com as 3; nenhuma devolução ligada; contrato 19 − 2 = 17',
+  pg_temp.st(pg_temp.k(2301)) = 'ativo' AND pg_temp.baixado(current_setting('t.es')::uuid) = 0 AND pg_temp.ctr() = 17,
+  pg_temp.st(pg_temp.k(2301)) || '/' || pg_temp.baixado(current_setting('t.es')::uuid) || '/' || pg_temp.ctr());
+SELECT pg_temp.caso('ES04 repetir o estorno da mesma devolução → recusa', pg_temp.estorno(:cz, current_setting('t.d2')::uuid, current_setting('t.es')::uuid), 'Devolução não encontrada');
+-- ES05 descarte (quantidade 0) desfeito: a entrega volta com o saldo; estoque não mexe.
+SELECT pg_temp.dev(:cz, current_setting('t.es')::uuid, 0);
+SELECT pg_temp.caso('ES05 estorno do descarte → aceita', pg_temp.estorno(:cz, pg_temp.devn(current_setting('t.es')::uuid, 1), current_setting('t.es')::uuid), '^OK');
+SELECT pg_temp.confere('ES05 entrega ativa de novo, estoque do contrato igual (17)', pg_temp.st(pg_temp.k(2301)) = 'ativo' AND pg_temp.ctr() = 17,
+  pg_temp.st(pg_temp.k(2301)) || '/' || pg_temp.ctr());
+-- ES06 chamada direta com os parâmetros antigos FORJADOS: situação "perdido",
+-- observação apagada e estoque 999. O banco ignora os três.
+SELECT pg_temp.dev(:cz, current_setting('t.es')::uuid, 1);
+SELECT pg_temp.caso('ES06 estorno com situação, observação e estoque forjados → aceita, mas o banco decide',
+  pg_temp.estorno(:cz, pg_temp.devn(current_setting('t.es')::uuid, 1), current_setting('t.es')::uuid, 'perdido', 'APAGADO', 999), '^OK');
+SELECT pg_temp.confere('ES06 situação = ativo (não "perdido"); observação NÃO foi trocada; contrato 17 (não 999); estoque da empresa intacto',
+  pg_temp.st(pg_temp.k(2301)) = 'ativo'
+  AND (SELECT observacao FROM entregas WHERE id = current_setting('t.es')::uuid) LIKE 'Observação da entrega • Estorno %'
+  AND pg_temp.ctr() = 17 AND (SELECT estoque FROM epis WHERE id = :protZ)::text = current_setting('t.pz'),
+  pg_temp.st(pg_temp.k(2301)) || '/' || pg_temp.ctr() || '/' || (SELECT estoque FROM epis WHERE id = :protZ));
+SELECT pg_temp.caso('ES07 situação inventada no parâmetro antigo não vira erro de gravação nem é usada',
+  (SELECT pg_temp.dev(:cz, current_setting('t.es')::uuid, 1) || ' / ' ||
+          pg_temp.estorno(:cz, pg_temp.devn(current_setting('t.es')::uuid, 1), current_setting('t.es')::uuid, 'inventado', NULL, -5)), '^OK .* / OK');
+SELECT pg_temp.confere('ES07 entrega ativa e contrato 17', pg_temp.st(pg_temp.k(2301)) = 'ativo' AND pg_temp.ctr() = 17, pg_temp.st(pg_temp.k(2301)) || '/' || pg_temp.ctr());
+-- Estoque da EMPRESA: a devolução nunca soma nele; o estorno não pode tirar.
+INSERT INTO funcionarios (id, nome, empresa_id) VALUES ('22222222-0000-0000-0000-0000000001a9', 'W9 (fictício)', :M);
+\set W9 '\'22222222-0000-0000-0000-0000000001a9\''
+SELECT pg_temp.mov(:tm, pg_temp.k(2311), 'entrega', :W9, :M, :botina, NULL, 2, current_date, NULL, :ass);
+SELECT pg_temp.mov(:tm, pg_temp.k(2312), 'entrega', :W9, :M, :botina, NULL, 1, current_date, NULL, :ass);
+SELECT pg_temp.dev(:tm, pg_temp.id(pg_temp.k(2311)), 1);
+SELECT set_config('t.bot', pg_temp.est(:botina)::text, false);
+SELECT set_config('t.w9', pg_temp.retrato(:W9), false);
+SELECT set_config('t.d9', pg_temp.devn(pg_temp.id(pg_temp.k(2311)), 1)::text, false);
+SELECT pg_temp.caso('ES08 devolução informada com OUTRA entrega do mesmo trabalhador e EPI → recusa',
+  pg_temp.estorno(:tm, current_setting('t.d9')::uuid, pg_temp.id(pg_temp.k(2312))), 'não corresponde');
+SELECT pg_temp.caso('ES09 entrega no lugar da devolução → recusa',
+  pg_temp.estorno(:tm, pg_temp.id(pg_temp.k(2312)), pg_temp.id(pg_temp.k(2311))), 'não é uma devolução');
+SELECT pg_temp.caso('ES10 técnico da empresa Y → recusa', pg_temp.estorno(:ty, current_setting('t.d9')::uuid, pg_temp.id(pg_temp.k(2311))), 'Sem permissão');
+SELECT pg_temp.caso('ES11 principal da empresa Y → recusa', pg_temp.estorno(:py, current_setting('t.d9')::uuid, pg_temp.id(pg_temp.k(2311))), 'Sem permissão');
+SELECT pg_temp.caso('ES12 sem informar devolução ou entrega → recusa', pg_temp.estorno(:tm, current_setting('t.d9')::uuid, NULL), 'Informe a devolução');
+SELECT pg_temp.confere('ES08–ES12 nada gravado (entregas e estoque da empresa iguais)',
+  pg_temp.retrato(:W9) = current_setting('t.w9') AND pg_temp.est(:botina)::text = current_setting('t.bot'));
+SELECT pg_temp.caso('ES13 principal da empresa M, com estoque forjado 0 → aceita',
+  pg_temp.estorno(:pm, current_setting('t.d9')::uuid, pg_temp.id(pg_temp.k(2311)), 'ativo', NULL, 0), '^OK');
+SELECT pg_temp.confere('ES13 estoque da empresa NÃO mudou (a devolução nunca tinha somado nele)', pg_temp.est(:botina)::text = current_setting('t.bot'),
+  pg_temp.est(:botina) || ' (antes ' || current_setting('t.bot') || ')');
+-- Entrega encerrada DEPOIS por outra movimentação: não reabre.
+SELECT pg_temp.caso('ES14 devolução parcial seguida de perda do resto (P06) → recusa',
+  pg_temp.estorno(:tm, pg_temp.devn(pg_temp.id(pg_temp.k(1911)), 1), pg_temp.id(pg_temp.k(1911))), 'encerrada por outra movimentação \(situação: perdido\)');
+SELECT pg_temp.caso('ES15 descarte de uma substituição (T11) → recusa',
+  pg_temp.estorno(:tm, (SELECT id FROM entregas WHERE entrega_origem_id = current_setting('t.w1b')::uuid AND tipo = 'devolucao'), current_setting('t.w1b')::uuid),
+  'encerrada por outra movimentação \(situação: substituido\)');
+SELECT pg_temp.confere('ES14/ES15 nada gravado', pg_temp.st(pg_temp.k(1911)) = 'perdido' AND pg_temp.sid(current_setting('t.w1b')::uuid) = 'substituido');
+-- Devoluções ANTIGAS (antes da revisão 4), sem vínculo gravado.
+SELECT set_config('t.l1', pg_temp.leg(:tm, 'entrega', :W9, :capacete)::text, false);
+UPDATE entregas SET status = 'devolvido' WHERE id = current_setting('t.l1')::uuid;
+INSERT INTO entregas (funcionario_id, epi_id, quantidade, tipo, status, empresa_id, created_by, created_at, observacao) VALUES
+ (:W9, :capacete, 1, 'devolucao', 'devolvido', :M, :tm, clock_timestamp(),
+  'Devolução ref. entrega de x • Entrega origem: ' || current_setting('t.l1') || ' • Status anterior: substituido • Processado por: teste');
+SELECT set_config('t.l1d', (SELECT id FROM entregas WHERE funcionario_id = :W9 AND tipo = 'devolucao' AND epi_id = :capacete)::text, false);
+SELECT set_config('t.l2', pg_temp.leg(:tm, 'entrega', :W9, :capacete)::text, false);
+UPDATE entregas SET status = 'devolvido' WHERE id = current_setting('t.l2')::uuid;
+SELECT set_config('t.w9', pg_temp.retrato(:W9), false);
+SELECT pg_temp.caso('ES16 devolução antiga cuja trilha aponta OUTRA entrega → recusa',
+  pg_temp.estorno(:tm, current_setting('t.l1d')::uuid, current_setting('t.l2')::uuid), 'não corresponde');
+SELECT pg_temp.confere('ES16 nada gravado', pg_temp.retrato(:W9) = current_setting('t.w9'));
+SELECT pg_temp.caso('ES17 devolução antiga com trilha, pedindo "ativo" → aceita', pg_temp.estorno(:tm, current_setting('t.l1d')::uuid, current_setting('t.l1')::uuid, 'ativo'), '^OK');
+SELECT pg_temp.confere('ES17 a situação veio da trilha GRAVADA (substituido), não do parâmetro (ativo)',
+  pg_temp.sid(current_setting('t.l1')::uuid) = 'substituido', pg_temp.sid(current_setting('t.l1')::uuid));
+-- Sem trilha: vale a entrega mais recente do mesmo trabalhador e EPI até a devolução.
+INSERT INTO entregas (funcionario_id, epi_id, quantidade, tipo, status, empresa_id, created_by, created_at, observacao) VALUES
+ (:W9, :capacete, 1, 'devolucao', 'devolvido', :M, :tm, clock_timestamp(), 'Devolução sem trilha');
+SELECT set_config('t.l2d', (SELECT id FROM entregas WHERE funcionario_id = :W9 AND tipo = 'devolucao' AND observacao = 'Devolução sem trilha')::text, false);
+UPDATE entregas SET status = 'devolvido' WHERE id = current_setting('t.l1')::uuid;
+SELECT set_config('t.w9', pg_temp.retrato(:W9), false);
+SELECT pg_temp.caso('ES18 devolução antiga sem trilha, informando a entrega MAIS ANTIGA → recusa',
+  pg_temp.estorno(:tm, current_setting('t.l2d')::uuid, current_setting('t.l1')::uuid), 'não corresponde');
+SELECT pg_temp.confere('ES18 nada gravado', pg_temp.retrato(:W9) = current_setting('t.w9'));
+SELECT pg_temp.caso('ES19 … informando a mais recente → aceita; volta como ativa', pg_temp.estorno(:tm, current_setting('t.l2d')::uuid, current_setting('t.l2')::uuid), '^OK');
+SELECT pg_temp.confere('ES19 situação ativo', pg_temp.sid(current_setting('t.l2')::uuid) = 'ativo', pg_temp.sid(current_setting('t.l2')::uuid));
+SELECT pg_temp.confere('ES20 estornar_devolucao_epi: SECURITY DEFINER, sem EXECUTE para anon, com EXECUTE para authenticated',
+  (SELECT prosecdef FROM pg_proc WHERE oid = 'public.estornar_devolucao_epi(uuid,uuid,text,text,integer)'::regprocedure)
+  AND NOT has_function_privilege('anon', 'public.estornar_devolucao_epi(uuid,uuid,text,text,integer)', 'EXECUTE')
+  AND has_function_privilege('authenticated', 'public.estornar_devolucao_epi(uuid,uuid,text,text,integer)', 'EXECUTE'));
+
+-- ==== 16. POLÍTICA DE RH DE funcionarios COM has_permission REAL (revisão 5) ==
+-- has_permission tem o texto de produção. funcionarios_rh_select_v3 exige a
+-- permissão E a árvore da empresa; testa quem tem e quem não tem.
+SELECT pg_temp.confere('R01 has_permission real: RH M sim; técnico M não; RH inativo não; RH sem empresa sim; principal Y sim',
+  has_permission(:rh, 'portal_rh:funcionarios:visualizar') AND NOT has_permission(:tm, 'portal_rh:funcionarios:visualizar')
+  AND NOT has_permission(:rhi, 'portal_rh:funcionarios:visualizar') AND has_permission(:rhs, 'portal_rh:funcionarios:visualizar')
+  AND has_permission(:py, 'portal_rh:funcionarios:visualizar'));
+SELECT set_config('t.arvm', (SELECT count(*) FROM funcionarios WHERE empresa_id IN (:M, :F, :G))::text, false);
+SELECT pg_temp.caso('R02 RH M (com permissão) vê os trabalhadores de M e filiais, e nenhum de fora',
+  pg_temp.como(:rh, format('SELECT count(*) FILTER (WHERE empresa_id IN (%L, %L, %L)) || ''/'' || count(*) FILTER (WHERE empresa_id NOT IN (%L, %L, %L)) FROM funcionarios', :M, :F, :G, :M, :F, :G)),
+  '^OK ' || current_setting('t.arvm') || '/0$');
+SELECT pg_temp.caso('R03 RH inativo (sem permissão, mesmo perfil M) vê o mesmo pelo isolamento da empresa — a permissão de RH não amplia',
+  pg_temp.como(:rhi, format('SELECT count(*) FILTER (WHERE empresa_id IN (%L, %L, %L)) || ''/'' || count(*) FILTER (WHERE empresa_id NOT IN (%L, %L, %L)) FROM funcionarios', :M, :F, :G, :M, :F, :G)),
+  '^OK ' || current_setting('t.arvm') || '/0$');
+SELECT pg_temp.caso('R04 RH com permissão mas sem empresa → não vê ninguém',
+  pg_temp.como(:rhs, 'SELECT count(*)::text FROM funcionarios'), '^OK 0$');
+SELECT pg_temp.caso('R05 principal da empresa Y (permissão de RH por ser principal) → não vê ninguém de M e filiais',
+  pg_temp.como(:py, format('SELECT count(*)::text FROM funcionarios WHERE empresa_id IN (%L, %L, %L)', :M, :F, :G)), '^OK 0$');
+SELECT pg_temp.caso('R06 RH M não vê o trabalhador da empresa Y nem pela política de RH',
+  pg_temp.como(:rh, format('SELECT count(*)::text FROM funcionarios WHERE id = %L', :fY)), '^OK 0$');
 
 \o
 \echo

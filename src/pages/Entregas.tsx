@@ -67,8 +67,8 @@ import { avaliarValidade } from "@/lib/validadeCertificado";
 import { garantirDocumento, publicarVersao } from "@/lib/arquivoDigital";
 import CameraCapture from "@/components/CameraCapture";
 import {
-  planejarDevolucao, planejarEstorno, localizarEntregaDeOrigem,
-  lerAuditoriaDaDevolucao, DESTINOS_DE_DEVOLUCAO, type DestinoDevolucao,
+  planejarDevolucao, localizarEntregaDeOrigem,
+  DESTINOS_DE_DEVOLUCAO, type DestinoDevolucao,
 } from "@/lib/entregaDevolucao";
 import { situacaoDoCa } from "@/lib/validadeDoCa";
 import {
@@ -79,7 +79,7 @@ import {
      jeito mais fácil de uma divergir da outra sem ninguém perceber. */
   normalizarTipo as normalizeEntregaTipo,
 } from "@/lib/entregaRegistro";
-import { lerBaixasDoTrabalhador, lerMovimentacoesLigadas } from "@/lib/movimentacoesLigadas";
+import { lerBaixasDoTrabalhador, lerMovimentacoesLigadas, lerOrigemGravada } from "@/lib/movimentacoesLigadas";
 import { saldoDaEntrega, type BaixasPorEntrega } from "@/lib/movimentacaoEpi";
 
 const tipoTone: Record<string, StatusTone> = {
@@ -1204,65 +1204,31 @@ export default function Entregas() {
       return;
     }
 
-    const { entregaDeOrigem, auditoria } = resolveEntregaOrigem(estornoTarget);
-
-    if (!entregaDeOrigem) {
-      toast({ title: "Não foi possível localizar a entrega original", variant: "destructive" });
-      return;
-    }
-
     setEstornoSaving(true);
 
     try {
-      const { data: contratoTarget, error: contratoTargetError } = await (supabase.rpc as any)("resolve_contrato_target_for_entrega", {
-        _funcionario_id: estornoTarget.funcionario_id,
-        _unidade_id: (estornoTarget as any).empresa_id,
-        _selected_epi_id: estornoTarget.epi_id,
-      });
-
-      if (contratoTargetError) throw contratoTargetError;
-
-      const temContrato = Array.isArray(contratoTarget) && !!contratoTarget[0]?.contrato_epi_id;
-
       /*
-       * O estoque só é lido quando pode haver desconto. Ler antes seria
-       * uma consulta a mais em todo estorno de EPI de contrato.
+       * Revisão 5: quem decide o estorno é o BANCO (estornar_devolucao_epi).
+       * Ele confere o vínculo devolução × entrega × trabalhador × EPI,
+       * recalcula o saldo, define a situação, preserva a observação e mexe
+       * no estoque só pelo que a devolução de fato movimentou. A tela só diz
+       * qual devolução desfazer e de qual entrega ela é; os três últimos
+       * parâmetros seguem na chamada por compatibilidade e vão vazios — o
+       * banco não usa o que a tela mandaria ali.
        */
-      let estoqueAtual: number | null = null;
-      if (!temContrato && estornoTarget.quantidade > 0) {
-        const { data: epiRow, error: epiLoadError } = await (supabase.from as any)("epis")
-          .select("estoque")
-          .eq("id", estornoTarget.epi_id)
-          .maybeSingle();
-
-        if (epiLoadError) throw epiLoadError;
-        estoqueAtual = Number(epiRow?.estoque || 0);
+      const origemGravada = await lerOrigemGravada(estornoTarget.id);
+      const origemId = origemGravada || resolveEntregaOrigem(estornoTarget).entregaDeOrigem?.id || null;
+      if (!origemId) {
+        toast({ title: "Não foi possível localizar a entrega original", variant: "destructive" });
+        return;
       }
 
-      /* Quem decide o que o estorno desfaz é src/lib/entregaDevolucao.ts. */
-      const plano = planejarEstorno({
-        devolucao: estornoTarget,
-        entregaDeOrigem,
-        auditoria,
-        operador: user?.email || user?.id || null,
-        temContrato,
-        estoqueAtual,
-      });
-
-      /*
-       * Desfazer uma devolução são três gravações: restaurar a entrega,
-       * apagar a devolução e descontar o estoque. Antes iam soltas e
-       * nenhuma era desfeita em caso de falha — falhar na segunda deixava
-       * a entrega restaurada E a devolução ainda no histórico, ou seja, o
-       * mesmo EPI aparecendo como entregue e como devolvido. Agora as três
-       * vão juntas numa transação do banco.
-       */
       const { error: estornoError } = await (supabase.rpc as any)("estornar_devolucao_epi", {
         _devolucao_id: estornoTarget.id,
-        _entrega_origem_id: entregaDeOrigem.id,
-        _status_restaurado: plano.statusRestaurado,
-        _observacao_origem: plano.observacaoDaOrigem,
-        _novo_estoque: plano.novoEstoqueDaUnidade,
+        _entrega_origem_id: origemId,
+        _status_restaurado: null,
+        _observacao_origem: null,
+        _novo_estoque: null,
       });
 
       if (estornoError) throw estornoError;
@@ -2842,11 +2808,10 @@ export default function Entregas() {
                 <p className="text-sm"><span className="text-muted-foreground">Colaborador:</span> <strong>{getName(funcionarios, estornoTarget.funcionario_id)}</strong></p>
                 <p className="text-sm"><span className="text-muted-foreground">EPI:</span> <strong>{getName(epis, estornoTarget.epi_id)}</strong></p>
                 <p className="text-sm"><span className="text-muted-foreground">Quantidade:</span> <strong>{estornoTarget.quantidade}</strong></p>
-                <p className="text-sm"><span className="text-muted-foreground">Ação:</span> restaurar para <strong>{lerAuditoriaDaDevolucao(estornoTarget.observacao).statusAnterior || "ativo"}</strong></p>
               </div>
 
               <p className="text-sm text-muted-foreground">
-                Confirme apenas se a devolução foi registrada por engano. O item voltará para <strong className="text-foreground">Em uso</strong> e o estoque será estornado automaticamente.
+                Confirme apenas se a devolução foi registrada por engano. O sistema recalcula o que continua com o colaborador, define a situação da entrega e ajusta o estoque só pelo que esta devolução movimentou.
               </p>
             </div>
           )}

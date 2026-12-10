@@ -29,28 +29,6 @@ export function textoDoSaldo(e: { quantidade: number; saldo: number }): string {
   return e.saldo === e.quantidade ? String(e.quantidade) : `${e.saldo} de ${e.quantidade}`;
 }
 
-/**
- * A linha de devolução que o desligamento grava para o item "retorno ao
- * estoque": a quantidade é o saldo, nunca a quantidade original.
- */
-export function devolucaoDoDesligamento(entrada: {
-  funcionarioId: string;
-  entrega: EntregaDoDesligamento & { saldo: number };
-  data: string;
-  empresaId: string | null;
-}) {
-  return {
-    funcionario_id: entrada.funcionarioId,
-    epi_id: entrada.entrega.epi_id,
-    quantidade: entrada.entrega.saldo,
-    data: entrada.data,
-    tipo: "devolucao" as const,
-    status: "devolvido" as const,
-    observacao: "Devolução por desligamento",
-    empresa_id: entrada.empresaId,
-  };
-}
-
 /** Um item da baixa como a função do banco recebe. */
 export interface ItemDaBaixa {
   entrega_id: string;

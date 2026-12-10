@@ -1,8 +1,8 @@
 -- =============================================================================
--- DESFAZ a MOVIMENTAÇÃO DE EPI (revisão 4) — volta os três gatilhos ao texto
+-- DESFAZ a MOVIMENTAÇÃO DE EPI (revisão 5) — volta os três gatilhos ao texto
 -- de 10/12/2026, devolver_entrega_epi e substituir_entrega_epi ao texto da
--- migration 20261103120000, apaga as cinco funções novas e as duas colunas
--- novas.
+-- migration 20261103120000, estornar_devolucao_epi ao texto lido em PRODUÇÃO
+-- em 10/12/2026, apaga as cinco funções novas e as duas colunas novas.
 --
 -- ⚠️  Só usar em emergência e com autorização.
 -- ⚠️  As colunas só saem se NENHUMA linha as usou. Se já houver movimentação
@@ -37,8 +37,10 @@ BEGIN
   OR (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.devolver_entrega_epi(uuid,integer,date,text,uuid)'::regprocedure)
        IS DISTINCT FROM '75bc46864cd1f6e059a71e08a60e6c2c'
   OR (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.substituir_entrega_epi(uuid,date,text,uuid)'::regprocedure)
-       IS DISTINCT FROM '7a510bf6d4cb6be846eee08ae984fb73' THEN
-    RAISE EXCEPTION 'Os gatilhos, a devolução ou a substituição não estão como a etapa deixou. Nada foi alterado.';
+       IS DISTINCT FROM '94b5f77f1c777090e1e0c1c5c81c80d7'
+  OR (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.estornar_devolucao_epi(uuid,uuid,text,text,integer)'::regprocedure)
+       IS DISTINCT FROM '25d8ffa6de44d30bafffbbf333e705f2' THEN
+    RAISE EXCEPTION 'Os gatilhos, a devolução, a substituição ou o estorno não estão como a etapa deixou. Nada foi alterado.';
   END IF;
   IF to_regprocedure('public.registrar_movimentacao_epi(uuid,text,uuid,uuid,uuid,uuid,integer,date,text,uuid,text,text)') IS NULL
   OR to_regprocedure('public.empresas_do_mesmo_grupo(uuid,uuid)') IS NULL
@@ -375,6 +377,63 @@ BEGIN
 END;
 $function$;
 
+-- estornar_devolucao_epi volta ao texto lido em PRODUÇÃO em 10/12/2026
+-- (supabase/tests/resultados/2026-12-10_funcoes_estorno_permissao_producao.txt;
+-- permissões mantidas: CREATE OR REPLACE não mexe nelas).
+CREATE OR REPLACE FUNCTION public.estornar_devolucao_epi(_devolucao_id uuid, _entrega_origem_id uuid, _status_restaurado text, _observacao_origem text, _novo_estoque integer DEFAULT NULL::integer)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  _devolucao public.entregas;
+  _origem public.entregas;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Não autenticado';
+  END IF;
+
+  SELECT * INTO _devolucao FROM public.entregas WHERE id = _devolucao_id;
+  IF _devolucao.id IS NULL THEN
+    RAISE EXCEPTION 'Devolução não encontrada';
+  END IF;
+
+  SELECT * INTO _origem FROM public.entregas WHERE id = _entrega_origem_id;
+  IF _origem.id IS NULL THEN
+    RAISE EXCEPTION 'Entrega de origem não encontrada';
+  END IF;
+
+  IF NOT (public.is_super_admin(auth.uid())
+          OR public.is_principal(auth.uid())
+          OR public.is_in_user_company_tree(auth.uid(), COALESCE(_devolucao.empresa_id, _origem.empresa_id))) THEN
+    RAISE EXCEPTION 'Sem permissão para desfazer devolução desta empresa';
+  END IF;
+
+  IF _devolucao.tipo <> 'devolucao' THEN
+    RAISE EXCEPTION 'O registro informado não é uma devolução';
+  END IF;
+
+  IF _origem.funcionario_id <> _devolucao.funcionario_id
+     OR _origem.epi_id <> _devolucao.epi_id THEN
+    RAISE EXCEPTION 'A entrega de origem não corresponde a esta devolução';
+  END IF;
+
+  UPDATE public.entregas
+     SET status = _status_restaurado::public.status_entrega,
+         observacao = _observacao_origem
+   WHERE id = _entrega_origem_id;
+
+  DELETE FROM public.entregas WHERE id = _devolucao_id;
+
+  IF _novo_estoque IS NOT NULL THEN
+    UPDATE public.epis
+       SET estoque = GREATEST(_novo_estoque, 0)
+     WHERE id = _devolucao.epi_id;
+  END IF;
+END;
+$function$;
+
 DROP FUNCTION public.baixar_epis_desligamento(uuid,date,jsonb);
 DROP FUNCTION public.travar_estoque_da_movimentacao(uuid,uuid);
 DROP FUNCTION public.registrar_movimentacao_epi(uuid,text,uuid,uuid,uuid,uuid,integer,date,text,uuid,text,text);
@@ -395,8 +454,10 @@ BEGIN
   OR (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.devolver_entrega_epi(uuid,integer,date,text,uuid)'::regprocedure)
        IS DISTINCT FROM '5cd4ca709639c4479f667f558ff552a7'
   OR (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.substituir_entrega_epi(uuid,date,text,uuid)'::regprocedure)
-       IS DISTINCT FROM '316e2fbef5f81e80678027bb485c9450' THEN
-    RAISE EXCEPTION 'Rollback não reproduziu o texto original dos gatilhos, da devolução e da substituição. Tudo desfeito.';
+       IS DISTINCT FROM '316e2fbef5f81e80678027bb485c9450'
+  OR (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.estornar_devolucao_epi(uuid,uuid,text,text,integer)'::regprocedure)
+       IS DISTINCT FROM '8ae34ff7880c36c0eaae2be0f5478a15' THEN
+    RAISE EXCEPTION 'Rollback não reproduziu o texto original dos gatilhos, da devolução, da substituição e do estorno. Tudo desfeito.';
   END IF;
   IF current_setting('rb.acl_funcoes', true) IS DISTINCT FROM (SELECT md5(string_agg(p.oid::regprocedure::text||'|'||coalesce(p.proacl::text, ''), E'\n'
       ORDER BY p.oid::regprocedure::text)) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace) THEN

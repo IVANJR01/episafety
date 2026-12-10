@@ -1,0 +1,25 @@
+Contraprova da revisão 5 — os cenários novos falham no que estava ANTES
+Data: 10/12/2026. Postgres 16 descartável, só dados fictícios, sem ligação com produção.
+
+Montagem: ambiente e migration do commit fdd5ae3 (revisão 4), lidos com
+"git show fdd5ae3:<arquivo>". Para o estorno, a função estornar_devolucao_epi
+com o texto de PRODUÇÃO lido em 10/12/2026
+(2026-12-10_funcoes_estorno_permissao_producao.txt).
+
+1) Cenário K14 na revisão 4 — baixa por desligamento × devolução parcial,
+   estoque do contrato. Trabalhador do contrato Z1 com duas entregas de 2.
+   Sessão A: trava a 2ª entrega, espera 2 s e devolve 1 dela.
+   Sessão B (0,7 s depois): baixa por desligamento das duas entregas.
+   Resultado na revisão 4:  ERROR:  deadlock detected
+   Resultado na revisão 5:  sem impasse; a baixa espera e devolve só o saldo
+                            (log de homologação, K14: 3 verificações PASSOU).
+
+2) Cenário ES06/ES11 com o estorno de PRODUÇÃO — usuário principal da empresa Y
+   desfazendo uma devolução de entrega da empresa M, com parâmetros forjados
+   (_status_restaurado='perdido', _observacao_origem='APAGADO', _novo_estoque=999).
+   Antes:   entrega ativo | estoque da botina 98
+   Depois:  entrega perdido | observação 'APAGADO' | estoque da botina 999
+   (aceito sem erro: o principal de outra empresa passou e os três valores
+    enviados foram gravados como vieram).
+   Na revisão 5: recusado com 'Sem permissão' (ES11); com usuário autorizado,
+   os três valores são ignorados e o banco decide (ES06, ES07, ES13).

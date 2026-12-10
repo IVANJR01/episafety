@@ -3,8 +3,9 @@ import { render, screen, fireEvent, waitFor, cleanup } from "@testing-library/re
 
 /*
  * Baixa por desligamento: a tela manda TUDO numa chamada só ao banco
- * (baixar_epis_desligamento) e só cai na gravação antiga quando a função
- * ainda não existe. Uma recusa do banco aparece e nada é gravado por fora.
+ * (baixar_epis_desligamento). Sem a função no banco não há caminho
+ * alternativo: avisa "Atualização do banco pendente" e não grava nada.
+ * Uma recusa do banco aparece e nada é gravado por fora.
  * Dados fictícios.
  */
 const rpc = vi.fn();
@@ -84,11 +85,13 @@ describe("BaixaDesligamento", () => {
     expect(gravacoesDiretas).toEqual([]);
   });
 
-  it("banco ainda sem a função (antes da migration): usa a gravação antiga", async () => {
+  it("banco ainda sem a função (antes da migration): avisa e NÃO grava item por item", async () => {
     rpc.mockResolvedValue({ data: null, error: { code: "PGRST202", message: "Could not find the function public.baixar_epis_desligamento" } });
     const { onComplete } = abrir();
     await confirmar();
-    await waitFor(() => expect(onComplete).toHaveBeenCalled());
-    expect(gravacoesDiretas.length).toBe(4); // cada entrega: encerra + devolução
+    await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.objectContaining({
+      title: "Erro ao processar baixa", description: "Atualização do banco pendente. Nada foi gravado.", variant: "destructive" })));
+    expect(onComplete).not.toHaveBeenCalled();
+    expect(gravacoesDiretas).toEqual([]);
   });
 });

@@ -1,7 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
   planejarDevolucao,
-  planejarEstorno,
   localizarEntregaDeOrigem,
   lerAuditoriaDaDevolucao,
   acrescentarObservacao,
@@ -203,114 +202,6 @@ describe("achar a entrega que a devolução desfez", () => {
       historico,
     );
     expect(entregaDeOrigem?.id).toBe("e-nova");
-  });
-});
-
-describe("desfazer a devolução", () => {
-  const devolucao = { id: "dev-1", data: "2026-11-01", quantidade: 3 };
-  const auditoria = {
-    entregaDeOrigemId: ENTREGA.id,
-    statusAnterior: "substituido",
-    processadoPor: "tecnico@empresa.com",
-  };
-
-  it("devolve a entrega ao estado que ela tinha antes", () => {
-    const plano = planejarEstorno({
-      devolucao,
-      entregaDeOrigem: { observacao: "Entrega inicial" },
-      auditoria,
-      temContrato: false,
-      estoqueAtual: 10,
-      dataDoEstorno: "02/11/2026",
-    });
-    expect(plano.statusRestaurado).toBe("substituido");
-  });
-
-  it("sem status anterior na trilha, volta como ativa", () => {
-    const plano = planejarEstorno({
-      devolucao,
-      entregaDeOrigem: { observacao: null },
-      auditoria: { ...auditoria, statusAnterior: null },
-      temContrato: false,
-      estoqueAtual: 10,
-    });
-    expect(plano.statusRestaurado).toBe("ativo");
-  });
-
-  it("tira do estoque o que a devolução tinha reposto", () => {
-    const plano = planejarEstorno({
-      devolucao,
-      entregaDeOrigem: { observacao: null },
-      auditoria,
-      temContrato: false,
-      estoqueAtual: 10,
-    });
-    expect(plano.novoEstoqueDaUnidade).toBe(7);
-  });
-
-  it("estoque nunca fica negativo", () => {
-    /* Estoque negativo é número que o técnico não explica na fiscalização. */
-    const plano = planejarEstorno({
-      devolucao: { ...devolucao, quantidade: 50 },
-      entregaDeOrigem: { observacao: null },
-      auditoria,
-      temContrato: false,
-      estoqueAtual: 2,
-    });
-    expect(plano.novoEstoqueDaUnidade).toBe(0);
-  });
-
-  it("EPI de contrato não mexe no estoque da unidade", () => {
-    const plano = planejarEstorno({
-      devolucao,
-      entregaDeOrigem: { observacao: null },
-      auditoria,
-      temContrato: true,
-      estoqueAtual: 10,
-    });
-    expect(plano.novoEstoqueDaUnidade, "descontou duas vezes o mesmo EPI")
-      .toBeNull();
-  });
-
-  it("estorno de descarte não mexe no estoque", () => {
-    /*
-     * Descarte entrou com quantidade zero: nunca somou nada ao estoque,
-     * então desfazer não pode subtrair.
-     */
-    const plano = planejarEstorno({
-      devolucao: { ...devolucao, quantidade: 0 },
-      entregaDeOrigem: { observacao: null },
-      auditoria,
-      temContrato: false,
-      estoqueAtual: 10,
-    });
-    expect(plano.novoEstoqueDaUnidade).toBeNull();
-  });
-
-  it("a nota de auditoria diz quem devolveu e quem desfez", () => {
-    const plano = planejarEstorno({
-      devolucao,
-      entregaDeOrigem: { observacao: "Entrega inicial" },
-      auditoria,
-      operador: "chefe@empresa.com",
-      temContrato: false,
-      estoqueAtual: 10,
-      dataDoEstorno: "02/11/2026",
-    });
-    expect(plano.observacaoDaOrigem).toContain("Entrega inicial");
-    expect(plano.observacaoDaOrigem).toContain("em 02/11/2026 por chefe@empresa.com");
-    expect(plano.observacaoDaOrigem).toContain("processada por tecnico@empresa.com");
-  });
-
-  it("devolução sem operador identificado diz isso, em vez de mentir", () => {
-    const plano = planejarEstorno({
-      devolucao,
-      entregaDeOrigem: { observacao: null },
-      auditoria: { ...auditoria, processadoPor: null },
-      temContrato: false,
-      estoqueAtual: 10,
-    });
-    expect(plano.observacaoDaOrigem).toContain("sem operador identificado");
   });
 });
 

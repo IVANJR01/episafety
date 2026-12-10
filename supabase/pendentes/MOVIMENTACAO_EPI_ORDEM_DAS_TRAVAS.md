@@ -1,0 +1,59 @@
+# Movimentação de EPI — ordem das travas (revisão 5)
+
+Um impasse (deadlock) acontece quando duas gravações seguram linhas diferentes e
+cada uma espera a linha que a outra segura. Ele não acontece se **todos os
+caminhos travam as linhas na mesma ordem**. A regra desta etapa é:
+
+1. **Estoque da EMPRESA** (`epis`) — sempre primeiro, quando é usado.
+2. **Entrega(s)** (`entregas`) — a entrega anterior; com várias, em ordem de id.
+3. **Linha da devolução** (só no estorno) — depois da entrega a que pertence.
+4. **Estoque do CONTRATO** (`contrato_epis`) — sempre por último.
+
+Nenhum caminho trava o estoque da empresa depois de uma entrega, nem uma
+entrega depois do estoque do contrato.
+
+## Ordem de cada caminho
+
+| Caminho | 1. Estoque empresa | 2. Entrega(s) | 3. Devolução | 4. Estoque contrato |
+|---|---|---|---|---|
+| Tela antiga — INSERT direto de entrega/substituição (gatilhos, em ordem alfabética: `on_entrega_created` → `trg_auto_substituicao` → `trg_sync_contrato_stock`) | `adjust_epi_stock` (UPDATE; só estoque da empresa) | `auto_substituicao_epi` (FOR UPDATE; só substituição sem entrega anterior informada) | — | `sync_contrato_stock_on_entrega` (FOR UPDATE; só EPI de contrato) |
+| `registrar_movimentacao_epi` (entrega, substituição, perda, dano) | passo 4b `travar_estoque_da_movimentacao` (FOR UPDATE; entrega/substituição de estoque da empresa) | passo 5 (FOR UPDATE da entrega anterior) | — | passo 6 `travar_estoque_da_movimentacao` (FOR UPDATE; EPI de contrato), depois o gatilho do INSERT reusa a trava |
+| `devolver_entrega_epi` | — | FOR UPDATE da entrega | — | gatilho do INSERT da devolução |
+| `substituir_entrega_epi` (tela antiga) | — | FOR UPDATE da entrega | — | gatilho do INSERT do descarte (quantidade 0) |
+| `baixar_epis_desligamento` | — | **1ª volta: FOR UPDATE de TODAS, em ordem de id** (revisão 5) | — | 2ª volta: gatilho do INSERT de cada devolução |
+| `estornar_devolucao_epi` | — (a devolução nunca somou no estoque da empresa) | FOR UPDATE da entrega de origem | FOR UPDATE da devolução, depois DELETE | gatilho do DELETE (`reverse_contrato_stock_on_entrega_delete`, UPDATE) |
+
+Chave de idempotência: `registrar_movimentacao_epi` pega antes de tudo um
+`pg_advisory_xact_lock` da chave. Só ela usa essa trava, então ela não entra
+em ciclo com as outras.
+
+## O que mudou na revisão 5
+
+Na revisão 4, `baixar_epis_desligamento` travava a 1ª entrega, gravava a
+devolução (travando o estoque do contrato) e só então travava a 2ª entrega.
+Se outra sessão segurava a 2ª entrega e em seguida precisava do estoque do
+contrato (uma devolução, por exemplo), as duas ficavam esperando uma pela
+outra. A contraprova está em
+`supabase/tests/resultados/2026-12-10_revisao5_contraprova_revisao4.txt`
+(o cenário K14 deu `deadlock detected` na revisão 4). Agora a baixa trava todas
+as entregas antes da primeira gravação.
+
+## Onde cada combinação é testada (log de homologação, seção 4)
+
+| Combinação | Caso |
+|---|---|
+| Duas ocorrências na mesma entrega | K1 |
+| Duas entregas, último item do estoque da empresa | K2 |
+| Mesma chave duas vezes | K3, K4 |
+| Devolução × perda (nas duas ordens) | K5, K6 |
+| Duas devoluções | K7 |
+| Tela antiga × fluxo novo, estoque da empresa (antiga primeiro) | K8 |
+| Tela antiga × fluxo novo, estoque do contrato (antiga primeiro) | K9 |
+| Substituição antiga × nova, MESMA entrega, nas duas ordens | K10, K11 |
+| Duas baixas por desligamento | K12 |
+| Devolução parcial × perda | K13 |
+| Desligamento (2 entregas) × devolução parcial, estoque do contrato | K14 (revisão 4: impasse) |
+| Estorno × devolução da mesma entrega | K15 |
+| Estorno × perda da mesma entrega | K16 |
+| Substituição antiga × nova, entregas DIFERENTES, mesmo estoque do contrato, nas duas ordens | K17 |
+| Substituição antiga × entrega nova, entregas DIFERENTES, mesmo estoque da empresa, nas duas ordens | K18 |

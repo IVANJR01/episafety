@@ -39,7 +39,7 @@ CREATE TABLE public.empresa_config (id uuid PRIMARY KEY, nome text, tipo text, e
 CREATE TABLE public.profiles (user_id uuid PRIMARY KEY, email text, nome text, empresa_id uuid);
 CREATE TABLE public.user_roles (user_id uuid, role public.app_role);
 CREATE TABLE public.usuarios_liberados (email text, empresa_id uuid, is_principal boolean DEFAULT false,
-  ativo boolean DEFAULT true, contrato_id uuid);
+  ativo boolean DEFAULT true, contrato_id uuid, modulos_permitidos text[]);
 CREATE TABLE public.funcionarios (id uuid PRIMARY KEY, nome text, empresa_id uuid, contrato_id uuid, user_id uuid, unidade_id uuid);
 CREATE TABLE public.epis (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), nome text NOT NULL, ca text, validade date,
   estoque integer NOT NULL DEFAULT 0, empresa_id uuid);
@@ -603,6 +603,64 @@ $function$;
 REVOKE EXECUTE ON FUNCTION public.devolver_entrega_epi(uuid, integer, date, text, uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.devolver_entrega_epi(uuid, integer, date, text, uuid) TO authenticated;
 
+-- Estorno de devolução com o texto de PRODUÇÃO, lido em 10/12/2026 (revisão 5;
+-- supabase/tests/resultados/2026-12-10_funcoes_estorno_permissao_producao.txt).
+CREATE OR REPLACE FUNCTION public.estornar_devolucao_epi(_devolucao_id uuid, _entrega_origem_id uuid, _status_restaurado text, _observacao_origem text, _novo_estoque integer DEFAULT NULL::integer)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  _devolucao public.entregas;
+  _origem public.entregas;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Não autenticado';
+  END IF;
+
+  SELECT * INTO _devolucao FROM public.entregas WHERE id = _devolucao_id;
+  IF _devolucao.id IS NULL THEN
+    RAISE EXCEPTION 'Devolução não encontrada';
+  END IF;
+
+  SELECT * INTO _origem FROM public.entregas WHERE id = _entrega_origem_id;
+  IF _origem.id IS NULL THEN
+    RAISE EXCEPTION 'Entrega de origem não encontrada';
+  END IF;
+
+  IF NOT (public.is_super_admin(auth.uid())
+          OR public.is_principal(auth.uid())
+          OR public.is_in_user_company_tree(auth.uid(), COALESCE(_devolucao.empresa_id, _origem.empresa_id))) THEN
+    RAISE EXCEPTION 'Sem permissão para desfazer devolução desta empresa';
+  END IF;
+
+  IF _devolucao.tipo <> 'devolucao' THEN
+    RAISE EXCEPTION 'O registro informado não é uma devolução';
+  END IF;
+
+  IF _origem.funcionario_id <> _devolucao.funcionario_id
+     OR _origem.epi_id <> _devolucao.epi_id THEN
+    RAISE EXCEPTION 'A entrega de origem não corresponde a esta devolução';
+  END IF;
+
+  UPDATE public.entregas
+     SET status = _status_restaurado::public.status_entrega,
+         observacao = _observacao_origem
+   WHERE id = _entrega_origem_id;
+
+  DELETE FROM public.entregas WHERE id = _devolucao_id;
+
+  IF _novo_estoque IS NOT NULL THEN
+    UPDATE public.epis
+       SET estoque = GREATEST(_novo_estoque, 0)
+     WHERE id = _devolucao.epi_id;
+  END IF;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.estornar_devolucao_epi(uuid, uuid, text, text, integer) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.estornar_devolucao_epi(uuid, uuid, text, text, integer) TO authenticated, service_role;
+
 -- Os 7 gatilhos de produção.
 CREATE TRIGGER audit_entregas AFTER INSERT OR DELETE OR UPDATE ON public.entregas FOR EACH ROW EXECUTE FUNCTION audit_trigger();
 CREATE TRIGGER on_entrega_created AFTER INSERT ON public.entregas FOR EACH ROW EXECUTE FUNCTION adjust_epi_stock();
@@ -616,8 +674,31 @@ CREATE TRIGGER trg_sync_contrato_stock AFTER INSERT ON public.entregas FOR EACH 
 \i supabase/tests/homologacao/movimentacao_epi_politicas.sql
 -- funcionarios: as 9 políticas de produção, com o texto lido em 10/12/2026
 -- (supabase/tests/resultados/2026-12-10_funcionarios_politicas_producao.txt).
--- has_permission é simulada: nenhum usuário de teste tem permissão de RH.
-CREATE FUNCTION public.has_permission(_user_id uuid, _permissao text) RETURNS boolean LANGUAGE sql STABLE AS $f$ SELECT false $f$;
+-- has_permission com o texto REAL de produção, lido em 10/12/2026 (revisão 5;
+-- supabase/tests/resultados/2026-12-10_funcoes_estorno_permissao_producao.txt).
+-- Na revisão 4 era simulada (sempre falso).
+CREATE OR REPLACE FUNCTION public.has_permission(_user_id uuid, _permission text)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+  SELECT
+    public.is_super_admin(_user_id)
+    OR public.is_principal(_user_id)
+    OR EXISTS (
+      SELECT 1
+      FROM public.usuarios_liberados u
+      WHERE u.email = (SELECT email FROM auth.users WHERE id = _user_id)
+        AND COALESCE(u.ativo, true) = true
+        AND (
+          _permission = ANY(u.modulos_permitidos)
+          OR split_part(_permission, ':', 1) = ANY(u.modulos_permitidos)
+        )
+    )
+$function$;
+-- Permissões como em produção: PUBLIC, anon, authenticated e service_role.
+GRANT EXECUTE ON FUNCTION public.has_permission(uuid,text) TO anon, authenticated, service_role;
 CREATE POLICY "Super admin full access funcionarios" ON public.funcionarios AS PERMISSIVE FOR ALL TO authenticated USING (is_super_admin(auth.uid()));
 CREATE POLICY "Tenant delete funcionarios" ON public.funcionarios AS PERMISSIVE FOR DELETE TO authenticated USING ((empresa_id = get_user_empresa_id(auth.uid())));
 CREATE POLICY "Tenant insert funcionarios" ON public.funcionarios AS PERMISSIVE FOR INSERT TO authenticated WITH CHECK ((empresa_id = get_user_empresa_id(auth.uid())));
@@ -647,7 +728,10 @@ INSERT INTO auth.users VALUES
  ('11111111-0000-0000-0000-000000000004','contrato.z@ficticio.test'),
  ('11111111-0000-0000-0000-000000000005','tecnico.f@ficticio.test'),
  ('11111111-0000-0000-0000-000000000006','principal.m@ficticio.test'),
- ('11111111-0000-0000-0000-000000000007','principal.y@ficticio.test');
+ ('11111111-0000-0000-0000-000000000007','principal.y@ficticio.test'),
+ ('11111111-0000-0000-0000-000000000008','rh.m@ficticio.test'),
+ ('11111111-0000-0000-0000-000000000009','rh.inativo@ficticio.test'),
+ ('11111111-0000-0000-0000-000000000010','rh.semempresa@ficticio.test');
 INSERT INTO public.profiles VALUES
  ('11111111-0000-0000-0000-000000000001','tecnico.m@ficticio.test','Técnico M','00000000-0000-0000-0000-00000000000a'),
  ('11111111-0000-0000-0000-000000000002','tecnico.y@ficticio.test','Técnico Y','00000000-0000-0000-0000-00000000000b'),
@@ -655,7 +739,9 @@ INSERT INTO public.profiles VALUES
  ('11111111-0000-0000-0000-000000000004','contrato.z@ficticio.test','Contrato Z','00000000-0000-0000-0000-00000000000c'),
  ('11111111-0000-0000-0000-000000000005','tecnico.f@ficticio.test','Técnico F','00000000-0000-0000-0000-00000000000f'),
  ('11111111-0000-0000-0000-000000000006','principal.m@ficticio.test','Principal M','00000000-0000-0000-0000-00000000000a'),
- ('11111111-0000-0000-0000-000000000007','principal.y@ficticio.test','Principal Y','00000000-0000-0000-0000-00000000000b');
+ ('11111111-0000-0000-0000-000000000007','principal.y@ficticio.test','Principal Y','00000000-0000-0000-0000-00000000000b'),
+ ('11111111-0000-0000-0000-000000000008','rh.m@ficticio.test','RH M','00000000-0000-0000-0000-00000000000a'),
+ ('11111111-0000-0000-0000-000000000009','rh.inativo@ficticio.test','RH inativo','00000000-0000-0000-0000-00000000000a');
 INSERT INTO public.user_roles VALUES ('11111111-0000-0000-0000-000000000003','super_admin');
 INSERT INTO public.contratos VALUES ('cccccccc-0000-0000-0000-00000000000c','Contrato Z1','00000000-0000-0000-0000-00000000000c','00000000-0000-0000-0000-00000000000c');
 INSERT INTO public.usuarios_liberados (email, empresa_id, contrato_id) VALUES
@@ -663,6 +749,11 @@ INSERT INTO public.usuarios_liberados (email, empresa_id, contrato_id) VALUES
 INSERT INTO public.usuarios_liberados (email, empresa_id, is_principal) VALUES
  ('principal.m@ficticio.test','00000000-0000-0000-0000-00000000000a',true),
  ('principal.y@ficticio.test','00000000-0000-0000-0000-00000000000b',true);
+-- Revisão 5: usuários de RH (permissão portal_rh) para a política funcionarios_rh_select_v3.
+INSERT INTO public.usuarios_liberados (email, empresa_id, ativo, modulos_permitidos) VALUES
+ ('rh.m@ficticio.test','00000000-0000-0000-0000-00000000000a',true,ARRAY['portal_rh']),
+ ('rh.inativo@ficticio.test','00000000-0000-0000-0000-00000000000a',false,ARRAY['portal_rh']),
+ ('rh.semempresa@ficticio.test',NULL,true,ARRAY['portal_rh:funcionarios:visualizar']);
 INSERT INTO public.funcionarios (id, nome, empresa_id, contrato_id, unidade_id) VALUES
  ('22222222-0000-0000-0000-00000000000a','Trabalhador M (fictício)','00000000-0000-0000-0000-00000000000a',NULL,NULL),
  ('22222222-0000-0000-0000-00000000000f','Trabalhador F (fictício)','00000000-0000-0000-0000-00000000000f',NULL,NULL),

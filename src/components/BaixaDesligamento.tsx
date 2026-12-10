@@ -12,7 +12,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { UserX, Package, RotateCcw, Trash2, AlertTriangle, FileText, Loader2 } from "lucide-react";
 import jsPDF from "jspdf";
 import { lerBaixasDoTrabalhador } from "@/lib/movimentacoesLigadas";
-import { comSaldo, devolucaoDoDesligamento, funcaoDoBancoAusente, itensDaBaixa, textoDoSaldo } from "@/lib/desligamentoEpi";
+import { comSaldo, funcaoDoBancoAusente, itensDaBaixa, textoDoSaldo } from "@/lib/desligamentoEpi";
 
 interface Funcionario {
   id: string;
@@ -148,32 +148,16 @@ export default function BaixaDesligamento({ open, onOpenChange, funcionario, emp
         _itens: paraBaixar,
       });
       if (erroDaBaixa) {
-        if (!funcaoDoBancoAusente(erroDaBaixa, "baixar_epis_desligamento")) throw erroDaBaixa;
-        /* Banco ainda sem a função (antes da migration): gravação antiga,
-           agora conferindo cada resposta. */
-        const conferir = (r: { error: any }) => { if (r.error) throw r.error; };
-        for (const item of itens) {
-          if (item.acao === "retorno") {
-            conferir(await (supabase.from as any)("entregas").update({ status: "devolvido" }).eq("id", item.entrega.id));
-            // Volta só o SALDO da entrega (regra em src/lib/desligamentoEpi.ts).
-            conferir(await (supabase.from as any)("entregas").insert(devolucaoDoDesligamento({
-              funcionarioId: funcionario.id,
-              entrega: item.entrega,
-              data: dataDemissao,
-              empresaId: item.entrega.empresa_id,
-            })));
-          } else if (item.acao === "descarte") {
-            conferir(await (supabase.from as any)("entregas").update({
-              status: "danificado",
-              observacao: "Descarte por desgaste — Desligamento"
-            }).eq("id", item.entrega.id));
-          } else {
-            conferir(await (supabase.from as any)("entregas").update({
-              status: "perdido",
-              observacao: "Não devolvido — Desligamento"
-            }).eq("id", item.entrega.id));
-          }
+        /*
+         * Sem a função no banco (migration ainda não aplicada) NÃO existe
+         * caminho alternativo: gravar item por item não é atômico e podia
+         * deixar a baixa pela metade. Ordem de implantação: migration,
+         * validação e só depois a publicação desta tela.
+         */
+        if (funcaoDoBancoAusente(erroDaBaixa, "baixar_epis_desligamento")) {
+          throw new Error("Atualização do banco pendente. Nada foi gravado.");
         }
+        throw erroDaBaixa;
       }
 
       toast({ title: "Baixa de EPIs concluída", description: `${itens.length} item(ns) processado(s).` });

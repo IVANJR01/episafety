@@ -65,3 +65,23 @@ export async function lerOcorrenciasSemSaida(): Promise<Set<string>> {
   }
   return ids;
 }
+
+/**
+ * A entrega de origem que o BANCO gravou numa devolução (desde a revisão 4).
+ * null quando a devolução é antiga (sem vínculo) ou a coluna ainda não
+ * existe. O estorno usa este vínculo antes de qualquer palpite pela tela; o
+ * banco confere de novo e recusa se não bater.
+ */
+export async function lerOrigemGravada(devolucaoId: string): Promise<string | null> {
+  if (!devolucaoId) return null;
+  try {
+    const { data, error } = await (supabase.from as any)("entregas")
+      .select("entrega_origem_id")
+      .eq("id", devolucaoId)
+      .maybeSingle();
+    if (error || !data) return null;
+    return (data as { entrega_origem_id?: string | null }).entrega_origem_id ?? null;
+  } catch {
+    return null;
+  }
+}

@@ -1,7 +1,7 @@
-HOMOLOGAÇÃO LOCAL — MOVIMENTAÇÃO DE EPI (revisão 4) — 10/12/2026 18:42 UTC
+HOMOLOGAÇÃO LOCAL — MOVIMENTAÇÃO DE EPI (revisão 5) — 10/12/2026 19:27 UTC
 Postgres 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1) descartável. Só dados fictícios. Nenhuma ligação com produção.
-Arquivos: MOVIMENTACAO_EPI.sql sha256 02b1d0a409a5820b28aa04d5e3605890c419fea5775300664e7093ff91a56b15
-          MOVIMENTACAO_EPI_ROLLBACK.sql sha256 f2379a1d9ba532b1941a38a250a2b14600218de22d1451714b6f9f8352d38d6b
+Arquivos: MOVIMENTACAO_EPI.sql sha256 25b391834872dbb41517260fec7595646e400b593fea67ee54e6229aeabc98dd
+          MOVIMENTACAO_EPI_ROLLBACK.sql sha256 1b0d48d9b5419cbe18442ec66f666abbc363cb9832f50c132f544195f4140923
 
 ### 0. Monta o ambiente (cópia fiel das tabelas, gatilhos e políticas de produção)
 ok
@@ -9,11 +9,13 @@ Fidelidade com produção (lida em 10/12/2026):
 PASSOU  políticas das 5 tabelas = produção  (64/693d14cf8e071be3da4b2c623a757a05)
 PASSOU  12 funções de gatilho/empresa = produção  (3173fb2786ed22d3d465c2678687391d)
 PASSOU  políticas de funcionarios = produção (9, lidas em 10/12/2026; revisão 4)  (9/8f825041e5b5e4d0c877f196494c01d6)
+PASSOU  has_permission e estornar_devolucao_epi = texto de produção (lido em 10/12/2026; revisão 5)  (estornar_devolucao_epi=8ae34ff7880c36c0eaae2be0f5478a15/true has_permission=fff5dd1e80db2cac04688067d285e2a2/true)
 
 ### 1. ANTES
-politicas=73/1993a35f942b1b22e8872e5a79d5b67f | grants=6920b3551868fb00409a788475af3f8b | funcoes=91e9483d8c39aa7cde269cc1c27e5420 | colunas=6c8294ddf3e71d2855f79950a6aeff74 | dados=d6e4b5cb2e431e60dbf447af47dca8ce | entregas=0
+politicas=73/1993a35f942b1b22e8872e5a79d5b67f | grants=6920b3551868fb00409a788475af3f8b | funcoes=00023a03abe541fa91d8440f29bb4479 | colunas=41396a4eac0082f6aca32f03b198e728 | dados=d6e4b5cb2e431e60dbf447af47dca8ce | entregas=0
 -- permissões das funções da etapa, ANTES:
 devolver_entrega_epi(uuid,integer,date,text,uuid)  EXECUTE: authenticated, postgres  | SECURITY DEFINER
+estornar_devolucao_epi(uuid,uuid,text,text,integer)  EXECUTE: authenticated, postgres, service_role  | SECURITY DEFINER
 substituir_entrega_epi(uuid,date,text,uuid)  EXECUTE: authenticated, postgres  | SECURITY DEFINER
 -- GRANTs das tabelas envolvidas, ANTES:
 contrato_epis: anon=DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE; authenticated=DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE; postgres=DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE; service_role=DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
@@ -31,14 +33,15 @@ funcionarios: 9 políticas, md5 80257e56335be8b3164c501ade2706c9
 
 ### 2. Aplica a migration pendente
 aplicada sem erro
-politicas=73/1993a35f942b1b22e8872e5a79d5b67f | grants=6920b3551868fb00409a788475af3f8b | funcoes=e27fe9cdfaa563d70794c315fe99ced5 | colunas=962a71fe4924beff18856b79890f2def | dados=d6e4b5cb2e431e60dbf447af47dca8ce | entregas=0
+politicas=73/1993a35f942b1b22e8872e5a79d5b67f | grants=6920b3551868fb00409a788475af3f8b | funcoes=88481986ec4c3c022a39beb07747dfe1 | colunas=958e101dcd2f0d1ebb10da112716c05d | dados=d6e4b5cb2e431e60dbf447af47dca8ce | entregas=0
 PASSOU  políticas RLS e GRANTs de tabela iguais  (politicas=73/1993a35f942b1b22e8872e5a79d5b67f | grants=6920b3551868fb00409a788475af3f8b )
-PASSOU  permissões das funções que já existiam iguais  (7458e8f31afaa09cfc4e5d728e6342b8)
+PASSOU  permissões das funções que já existiam iguais  (e7a5ba1b834b3c5d6efb059cbb9962fa)
 PASSOU  dados (entregas e estoques) iguais  (dados=d6e4b5cb2e431e60dbf447af47dca8ce )
 -- permissões das funções da etapa, DEPOIS:
 baixar_epis_desligamento(uuid,date,jsonb)  EXECUTE: authenticated, postgres, service_role  | SECURITY INVOKER
 devolver_entrega_epi(uuid,integer,date,text,uuid)  EXECUTE: authenticated, postgres  | SECURITY DEFINER
 empresas_do_mesmo_grupo(uuid,uuid)  EXECUTE: authenticated, postgres, service_role  | SECURITY DEFINER
+estornar_devolucao_epi(uuid,uuid,text,text,integer)  EXECUTE: authenticated, postgres, service_role  | SECURITY DEFINER
 quantidade_baixada_da_entrega(uuid)  EXECUTE: authenticated, postgres, service_role  | SECURITY DEFINER
 registrar_movimentacao_epi(uuid,text,uuid,uuid,uuid,uuid,integer,date,text,uuid,text,text)  EXECUTE: authenticated, postgres, service_role  | SECURITY INVOKER
 substituir_entrega_epi(uuid,date,text,uuid)  EXECUTE: authenticated, postgres  | SECURITY DEFINER
@@ -58,215 +61,264 @@ epis: 11 políticas, md5 c967e6136bad0523b284e290f60a1bc8
 funcionarios: 9 políticas, md5 80257e56335be8b3164c501ade2706c9
 PASSOU  GRANTs das tabelas (lista legível) iguais  (565597afd26be906715bce5130de409c  -)
 PASSOU  políticas RLS por tabela (lista legível) iguais  (1690d4a2d9a8bc03e072522b100fe6a3  -)
-PASSOU  devolver_entrega_epi e substituir_entrega_epi com as MESMAS permissões (quem pode executar)  (b8adf1f353d4a1d390ce57b7cb12dcd8  -)
+PASSOU  devolver, substituir e estornar com as MESMAS permissões (quem pode executar)  (4c723f3a1ad0c387d948626e70409882  -)
 
 ### 3. Casos: empresa, assinatura, substituição, sequências, idempotência, permissão
 === RESULTADO DOS CASOS ===
- nº  | resultado |                                                        caso                                                        |                                                          obtido                                                          
------+-----------+--------------------------------------------------------------------------------------------------------------------+--------------------------------------------------------------------------------------------------------------------------
-   1 | PASSOU    | E01 matriz → trabalhador da filial F (EPI da matriz)                                                               | OK e54d6430-b5cc-4874-b0c1-db6e113778c1
-   2 | PASSOU    | E01 estoque baixou da matriz (10 → 9)                                                                              | 9
-   3 | PASSOU    | E02 filial F → trabalhador da filial (EPI da filial)                                                               | OK 4564467f-2e76-43c8-a6b4-b9de593254b7
-   4 | PASSOU    | E02 estoque baixou da filial (5 → 4)                                                                               | 4
-   5 | PASSOU    | E03 filial F → trabalhador da matriz (EPI da filial)                                                               | OK 1419347f-a4a1-407a-93a2-cf8384c92806
-   6 | PASSOU    | E04 filial F usando EPI do estoque da matriz → recusa                                                              | ERRO: Este EPI é do estoque de outra empresa ou unidade. Selecione como empresa ativa a dona do estoque, ou escolha um E
-   7 | PASSOU    | E04 estoques intactos (matriz 9, filial 3)                                                                         | 9/3
-   8 | PASSOU    | E05 técnico M → trabalhador da empresa Y → recusa                                                                  | ERRO: Trabalhador não encontrado.
-   9 | PASSOU    | E06 super admin: empresa M + trabalhador da Y → recusa                                                             | ERRO: Este trabalhador não é da empresa ativa, das filiais dela nem de um contrato dela. Selecione a empresa do trabalha
-  10 | PASSOU    | E07 super admin: empresa M + EPI da empresa Y → recusa                                                             | ERRO: Este EPI é do estoque de outra empresa ou unidade. Selecione como empresa ativa a dona do estoque, ou escolha um E
-  11 | PASSOU    | E08 super admin: empresa Y + trabalhador da M → recusa                                                             | ERRO: Este trabalhador não é da empresa ativa, das filiais dela nem de um contrato dela. Selecione a empresa do trabalha
-  12 | PASSOU    | E06–E08 estoques intactos (Y 10, matriz 9)                                                                         | 10/9
-  13 | PASSOU    | E09 técnico M com empresa ativa forjada (Y) → recusa                                                               | ERRO: Este trabalhador não é da empresa ativa, das filiais dela nem de um contrato dela. Selecione a empresa do trabalha
-  14 | PASSOU    | E10 principal da matriz, filial G ativa → trabalhador de G (EPI de G)                                              | OK b0e1875f-ff13-43bc-8320-4d6f8a5f4f68
-  15 | PASSOU    | E10 estoque baixou da filial G (3 → 2)                                                                             | 2
-  16 | PASSOU    | E11 técnico F → trabalhador da filial irmã G → recusa                                                              | ERRO: Trabalhador não encontrado.
-  17 | PASSOU    | E12 unidade de origem de outro grupo (Y) → recusa                                                                  | ERRO: A unidade de origem não é da empresa ativa nem das filiais dela.
-  18 | PASSOU    | E13 contrato Z1 → trabalhador de Z (estoque do contrato)                                                           | OK 8887e3c5-9331-4940-ac07-009ed86b5189
-  19 | PASSOU    | E13 estoque do contrato 3 → 1; estoque da empresa Z intacto (0)                                                    | 1
-  20 | PASSOU    | E14 contrato Z1 → terceirizado da empresa X lotado no contrato                                                     | OK c8c16057-e5f5-495c-99f2-139325cafc09
-  21 | PASSOU    | E14 estoque do contrato 1 → 0                                                                                      | 0
-  22 | PASSOU    | E15 contrato sem saldo → recusa (nunca negativo)                                                                   | ERRO: Estoque insuficiente: há 0 unidade(s) disponível(is).
-  23 | PASSOU    | E16 super admin: empresa M + terceirizado do contrato Z1 → recusa                                                  | ERRO: Este trabalhador não é da empresa ativa, das filiais dela nem de um contrato dela. Selecione a empresa do trabalha
-  24 | PASSOU    | E17 perda de EPI entregue pelo contrato                                                                            | OK f75b1537-1009-4a2c-aa7d-7d8c64ac1def
-  25 | PASSOU    | E17 perda não mexe no estoque do contrato (continua 0; 2 movimentações)                                            | 2
-  26 | PASSOU    | A01 assinatura PNG válida                                                                                          | OK 5ae29df0-d80a-4c62-a471-ec4a6aac4cad
-  27 | PASSOU    | A01 imagem gravada exatamente como enviada                                                                         | 
-  28 | PASSOU    | A02 assinatura JPEG válida                                                                                         | OK 86e74bb7-28b5-422c-b861-de8226eefe02
-  29 | PASSOU    | A03 texto comum → recusa                                                                                           | ERRO: A assinatura precisa ser uma imagem PNG ou JPEG capturada no quadro de assinatura.
-  30 | PASSOU    | A04 vazia → recusa                                                                                                 | ERRO: Falta a assinatura do trabalhador.
-  31 | PASSOU    | A05 nula → recusa                                                                                                  | ERRO: Falta a assinatura do trabalhador.
-  32 | PASSOU    | A06 só espaços → recusa                                                                                            | ERRO: Falta a assinatura do trabalhador.
-  33 | PASSOU    | A07 prefixo GIF → recusa                                                                                           | ERRO: A assinatura precisa ser uma imagem PNG ou JPEG capturada no quadro de assinatura.
-  34 | PASSOU    | A08 SVG → recusa                                                                                                   | ERRO: A assinatura precisa ser uma imagem PNG ou JPEG capturada no quadro de assinatura.
-  35 | PASSOU    | A09 prefixo PNG com texto dentro → recusa                                                                          | ERRO: O conteúdo da assinatura não é uma imagem PNG.
-  36 | PASSOU    | A10 prefixo JPEG com PNG dentro → recusa                                                                           | ERRO: O conteúdo da assinatura não é uma imagem JPEG.
-  37 | PASSOU    | A11 base64 inválido → recusa                                                                                       | ERRO: A imagem da assinatura está corrompida.
-  38 | PASSOU    | A12 só o prefixo, sem imagem → recusa                                                                              | ERRO: A imagem da assinatura está corrompida.
-  39 | PASSOU    | A13 imagem minúscula (< 100 bytes) → recusa                                                                        | ERRO: A imagem da assinatura está vazia ou incompleta.
-  40 | PASSOU    | A14 acima de 2 MB → recusa                                                                                         | ERRO: A imagem da assinatura passou do tamanho máximo (2 MB).
-  41 | PASSOU    | A03–A14 nenhuma linha gravada; botina só caiu as 2 de A01/A02 (100 → 98)                                           | 98
-  42 | PASSOU    | S01 substituição TOTAL (2 de 2)                                                                                    | OK 8bb20977-62b2-48f8-8817-b6c7ea668322
-  43 | PASSOU    | S01 anterior substituida; nova ativa, com 2, ligada à anterior                                                     | substituido/ativo
-  44 | PASSOU    | S02 substituição PARCIAL (1 de 2)                                                                                  | OK efd58938-a892-48fd-9f7a-56f9da512383
-  45 | PASSOU    | S02 anterior CONTINUA ativa (1 un. ainda com ele); baixado = 1                                                     | ativo
-  46 | PASSOU    | S03 substituir 2 quando só resta 1 → recusa                                                                        | ERRO: O trabalhador tem 1 unidade(s) desta entrega ainda com ele; não dá para registrar 2.
-  47 | PASSOU    | S04 nova substituição da quantidade restante (1)                                                                   | OK b7448ccb-b9a6-46fd-a947-74c479ffb373
-  48 | PASSOU    | S04 agora a anterior está substituida (2 de 2 baixadas)                                                            | substituido
-  49 | PASSOU    | S05 substituir de novo a mesma entrega → recusa                                                                    | ERRO: Este EPI não está mais com o trabalhador (situação: substituido).
-  50 | PASSOU    | C01 substitui só a 1ª de duas entregas com o mesmo CA                                                              | OK eac7dc26-2502-44c1-baea-9ebcad8fd109
-  51 | PASSOU    | C01 a 1ª foi substituida e a 2ª CONTINUA ativa (sem efeito em massa)                                               | substituido/ativo
-  52 | PASSOU    | C01 a entrega de E01 (mesmo CA, mesmo trabalhador) também continua ativa                                           | ativo
-  53 | PASSOU    | L00 fluxo antigo: logo depois da gravação, a escolhida ainda está ativa (gatilho não mexeu)                        | ativo
-  54 | PASSOU    | L01 fluxo antigo: a função antiga encerra a escolhida (sem o erro "Só entrega ativa")                              | OK 80125d17-08c9-42c5-9b94-5c39f27cd17a
-  55 | PASSOU    | L01 a escolhida ficou substituida                                                                                  | substituido
-  56 | PASSOU    | L02 fluxo antigo: as outras do mesmo CA continuam ativas (E01, C01 nova e a do próprio legado)                     | 
-  57 | PASSOU    | L03 fluxo antigo: a entrega legada baixou o estoque como sempre (capacete 9 − 3 novas − 1 legado = 5)              | 5
-  58 | PASSOU    | Q01 perda de 1 (de 2)                                                                                              | OK 93231685-75d4-4091-9635-d7f9512f7b9c
-  59 | PASSOU    | Q01 entrega continua ativa                                                                                         | ativo
-  60 | PASSOU    | Q02 dano de 2 quando resta 1 → recusa                                                                              | ERRO: O trabalhador tem 1 unidade(s) desta entrega ainda com ele; não dá para registrar 2.
-  61 | PASSOU    | Q03 dano de 1 (a última)                                                                                           | OK 4af214b9-1d23-41ab-8199-adba7a364a7d
-  62 | PASSOU    | Q03 entrega encerrada (danificado, pela última ocorrência); baixado = 2                                            | danificado
-  63 | PASSOU    | Q04 substituição depois de tudo baixado → recusa                                                                   | ERRO: Este EPI não está mais com o trabalhador (situação: danificado).
-  64 | PASSOU    | Q05 perda 1 (de 4)                                                                                                 | OK 9133d05d-c4ec-4c26-9498-35253ff35e4b
-  65 | PASSOU    | Q06 dano 1                                                                                                         | OK 3c81e36d-1b8e-4153-bc56-03d381d77d12
-  66 | PASSOU    | Q07 substituição de 3 quando restam 2 → recusa                                                                     | ERRO: O trabalhador tem 2 unidade(s) desta entrega ainda com ele; não dá para registrar 3.
-  67 | PASSOU    | Q08 substituição parcial (1)                                                                                       | OK f963d0b6-8b63-404f-8418-674b20cd078d
-  68 | PASSOU    | Q08 entrega ainda ativa (resta 1; baixado = 3)                                                                     | ativo
-  69 | PASSOU    | Q09 substituição do restante (1)                                                                                   | OK b0a6546e-65de-4b9a-b468-ba5f7badf0c1
-  70 | PASSOU    | Q09 entrega encerrada (substituido); as 4 ocorrências apontam para ela e somam 4                                   | substituido
-  71 | PASSOU    | Q10 perda depois de tudo baixado → recusa                                                                          | ERRO: Este EPI não está mais com o trabalhador (situação: substituido).
-  72 | PASSOU    | Q11 perda parcial (1 de 2)                                                                                         | OK 8a955357-d324-45de-9089-9a4eeb83b9d4
-  73 | PASSOU    | Q12 substituição de 2 depois da perda → recusa                                                                     | ERRO: O trabalhador tem 1 unidade(s) desta entrega ainda com ele; não dá para registrar 2.
-  74 | PASSOU    | Q13 substituição de 1 depois da perda                                                                              | OK b44d0b9f-a316-4e68-9759-ca772b46673a
-  75 | PASSOU    | Q13 entrega encerrada como substituido                                                                             | substituido
-  76 | PASSOU    | Q14 dano parcial (1 de 2)                                                                                          | OK a81bd4fa-2423-46c5-aea8-75f31884eb1f
-  77 | PASSOU    | Q15 substituição de 2 depois do dano → recusa                                                                      | ERRO: O trabalhador tem 1 unidade(s) desta entrega ainda com ele; não dá para registrar 2.
-  78 | PASSOU    | Q16 substituição de 1 depois do dano                                                                               | OK 64d07888-e28f-4ed1-a16d-ddd6ef4d5942
-  79 | PASSOU    | Q16 entrega encerrada como substituido                                                                             | substituido
-  80 | PASSOU    | Q17 perda de 2 na substituição de 1 → recusa                                                                       | ERRO: O trabalhador tem 1 unidade(s) desta entrega ainda com ele; não dá para registrar 2.
-  81 | PASSOU    | Q18 perda de 1 na substituição de 1                                                                                | OK ecf0bf8a-df57-4d77-a96b-278f9cd51832
-  82 | PASSOU    | Q01–Q18 perda e dano não mexeram no estoque: só entregas e substituições baixaram a botina                         | 76
-  83 | PASSOU    | Q19 perda com EPI diferente do da entrega → recusa                                                                 | ERRO: O EPI informado não é o da entrega anterior.
-  84 | PASSOU    | Q20 perda de entrega de outro trabalhador → recusa                                                                 | ERRO: A entrega anterior é de outro trabalhador.
-  85 | PASSOU    | Q21 perda sem motivo → recusa                                                                                      | ERRO: Informe o motivo.
-  86 | PASSOU    | Q22 data futura → recusa                                                                                           | ERRO: A data não pode ser futura.
-  87 | PASSOU    | Q23 devolução não passa por aqui → recusa                                                                          | ERRO: Tipo de movimentação inválido: devolucao.
-  88 | PASSOU    | I01 mesma chave, mesmos dados (toque duplo) → devolve o mesmo registro                                             | OK 5ae29df0-d80a-4c62-a471-ec4a6aac4cad
-  89 | PASSOU    | I02 mesma chave, quantidade diferente → recusa                                                                     | ERRO: Esta chave de movimentação já foi usada em outra operação, com dados diferentes. Nada foi gravado.
-  90 | PASSOU    | I03 mesma chave, outro trabalhador → recusa                                                                        | ERRO: Esta chave de movimentação já foi usada em outra operação, com dados diferentes. Nada foi gravado.
-  91 | PASSOU    | I04 mesma chave, outro EPI → recusa                                                                                | ERRO: Esta chave de movimentação já foi usada em outra operação, com dados diferentes. Nada foi gravado.
-  92 | PASSOU    | I05 mesma chave, outro tipo → recusa                                                                               | ERRO: Esta chave de movimentação já foi usada em outra operação, com dados diferentes. Nada foi gravado.
-  93 | PASSOU    | I06 mesma chave, outra data → recusa                                                                               | ERRO: Esta chave de movimentação já foi usada em outra operação, com dados diferentes. Nada foi gravado.
-  94 | PASSOU    | I01–I06 nenhuma linha nova e estoque intacto                                                                       | 34
-  95 | PASSOU    | P01 visitante (anon) → recusa                                                                                      | recusado: permission denied for function registrar_movimentacao_epi
-  96 | PASSOU    | P02 super admin, com vínculo correto                                                                               | OK c83dab58-d3fc-411f-a1fb-fe494b84d74f
-  97 | PASSOU    | P03 técnico da empresa Y não enxerga nenhuma entrega de outra empresa                                              | 0
-  98 | PASSOU    | H01 técnico Y → quantidade_baixada_da_entrega(entrega da empresa M) → recusa                                       | ERRO: Função interna da movimentação de EPI: use registrar_movimentacao_epi.
-  99 | PASSOU    | H02 técnico Y → empresas_do_mesmo_grupo(M, F) → recusa                                                             | ERRO: Função interna da movimentação de EPI: use registrar_movimentacao_epi.
- 100 | PASSOU    | H03 técnico M, sobre a própria entrega, chamando direto → recusa (só a movimentação usa)                           | ERRO: Função interna da movimentação de EPI: use registrar_movimentacao_epi.
- 101 | PASSOU    | H04 super admin chamando direto → recusa                                                                           | ERRO: Função interna da movimentação de EPI: use registrar_movimentacao_epi.
- 102 | PASSOU    | H05 técnico M chamando direto a trava de estoque (revisão 4) → recusa                                              | ERRO: Função interna da movimentação de EPI: use registrar_movimentacao_epi.
- 103 | PASSOU    | H06 visitante (anon) sem EXECUTE nas funções de apoio e nas funções novas                                          | 
- 104 | PASSOU    | H07 a movimentação continua usando as funções de apoio normalmente                                                 | OK c4186fc9-694a-43a8-bc70-6e48fa3e50fa
- 105 | PASSOU    | H08 depois da movimentação o marcador fica desligado                                                               | 
- 106 | PASSOU    | D01 devolver 2 depois de perder 1 (de 2) → recusa                                                                  | ERRO: O trabalhador tem 1 unidade(s) desta entrega ainda com ele; não dá para devolver 2.
- 107 | PASSOU    | D01 a recusa não gravou nada (entrega ativa, nenhuma devolução)                                                    | 
- 108 | PASSOU    | D01 devolver o saldo (1) → aceita                                                                                  | OK c25b9d9f-c988-4fcb-9a1f-ca01b422e626
- 109 | PASSOU    | D01 entrega devolvida; a devolução gravou 1                                                                        | 
- 110 | PASSOU    | D01 perda depois da devolução → recusa                                                                             | ERRO: Este EPI não está mais com o trabalhador (situação: devolvido).
- 111 | PASSOU    | D02 devolver 3 depois de 1 danificada (de 3) → recusa                                                              | ERRO: O trabalhador tem 2 unidade(s) desta entrega ainda com ele; não dá para devolver 3.
- 112 | PASSOU    | D02 devolver o saldo (2) → aceita                                                                                  | OK 8f8d4a27-3b84-42ae-9080-5d86391d1f49
- 113 | PASSOU    | D02 entrega devolvida                                                                                              | devolvido
- 114 | PASSOU    | D03 devolver 3 depois de substituir 1 (de 3) → recusa                                                              | ERRO: O trabalhador tem 2 unidade(s) desta entrega ainda com ele; não dá para devolver 3.
- 115 | PASSOU    | D03 devolver o saldo (2) → aceita                                                                                  | OK 363f9a95-a010-45cc-a6e6-46c3fcee25b4
- 116 | PASSOU    | D03 entrega antiga devolvida; a substituição nova continua ativa com o trabalhador                                 | 
- 117 | PASSOU    | D04 contrato: devolver 2 da entrega de E13 (1 perdida em E17) → recusa                                             | ERRO: O trabalhador tem 1 unidade(s) desta entrega ainda com ele; não dá para devolver 2.
- 118 | PASSOU    | D04 contrato: devolver o saldo restante (1) → aceita                                                               | OK b43fb33e-5899-4710-9ca7-a3059bd15b30
- 119 | PASSOU    | D04 estoque do contrato subiu só 1 (a perdida não voltou)                                                          | 0 → 1
- 120 | PASSOU    | D04 entrega sem nenhuma baixa: devolução integral (2 de 2) continua aceita                                         | OK ba003e27-2871-4c8a-a4be-7e507a199e8d
- 121 | PASSOU    | D05 devolver 2 de uma entrega de 1 → recusa                                                                        | ERRO: O trabalhador tem 1 unidade(s) desta entrega ainda com ele; não dá para devolver 2.
- 122 | PASSOU    | D05 a entrega continua ativa                                                                                       | ativo
- 123 | PASSOU    | D06 descarte (0) depois de perda parcial → aceita                                                                  | OK cbf576a4-1c6a-4934-a219-40951652b2c2
- 124 | PASSOU    | D07 devolver entrega já encerrada por substituição total → recusa                                                  | ERRO: Este EPI não está mais com o trabalhador (situação: substituido).
- 125 | PASSOU    | D08 devolver de novo a mesma entrega → recusa                                                                      | ERRO: Esta entrega já foi devolvida
- 126 | PASSOU    | D09 técnico Y devolvendo entrega da empresa M → recusa                                                             | ERRO: Sem permissão para devolver EPI desta empresa
- 127 | PASSOU    | G01 antes do desligamento: contrato 10 − 3 − 1 (substituição) = 6; perda não baixa                                 | 6
- 128 | PASSOU    | G02 saldo das entregas ativas do trabalhador: 1 (da entrega de 3) e 1 (da substituição)                            | 1,1
- 129 | PASSOU    | G03 depois do desligamento: contrato 6 + 1 + 1 = 8 (a peça perdida e a substituída não voltaram)                   | 8
- 130 | PASSOU    | G04 nada ficou ativo com o trabalhador desligado                                                                   | 
- 131 | PASSOU    | T11 online, descarte marcado: a função antiga encerra a escolhida                                                  | OK 8adeb52c-fe84-40ae-a28b-37a6881cb488
- 132 | PASSOU    | T09/T10 das duas entregas do mesmo EPI, só a escolhida foi substituída; a outra e a nova seguem ativas             | ativo/substituido/ativo
- 133 | PASSOU    | T11 o descarte (devolução de quantidade 0) ficou registrado para a escolhida                                       | 
- 134 | PASSOU    | T12 offline: ao sincronizar, encerra UMA entrega — a mais recente do mesmo EPI; a mais antiga segue ativa          | ativo/substituido/ativo
- 135 | PASSOU    | T12 (revisão 4) a substituição sincronizada ficou ligada à entrega que encerrou                                    | 
- 136 | PASSOU    | T13 descarte desmarcado: a botina antiga foi encerrada (como antes); o capacete não foi tocado                     | substituido/ativo
- 137 | PASSOU    | T13 sem descarte marcado não se grava devolução de descarte (igual a antes)                                        | 
- 138 | PASSOU    | T14a só existe o outro cadastro (mesmo CA) ativo: ele é encerrado, como antes                                      | substituido
- 139 | PASSOU    | T14b há o mesmo cadastro e outro do mesmo CA: só o MESMO cadastro é encerrado (antes, os dois)                     | substituido/ativo
- 140 | PASSOU    | T15 aplicativo antigo: a função antiga responde OK (mesma substituição, provada pelo vínculo)                      | OK 78942657-ee6e-42d6-ba87-a011396b7944
- 141 | PASSOU    | T15 só a escolhida ficou encerrada; a outra segue ativa                                                            | ativo/substituido
- 142 | PASSOU    | T15 um descarte só, ligado à escolhida, com o texto da tela                                                        | 
- 143 | PASSOU    | C01 a tela antiga repete o pedido (reenvio) → OK com o MESMO registro                                              | OK 78942657-ee6e-42d6-ba87-a011396b7944
- 144 | PASSOU    | C01 o reenvio não gravou nada novo                                                                                 | 4
- 145 | PASSOU    | C02 entrega encerrada pelo fluxo NOVO → a função antiga recusa                                                     | ERRO: Só entrega ativa pode ser substituída (situação atual: substituido). Nada foi gravado.
- 146 | PASSOU    | C02 nada gravado                                                                                                   | 
- 147 | PASSOU    | C03 substituição da tela antiga gravada há mais de 15 minutos → recusa (não é o mesmo pedido)                      | ERRO: Só entrega ativa pode ser substituída (situação atual: substituido). Nada foi gravado.
- 148 | PASSOU    | C03 nada gravado                                                                                                   | 
- 149 | PASSOU    | C04 entrega perdida → recusa                                                                                       | ERRO: Só entrega ativa pode ser substituída (situação atual: perdido). Nada foi gravado.
- 150 | PASSOU    | C04 nada gravado                                                                                                   | 
- 151 | PASSOU    | C05 entrega devolvida → recusa                                                                                     | ERRO: Só entrega ativa pode ser substituída (situação atual: devolvido). Nada foi gravado.
- 152 | PASSOU    | C05 nada gravado                                                                                                   | 
- 153 | PASSOU    | C06 fluxo antigo online da tela NOVA (L01) repetido → OK com o mesmo descarte, nada novo                           | OK 80125d17-08c9-42c5-9b94-5c39f27cd17a
- 154 | PASSOU    | T16 histórico: nenhuma linha antiga sem relação foi tocada (as entregas do E01 e do C01 continuam ativas)          | 
- 155 | PASSOU    | P01 devolver 1 de 3 → aceita                                                                                       | OK c78a4ad5-1102-441f-9e75-b5849792f107
- 156 | PASSOU    | P01 a entrega CONTINUA ativa (2 com o trabalhador)                                                                 | ativo / saiu 1
- 157 | PASSOU    | P01 a devolução parcial ficou registrada, ligada à entrega, com o que aconteceu na observação                      | 
- 158 | PASSOU    | P02 devolver mais 1 → aceita                                                                                       | OK 2984c6fc-e41a-430e-9a56-4cc1a80a101f
- 159 | PASSOU    | P02 a entrega segue ativa (1 com o trabalhador)                                                                    | 
- 160 | PASSOU    | P03 devolver 2 quando só resta 1 → recusa                                                                          | ERRO: O trabalhador tem 1 unidade(s) desta entrega ainda com ele; não dá para devolver 2.
- 161 | PASSOU    | P04 perda de 2 quando só resta 1 (movimentação nova) → recusa                                                      | ERRO: O trabalhador tem 1 unidade(s) desta entrega ainda com ele; não dá para registrar 2.
- 162 | PASSOU    | P05 devolver o último → aceita                                                                                     | OK aa074dbf-af39-41d4-86ef-4e587795f67e
- 163 | PASSOU    | P05 só agora a entrega foi encerrada; 3 devoluções registradas, somando 3                                          | 3/3
- 164 | PASSOU    | P05 a última devolução (do saldo inteiro) não leva a nota de parcial                                               | 
- 165 | PASSOU    | P06 perda do que sobrou depois de devolução parcial → aceita                                                       | OK ef5a5b05-4594-4778-8922-840674f3de52
- 166 | PASSOU    | P06 a entrega fechou como perdida                                                                                  | perdido
- 167 | PASSOU    | P07 descarte do saldo (0) → aceita                                                                                 | OK 3fe9ccd3-44ef-42bb-848a-1c53b8c0224f
- 168 | PASSOU    | P07 a entrega foi encerrada (devolvido) e o descarte diz quantas unidades e que nada voltou ao estoque             | 
- 169 | PASSOU    | P07 descarte que já vem marcado pela tela → aceita                                                                 | OK dc588851-eb26-468a-a928-58a6b443aff4
- 170 | PASSOU    | P07 … e não ganha marca repetida (só a quantidade descartada)                                                      | Devolução ref. • [DESCARTE/AVARIA - não retornado ao estoque] • Descarte do saldo: 1 un. (nenhuma volta ao estoque)
- 171 | PASSOU    | P08 contrato: devolver 1 de 3 → aceita                                                                             | OK 12a6e4ae-1b35-4665-afbe-6645dbf6ebd6
- 172 | PASSOU    | P08 estoque do contrato 10 − 3 + 1 = 8; entrega ativa                                                              | 8/ativo
- 173 | PASSOU    | P09 quantidade negativa → recusa                                                                                   | ERRO: Quantidade de devolução não pode ser negativa
- 174 | PASSOU    | P10 quantidade vazia → recusa                                                                                      | ERRO: Quantidade de devolução não pode ser negativa
- 175 | PASSOU    | DS00 antes: contrato 8 − 2 − 1 = 5 (a perda não baixa)                                                             | 5
- 176 | PASSOU    | DS01 uma das entregas já não está com o trabalhador → recusa a baixa INTEIRA                                       | ERRO: Um dos EPIs não está mais com o trabalhador (situação: perdido). Nada foi gravado.
- 177 | PASSOU    | DS01 nada gravado (entregas, devoluções e estoque do contrato iguais)                                              | 
- 178 | PASSOU    | DS02 a mesma entrega duas vezes → recusa                                                                           | ERRO: A mesma entrega aparece duas vezes na baixa.
- 179 | PASSOU    | DS03 ação desconhecida → recusa                                                                                    | ERRO: Item da baixa inválido (entrega ou ação).
- 180 | PASSOU    | DS04 entrega de outro trabalhador → recusa                                                                         | ERRO: A entrega 8887e3c5-9331-4940-ac07-009ed86b5189 é de outro trabalhador. Nada foi gravado.
- 181 | PASSOU    | DS05 técnico de outra empresa (Y) → recusa (a RLS não deixa ver a entrega)                                         | ERRO: Entrega 00814530-de4b-43ee-87a9-ed1ddc51e491 não encontrada ou sem permissão. Nada foi gravado.
- 182 | PASSOU    | DS02–DS05 nada gravado                                                                                             | 
- 183 | PASSOU    | DS06 usuário do contrato: retorno, descarte e não devolvido numa chamada → aceita                                  | OK [{"acao": "descarte", "saldo": 2, "entrega_id": "00814530-de4b-43ee-87a9-ed1ddc51e491", "devolucao_id": null}, {"acao
- 184 | PASSOU    | DS06 retorno devolveu só o SALDO (1 de 3: 1 já devolvida, 1 perdida): contrato 5 + 1 = 6                           | 6
- 185 | PASSOU    | DS06 a devolução do desligamento ficou ligada à entrega, com 1 unidade                                             | 
- 186 | PASSOU    | DS06 situações: devolvido / danificado / perdido                                                                   | devolvido/danificado/perdido
- 187 | PASSOU    | DS06 a observação anterior foi mantida e a nota do desligamento acrescentada                                       | 
- 188 | PASSOU    | DS07 repetir a baixa → recusa (nada mais está com o trabalhador)                                                   | ERRO: Um dos EPIs não está mais com o trabalhador (situação: devolvido). Nada foi gravado.
- 189 | PASSOU    | DS07 nada gravado                                                                                                  | 
- 190 | PASSOU    | DS08 marcador das funções de apoio desligado depois da baixa                                                       | 
- 191 | PASSOU    | DS09 baixar_epis_desligamento roda com as permissões de quem chama (SECURITY INVOKER)                              | 
- 192 | PASSOU    | I01 principal da empresa Y devolvendo entrega da empresa M → recusa                                                | ERRO: Sem permissão para devolver EPI desta empresa
- 193 | PASSOU    | I02 principal da empresa Y substituindo entrega da empresa M → recusa                                              | ERRO: Sem permissão para substituir EPI desta empresa
- 194 | PASSOU    | I01/I02 nada gravado                                                                                               | 
- 195 | PASSOU    | I03 principal da empresa M devolvendo entrega da própria empresa → aceita                                          | OK 480bac5d-dc3c-4033-b2db-8b676f52a987
- 196 | PASSOU    | I04 principal da matriz M devolvendo entrega da filial F → aceita                                                  | OK e10937ae-441e-4d58-aef3-9d74883f47b9
- 197 | PASSOU    | I05 entrega sem empresa: técnico Y informando a própria empresa como alvo → recusa (vale a empresa do trabalhador) | ERRO: Sem permissão para devolver EPI desta empresa
- 198 | PASSOU    | I05 o mesmo pela substituição → recusa                                                                             | ERRO: Sem permissão para substituir EPI desta empresa
- 199 | PASSOU    | I05 nada gravado                                                                                                   | 
- 200 | PASSOU    | I06 a mesma entrega pelo técnico da empresa do trabalhador (M) → aceita                                            | OK f977ddcf-fbf1-4b04-a0ca-3f4eb46b0a9c
+ nº  | resultado |                                                         caso                                                         |                                                          obtido                                                          
+-----+-----------+----------------------------------------------------------------------------------------------------------------------+--------------------------------------------------------------------------------------------------------------------------
+   1 | PASSOU    | E01 matriz → trabalhador da filial F (EPI da matriz)                                                                 | OK 83e07056-efb3-4e32-a75f-3e4d86264ac0
+   2 | PASSOU    | E01 estoque baixou da matriz (10 → 9)                                                                                | 9
+   3 | PASSOU    | E02 filial F → trabalhador da filial (EPI da filial)                                                                 | OK 75c3fc21-249b-47fb-8422-ae8b97442d43
+   4 | PASSOU    | E02 estoque baixou da filial (5 → 4)                                                                                 | 4
+   5 | PASSOU    | E03 filial F → trabalhador da matriz (EPI da filial)                                                                 | OK 75bbacd2-133f-4ea6-86b3-e92057a3740f
+   6 | PASSOU    | E04 filial F usando EPI do estoque da matriz → recusa                                                                | ERRO: Este EPI é do estoque de outra empresa ou unidade. Selecione como empresa ativa a dona do estoque, ou escolha um E
+   7 | PASSOU    | E04 estoques intactos (matriz 9, filial 3)                                                                           | 9/3
+   8 | PASSOU    | E05 técnico M → trabalhador da empresa Y → recusa                                                                    | ERRO: Trabalhador não encontrado.
+   9 | PASSOU    | E06 super admin: empresa M + trabalhador da Y → recusa                                                               | ERRO: Este trabalhador não é da empresa ativa, das filiais dela nem de um contrato dela. Selecione a empresa do trabalha
+  10 | PASSOU    | E07 super admin: empresa M + EPI da empresa Y → recusa                                                               | ERRO: Este EPI é do estoque de outra empresa ou unidade. Selecione como empresa ativa a dona do estoque, ou escolha um E
+  11 | PASSOU    | E08 super admin: empresa Y + trabalhador da M → recusa                                                               | ERRO: Este trabalhador não é da empresa ativa, das filiais dela nem de um contrato dela. Selecione a empresa do trabalha
+  12 | PASSOU    | E06–E08 estoques intactos (Y 10, matriz 9)                                                                           | 10/9
+  13 | PASSOU    | E09 técnico M com empresa ativa forjada (Y) → recusa                                                                 | ERRO: Este trabalhador não é da empresa ativa, das filiais dela nem de um contrato dela. Selecione a empresa do trabalha
+  14 | PASSOU    | E10 principal da matriz, filial G ativa → trabalhador de G (EPI de G)                                                | OK 1122033f-f17e-4286-8b25-843b5f473bfe
+  15 | PASSOU    | E10 estoque baixou da filial G (3 → 2)                                                                               | 2
+  16 | PASSOU    | E11 técnico F → trabalhador da filial irmã G → recusa                                                                | ERRO: Trabalhador não encontrado.
+  17 | PASSOU    | E12 unidade de origem de outro grupo (Y) → recusa                                                                    | ERRO: A unidade de origem não é da empresa ativa nem das filiais dela.
+  18 | PASSOU    | E13 contrato Z1 → trabalhador de Z (estoque do contrato)                                                             | OK 031aa03b-2856-4ef3-bc1b-71651c9f5142
+  19 | PASSOU    | E13 estoque do contrato 3 → 1; estoque da empresa Z intacto (0)                                                      | 1
+  20 | PASSOU    | E14 contrato Z1 → terceirizado da empresa X lotado no contrato                                                       | OK 0667464d-5806-47b1-962a-e53d2772e2d8
+  21 | PASSOU    | E14 estoque do contrato 1 → 0                                                                                        | 0
+  22 | PASSOU    | E15 contrato sem saldo → recusa (nunca negativo)                                                                     | ERRO: Estoque insuficiente: há 0 unidade(s) disponível(is).
+  23 | PASSOU    | E16 super admin: empresa M + terceirizado do contrato Z1 → recusa                                                    | ERRO: Este trabalhador não é da empresa ativa, das filiais dela nem de um contrato dela. Selecione a empresa do trabalha
+  24 | PASSOU    | E17 perda de EPI entregue pelo contrato                                                                              | OK 1671bee8-b66f-44f2-8d3d-3d4ed2d35aac
+  25 | PASSOU    | E17 perda não mexe no estoque do contrato (continua 0; 2 movimentações)                                              | 2
+  26 | PASSOU    | A01 assinatura PNG válida                                                                                            | OK 687ff7e7-42d5-459b-abfa-e8ba1de26afa
+  27 | PASSOU    | A01 imagem gravada exatamente como enviada                                                                           | 
+  28 | PASSOU    | A02 assinatura JPEG válida                                                                                           | OK e6013dba-cbe0-4553-a6da-40b481a069fd
+  29 | PASSOU    | A03 texto comum → recusa                                                                                             | ERRO: A assinatura precisa ser uma imagem PNG ou JPEG capturada no quadro de assinatura.
+  30 | PASSOU    | A04 vazia → recusa                                                                                                   | ERRO: Falta a assinatura do trabalhador.
+  31 | PASSOU    | A05 nula → recusa                                                                                                    | ERRO: Falta a assinatura do trabalhador.
+  32 | PASSOU    | A06 só espaços → recusa                                                                                              | ERRO: Falta a assinatura do trabalhador.
+  33 | PASSOU    | A07 prefixo GIF → recusa                                                                                             | ERRO: A assinatura precisa ser uma imagem PNG ou JPEG capturada no quadro de assinatura.
+  34 | PASSOU    | A08 SVG → recusa                                                                                                     | ERRO: A assinatura precisa ser uma imagem PNG ou JPEG capturada no quadro de assinatura.
+  35 | PASSOU    | A09 prefixo PNG com texto dentro → recusa                                                                            | ERRO: O conteúdo da assinatura não é uma imagem PNG.
+  36 | PASSOU    | A10 prefixo JPEG com PNG dentro → recusa                                                                             | ERRO: O conteúdo da assinatura não é uma imagem JPEG.
+  37 | PASSOU    | A11 base64 inválido → recusa                                                                                         | ERRO: A imagem da assinatura está corrompida.
+  38 | PASSOU    | A12 só o prefixo, sem imagem → recusa                                                                                | ERRO: A imagem da assinatura está corrompida.
+  39 | PASSOU    | A13 imagem minúscula (< 100 bytes) → recusa                                                                          | ERRO: A imagem da assinatura está vazia ou incompleta.
+  40 | PASSOU    | A14 acima de 2 MB → recusa                                                                                           | ERRO: A imagem da assinatura passou do tamanho máximo (2 MB).
+  41 | PASSOU    | A03–A14 nenhuma linha gravada; botina só caiu as 2 de A01/A02 (100 → 98)                                             | 98
+  42 | PASSOU    | S01 substituição TOTAL (2 de 2)                                                                                      | OK e80bff17-7c53-47a4-8eb9-c34175b8cc5b
+  43 | PASSOU    | S01 anterior substituida; nova ativa, com 2, ligada à anterior                                                       | substituido/ativo
+  44 | PASSOU    | S02 substituição PARCIAL (1 de 2)                                                                                    | OK 172983bb-13ae-4db9-a31e-1aca9bf4edb7
+  45 | PASSOU    | S02 anterior CONTINUA ativa (1 un. ainda com ele); baixado = 1                                                       | ativo
+  46 | PASSOU    | S03 substituir 2 quando só resta 1 → recusa                                                                          | ERRO: O trabalhador tem 1 unidade(s) desta entrega ainda com ele; não dá para registrar 2.
+  47 | PASSOU    | S04 nova substituição da quantidade restante (1)                                                                     | OK 035b2c16-8a01-4dfc-bcd9-4b747a930944
+  48 | PASSOU    | S04 agora a anterior está substituida (2 de 2 baixadas)                                                              | substituido
+  49 | PASSOU    | S05 substituir de novo a mesma entrega → recusa                                                                      | ERRO: Este EPI não está mais com o trabalhador (situação: substituido).
+  50 | PASSOU    | C01 substitui só a 1ª de duas entregas com o mesmo CA                                                                | OK 0964e2ee-4d28-42bb-b346-f512e6d79190
+  51 | PASSOU    | C01 a 1ª foi substituida e a 2ª CONTINUA ativa (sem efeito em massa)                                                 | substituido/ativo
+  52 | PASSOU    | C01 a entrega de E01 (mesmo CA, mesmo trabalhador) também continua ativa                                             | ativo
+  53 | PASSOU    | L00 fluxo antigo: logo depois da gravação, a escolhida ainda está ativa (gatilho não mexeu)                          | ativo
+  54 | PASSOU    | L01 fluxo antigo: a função antiga encerra a escolhida (sem o erro "Só entrega ativa")                                | OK 2160102d-5861-44ff-86de-f6fd9023739b
+  55 | PASSOU    | L01 a escolhida ficou substituida                                                                                    | substituido
+  56 | PASSOU    | L02 fluxo antigo: as outras do mesmo CA continuam ativas (E01, C01 nova e a do próprio legado)                       | 
+  57 | PASSOU    | L03 fluxo antigo: a entrega legada baixou o estoque como sempre (capacete 9 − 3 novas − 1 legado = 5)                | 5
+  58 | PASSOU    | Q01 perda de 1 (de 2)                                                                                                | OK c7b9622f-c047-416f-a416-5e70bfd35dc6
+  59 | PASSOU    | Q01 entrega continua ativa                                                                                           | ativo
+  60 | PASSOU    | Q02 dano de 2 quando resta 1 → recusa                                                                                | ERRO: O trabalhador tem 1 unidade(s) desta entrega ainda com ele; não dá para registrar 2.
+  61 | PASSOU    | Q03 dano de 1 (a última)                                                                                             | OK b6575440-f379-49fd-bb8d-8896e1a95256
+  62 | PASSOU    | Q03 entrega encerrada (danificado, pela última ocorrência); baixado = 2                                              | danificado
+  63 | PASSOU    | Q04 substituição depois de tudo baixado → recusa                                                                     | ERRO: Este EPI não está mais com o trabalhador (situação: danificado).
+  64 | PASSOU    | Q05 perda 1 (de 4)                                                                                                   | OK 7f7d2a3a-44da-45e0-b7af-a4cfd4245864
+  65 | PASSOU    | Q06 dano 1                                                                                                           | OK 21701233-de7f-4b30-aa72-7c8fdb58ae7d
+  66 | PASSOU    | Q07 substituição de 3 quando restam 2 → recusa                                                                       | ERRO: O trabalhador tem 2 unidade(s) desta entrega ainda com ele; não dá para registrar 3.
+  67 | PASSOU    | Q08 substituição parcial (1)                                                                                         | OK da36690b-029e-4738-b859-b85b0458c8ca
+  68 | PASSOU    | Q08 entrega ainda ativa (resta 1; baixado = 3)                                                                       | ativo
+  69 | PASSOU    | Q09 substituição do restante (1)                                                                                     | OK 9e5a6d57-18ff-4d78-9cf1-4d6926b5bb89
+  70 | PASSOU    | Q09 entrega encerrada (substituido); as 4 ocorrências apontam para ela e somam 4                                     | substituido
+  71 | PASSOU    | Q10 perda depois de tudo baixado → recusa                                                                            | ERRO: Este EPI não está mais com o trabalhador (situação: substituido).
+  72 | PASSOU    | Q11 perda parcial (1 de 2)                                                                                           | OK 25326f3a-6e03-424d-9cb8-ace86a8d82e7
+  73 | PASSOU    | Q12 substituição de 2 depois da perda → recusa                                                                       | ERRO: O trabalhador tem 1 unidade(s) desta entrega ainda com ele; não dá para registrar 2.
+  74 | PASSOU    | Q13 substituição de 1 depois da perda                                                                                | OK 3f12a6db-b4eb-4ded-a1d6-0c22b3d6ef2c
+  75 | PASSOU    | Q13 entrega encerrada como substituido                                                                               | substituido
+  76 | PASSOU    | Q14 dano parcial (1 de 2)                                                                                            | OK d15deef1-c75a-4ca0-9e33-ff55f27afbef
+  77 | PASSOU    | Q15 substituição de 2 depois do dano → recusa                                                                        | ERRO: O trabalhador tem 1 unidade(s) desta entrega ainda com ele; não dá para registrar 2.
+  78 | PASSOU    | Q16 substituição de 1 depois do dano                                                                                 | OK 8263b450-993f-4e7b-8d03-5674371d94ad
+  79 | PASSOU    | Q16 entrega encerrada como substituido                                                                               | substituido
+  80 | PASSOU    | Q17 perda de 2 na substituição de 1 → recusa                                                                         | ERRO: O trabalhador tem 1 unidade(s) desta entrega ainda com ele; não dá para registrar 2.
+  81 | PASSOU    | Q18 perda de 1 na substituição de 1                                                                                  | OK 41a3a531-d042-407e-a487-122e80dcb385
+  82 | PASSOU    | Q01–Q18 perda e dano não mexeram no estoque: só entregas e substituições baixaram a botina                           | 76
+  83 | PASSOU    | Q19 perda com EPI diferente do da entrega → recusa                                                                   | ERRO: O EPI informado não é o da entrega anterior.
+  84 | PASSOU    | Q20 perda de entrega de outro trabalhador → recusa                                                                   | ERRO: A entrega anterior é de outro trabalhador.
+  85 | PASSOU    | Q21 perda sem motivo → recusa                                                                                        | ERRO: Informe o motivo.
+  86 | PASSOU    | Q22 data futura → recusa                                                                                             | ERRO: A data não pode ser futura.
+  87 | PASSOU    | Q23 devolução não passa por aqui → recusa                                                                            | ERRO: Tipo de movimentação inválido: devolucao.
+  88 | PASSOU    | I01 mesma chave, mesmos dados (toque duplo) → devolve o mesmo registro                                               | OK 687ff7e7-42d5-459b-abfa-e8ba1de26afa
+  89 | PASSOU    | I02 mesma chave, quantidade diferente → recusa                                                                       | ERRO: Esta chave de movimentação já foi usada em outra operação, com dados diferentes. Nada foi gravado.
+  90 | PASSOU    | I03 mesma chave, outro trabalhador → recusa                                                                          | ERRO: Esta chave de movimentação já foi usada em outra operação, com dados diferentes. Nada foi gravado.
+  91 | PASSOU    | I04 mesma chave, outro EPI → recusa                                                                                  | ERRO: Esta chave de movimentação já foi usada em outra operação, com dados diferentes. Nada foi gravado.
+  92 | PASSOU    | I05 mesma chave, outro tipo → recusa                                                                                 | ERRO: Esta chave de movimentação já foi usada em outra operação, com dados diferentes. Nada foi gravado.
+  93 | PASSOU    | I06 mesma chave, outra data → recusa                                                                                 | ERRO: Esta chave de movimentação já foi usada em outra operação, com dados diferentes. Nada foi gravado.
+  94 | PASSOU    | I01–I06 nenhuma linha nova e estoque intacto                                                                         | 34
+  95 | PASSOU    | P01 visitante (anon) → recusa                                                                                        | recusado: permission denied for function registrar_movimentacao_epi
+  96 | PASSOU    | P02 super admin, com vínculo correto                                                                                 | OK 1d050d34-e440-44ef-b057-0dd4083691f0
+  97 | PASSOU    | P03 técnico da empresa Y não enxerga nenhuma entrega de outra empresa                                                | 0
+  98 | PASSOU    | H01 técnico Y → quantidade_baixada_da_entrega(entrega da empresa M) → recusa                                         | ERRO: Função interna da movimentação de EPI: use registrar_movimentacao_epi.
+  99 | PASSOU    | H02 técnico Y → empresas_do_mesmo_grupo(M, F) → recusa                                                               | ERRO: Função interna da movimentação de EPI: use registrar_movimentacao_epi.
+ 100 | PASSOU    | H03 técnico M, sobre a própria entrega, chamando direto → recusa (só a movimentação usa)                             | ERRO: Função interna da movimentação de EPI: use registrar_movimentacao_epi.
+ 101 | PASSOU    | H04 super admin chamando direto → recusa                                                                             | ERRO: Função interna da movimentação de EPI: use registrar_movimentacao_epi.
+ 102 | PASSOU    | H05 técnico M chamando direto a trava de estoque (revisão 4) → recusa                                                | ERRO: Função interna da movimentação de EPI: use registrar_movimentacao_epi.
+ 103 | PASSOU    | H06 visitante (anon) sem EXECUTE nas funções de apoio e nas funções novas                                            | 
+ 104 | PASSOU    | H07 a movimentação continua usando as funções de apoio normalmente                                                   | OK 6c98397d-6de0-4cd0-b981-d3bab6121d5c
+ 105 | PASSOU    | H08 depois da movimentação o marcador fica desligado                                                                 | 
+ 106 | PASSOU    | D01 devolver 2 depois de perder 1 (de 2) → recusa                                                                    | ERRO: O trabalhador tem 1 unidade(s) desta entrega ainda com ele; não dá para devolver 2.
+ 107 | PASSOU    | D01 a recusa não gravou nada (entrega ativa, nenhuma devolução)                                                      | 
+ 108 | PASSOU    | D01 devolver o saldo (1) → aceita                                                                                    | OK c84a8d68-9cb7-4d73-b32b-310a287e10c5
+ 109 | PASSOU    | D01 entrega devolvida; a devolução gravou 1                                                                          | 
+ 110 | PASSOU    | D01 perda depois da devolução → recusa                                                                               | ERRO: Este EPI não está mais com o trabalhador (situação: devolvido).
+ 111 | PASSOU    | D02 devolver 3 depois de 1 danificada (de 3) → recusa                                                                | ERRO: O trabalhador tem 2 unidade(s) desta entrega ainda com ele; não dá para devolver 3.
+ 112 | PASSOU    | D02 devolver o saldo (2) → aceita                                                                                    | OK 6394506d-7a15-4fad-b366-19b78d9cbd28
+ 113 | PASSOU    | D02 entrega devolvida                                                                                                | devolvido
+ 114 | PASSOU    | D03 devolver 3 depois de substituir 1 (de 3) → recusa                                                                | ERRO: O trabalhador tem 2 unidade(s) desta entrega ainda com ele; não dá para devolver 3.
+ 115 | PASSOU    | D03 devolver o saldo (2) → aceita                                                                                    | OK a1024858-8d95-4be2-9180-6e5e96e00acd
+ 116 | PASSOU    | D03 entrega antiga devolvida; a substituição nova continua ativa com o trabalhador                                   | 
+ 117 | PASSOU    | D04 contrato: devolver 2 da entrega de E13 (1 perdida em E17) → recusa                                               | ERRO: O trabalhador tem 1 unidade(s) desta entrega ainda com ele; não dá para devolver 2.
+ 118 | PASSOU    | D04 contrato: devolver o saldo restante (1) → aceita                                                                 | OK 3e130b14-3856-4e03-a370-8849a3bbb624
+ 119 | PASSOU    | D04 estoque do contrato subiu só 1 (a perdida não voltou)                                                            | 0 → 1
+ 120 | PASSOU    | D04 entrega sem nenhuma baixa: devolução integral (2 de 2) continua aceita                                           | OK 9b5f99e0-d8c8-496b-b680-c8740b500d24
+ 121 | PASSOU    | D05 devolver 2 de uma entrega de 1 → recusa                                                                          | ERRO: O trabalhador tem 1 unidade(s) desta entrega ainda com ele; não dá para devolver 2.
+ 122 | PASSOU    | D05 a entrega continua ativa                                                                                         | ativo
+ 123 | PASSOU    | D06 descarte (0) depois de perda parcial → aceita                                                                    | OK 87560f83-f7b7-4f73-98ed-9b3945e2d42c
+ 124 | PASSOU    | D07 devolver entrega já encerrada por substituição total → recusa                                                    | ERRO: Este EPI não está mais com o trabalhador (situação: substituido).
+ 125 | PASSOU    | D08 devolver de novo a mesma entrega → recusa                                                                        | ERRO: Esta entrega já foi devolvida
+ 126 | PASSOU    | D09 técnico Y devolvendo entrega da empresa M → recusa                                                               | ERRO: Sem permissão para devolver EPI desta empresa
+ 127 | PASSOU    | G01 antes do desligamento: contrato 10 − 3 − 1 (substituição) = 6; perda não baixa                                   | 6
+ 128 | PASSOU    | G02 saldo das entregas ativas do trabalhador: 1 (da entrega de 3) e 1 (da substituição)                              | 1,1
+ 129 | PASSOU    | G03 depois do desligamento: contrato 6 + 1 + 1 = 8 (a peça perdida e a substituída não voltaram)                     | 8
+ 130 | PASSOU    | G04 nada ficou ativo com o trabalhador desligado                                                                     | 
+ 131 | PASSOU    | T11 online, descarte marcado: a função antiga encerra a escolhida                                                    | OK 4bfb4732-186e-4201-93c7-416c916bcfd0
+ 132 | PASSOU    | T09/T10 das duas entregas do mesmo EPI, só a escolhida foi substituída; a outra e a nova seguem ativas               | ativo/substituido/ativo
+ 133 | PASSOU    | T11 o descarte (devolução de quantidade 0) ficou registrado para a escolhida                                         | 
+ 134 | PASSOU    | T12 offline: ao sincronizar, encerra UMA entrega — a mais recente do mesmo EPI; a mais antiga segue ativa            | ativo/substituido/ativo
+ 135 | PASSOU    | T12 (revisão 4) a substituição sincronizada ficou ligada à entrega que encerrou                                      | 
+ 136 | PASSOU    | T13 descarte desmarcado: a botina antiga foi encerrada (como antes); o capacete não foi tocado                       | substituido/ativo
+ 137 | PASSOU    | T13 sem descarte marcado não se grava devolução de descarte (igual a antes)                                          | 
+ 138 | PASSOU    | T14a só existe o outro cadastro (mesmo CA) ativo: ele é encerrado, como antes                                        | substituido
+ 139 | PASSOU    | T14b há o mesmo cadastro e outro do mesmo CA: só o MESMO cadastro é encerrado (antes, os dois)                       | substituido/ativo
+ 140 | PASSOU    | T15 aplicativo antigo: a função antiga responde OK (mesma substituição, provada pelo vínculo)                        | OK 2424ef4d-f91c-46f3-8dd6-e6ae7a613ae5
+ 141 | PASSOU    | T15 só a escolhida ficou encerrada; a outra segue ativa                                                              | ativo/substituido
+ 142 | PASSOU    | T15 um descarte só, ligado à escolhida, com o texto da tela                                                          | 
+ 143 | PASSOU    | C01 a tela antiga repete o pedido (reenvio) → OK com o MESMO registro                                                | OK 2424ef4d-f91c-46f3-8dd6-e6ae7a613ae5
+ 144 | PASSOU    | C01 o reenvio não gravou nada novo                                                                                   | 4
+ 145 | PASSOU    | C02 entrega encerrada pelo fluxo NOVO → a função antiga recusa                                                       | ERRO: Só entrega ativa pode ser substituída (situação atual: substituido). Nada foi gravado.
+ 146 | PASSOU    | C02 nada gravado                                                                                                     | 
+ 147 | PASSOU    | C03 substituição da tela antiga gravada há mais de 15 minutos → recusa (não é o mesmo pedido)                        | ERRO: Só entrega ativa pode ser substituída (situação atual: substituido). Nada foi gravado.
+ 148 | PASSOU    | C03 nada gravado                                                                                                     | 
+ 149 | PASSOU    | C04 entrega perdida → recusa                                                                                         | ERRO: Só entrega ativa pode ser substituída (situação atual: perdido). Nada foi gravado.
+ 150 | PASSOU    | C04 nada gravado                                                                                                     | 
+ 151 | PASSOU    | C05 entrega devolvida → recusa                                                                                       | ERRO: Só entrega ativa pode ser substituída (situação atual: devolvido). Nada foi gravado.
+ 152 | PASSOU    | C05 nada gravado                                                                                                     | 
+ 153 | PASSOU    | C06 fluxo antigo online da tela NOVA (L01) repetido → OK com o mesmo descarte, nada novo                             | OK 2160102d-5861-44ff-86de-f6fd9023739b
+ 154 | PASSOU    | C07 substituição lançada pelo técnico M; outro usuário (principal M) pede o descarte → recusa                        | ERRO: Só entrega ativa pode ser substituída (situação atual: substituido). Nada foi gravado.
+ 155 | PASSOU    | C07 nada gravado                                                                                                     | 
+ 156 | PASSOU    | C07 o mesmo usuário que lançou → aceita (descarte gravado uma vez)                                                   | OK 8115177b-c501-4b73-8fe5-1af661abe08f
+ 157 | PASSOU    | C08 duas substituições ligadas à mesma entrega → recusa                                                              | ERRO: Só entrega ativa pode ser substituída (situação atual: substituido). Nada foi gravado.
+ 158 | PASSOU    | C08 nada gravado                                                                                                     | 
+ 159 | PASSOU    | C09 substituição ligada de outro EPI e outro CA → recusa                                                             | ERRO: Só entrega ativa pode ser substituída (situação atual: substituido). Nada foi gravado.
+ 160 | PASSOU    | C09 nada gravado                                                                                                     | 
+ 161 | PASSOU    | C10 descarte já gravado por outro usuário → recusa                                                                   | ERRO: O descarte desta substituição foi registrado por outro usuário. Nada foi gravado.
+ 162 | PASSOU    | C10 nada gravado                                                                                                     | 
+ 163 | PASSOU    | T16 histórico: nenhuma linha antiga sem relação foi tocada (as entregas do E01 e do C01 continuam ativas)            | 
+ 164 | PASSOU    | P01 devolver 1 de 3 → aceita                                                                                         | OK 08d2c34f-5ea3-4cad-957b-254ff90f3bc4
+ 165 | PASSOU    | P01 a entrega CONTINUA ativa (2 com o trabalhador)                                                                   | ativo / saiu 1
+ 166 | PASSOU    | P01 a devolução parcial ficou registrada, ligada à entrega, com o que aconteceu na observação                        | 
+ 167 | PASSOU    | P02 devolver mais 1 → aceita                                                                                         | OK 8a2d2b2c-d3a7-4f5c-8a60-da6b49ab1cb8
+ 168 | PASSOU    | P02 a entrega segue ativa (1 com o trabalhador)                                                                      | 
+ 169 | PASSOU    | P03 devolver 2 quando só resta 1 → recusa                                                                            | ERRO: O trabalhador tem 1 unidade(s) desta entrega ainda com ele; não dá para devolver 2.
+ 170 | PASSOU    | P04 perda de 2 quando só resta 1 (movimentação nova) → recusa                                                        | ERRO: O trabalhador tem 1 unidade(s) desta entrega ainda com ele; não dá para registrar 2.
+ 171 | PASSOU    | P05 devolver o último → aceita                                                                                       | OK 0371af1f-4d0d-4e17-8ec5-e416fb169bcc
+ 172 | PASSOU    | P05 só agora a entrega foi encerrada; 3 devoluções registradas, somando 3                                            | 3/3
+ 173 | PASSOU    | P05 a última devolução (do saldo inteiro) não leva a nota de parcial                                                 | 
+ 174 | PASSOU    | P06 perda do que sobrou depois de devolução parcial → aceita                                                         | OK 5dad0bd3-5c21-4a48-abf2-37b75f308894
+ 175 | PASSOU    | P06 a entrega fechou como perdida                                                                                    | perdido
+ 176 | PASSOU    | P07 descarte do saldo (0) → aceita                                                                                   | OK 83efd473-0a57-48ce-a512-5988cfae7a5f
+ 177 | PASSOU    | P07 a entrega foi encerrada (devolvido) e o descarte diz quantas unidades e que nada voltou ao estoque               | 
+ 178 | PASSOU    | P07 descarte que já vem marcado pela tela → aceita                                                                   | OK c2668c25-8e3b-4bb2-b083-e18ee02cdbf5
+ 179 | PASSOU    | P07 … e não ganha marca repetida (só a quantidade descartada)                                                        | Devolução ref. • [DESCARTE/AVARIA - não retornado ao estoque] • Descarte do saldo: 1 un. (nenhuma volta ao estoque)
+ 180 | PASSOU    | P08 contrato: devolver 1 de 3 → aceita                                                                               | OK 45aa8fd2-61f4-4fd0-b4a6-242a3525f6dc
+ 181 | PASSOU    | P08 estoque do contrato 10 − 3 + 1 = 8; entrega ativa                                                                | 8/ativo
+ 182 | PASSOU    | P09 quantidade negativa → recusa                                                                                     | ERRO: Quantidade de devolução não pode ser negativa
+ 183 | PASSOU    | P10 quantidade vazia → recusa                                                                                        | ERRO: Quantidade de devolução não pode ser negativa
+ 184 | PASSOU    | DS00 antes: contrato 8 − 2 − 1 = 5 (a perda não baixa)                                                               | 5
+ 185 | PASSOU    | DS01 uma das entregas já não está com o trabalhador → recusa a baixa INTEIRA                                         | ERRO: Um dos EPIs não está mais com o trabalhador (situação: perdido). Nada foi gravado.
+ 186 | PASSOU    | DS01 nada gravado (entregas, devoluções e estoque do contrato iguais)                                                | 
+ 187 | PASSOU    | DS02 a mesma entrega duas vezes → recusa                                                                             | ERRO: A mesma entrega aparece duas vezes na baixa.
+ 188 | PASSOU    | DS03 ação desconhecida → recusa                                                                                      | ERRO: Item da baixa inválido (entrega ou ação).
+ 189 | PASSOU    | DS04 entrega de outro trabalhador → recusa                                                                           | ERRO: A entrega 031aa03b-2856-4ef3-bc1b-71651c9f5142 é de outro trabalhador. Nada foi gravado.
+ 190 | PASSOU    | DS05 técnico de outra empresa (Y) → recusa (a RLS não deixa ver a entrega)                                           | ERRO: Entrega 9a1fdfa1-28e6-4317-bda6-8958b4395d59 não encontrada ou sem permissão. Nada foi gravado.
+ 191 | PASSOU    | DS02–DS05 nada gravado                                                                                               | 
+ 192 | PASSOU    | DS06 usuário do contrato: retorno, descarte e não devolvido numa chamada → aceita                                    | OK [{"acao": "descarte", "saldo": 2, "entrega_id": "9a1fdfa1-28e6-4317-bda6-8958b4395d59", "devolucao_id": null}, {"acao
+ 193 | PASSOU    | DS06 retorno devolveu só o SALDO (1 de 3: 1 já devolvida, 1 perdida): contrato 5 + 1 = 6                             | 6
+ 194 | PASSOU    | DS06 a devolução do desligamento ficou ligada à entrega, com 1 unidade                                               | 
+ 195 | PASSOU    | DS06 situações: devolvido / danificado / perdido                                                                     | devolvido/danificado/perdido
+ 196 | PASSOU    | DS06 a observação anterior foi mantida e a nota do desligamento acrescentada                                         | 
+ 197 | PASSOU    | DS07 repetir a baixa → recusa (nada mais está com o trabalhador)                                                     | ERRO: Um dos EPIs não está mais com o trabalhador (situação: devolvido). Nada foi gravado.
+ 198 | PASSOU    | DS07 nada gravado                                                                                                    | 
+ 199 | PASSOU    | DS08 marcador das funções de apoio desligado depois da baixa                                                         | 
+ 200 | PASSOU    | DS09 baixar_epis_desligamento roda com as permissões de quem chama (SECURITY INVOKER)                                | 
+ 201 | PASSOU    | I01 principal da empresa Y devolvendo entrega da empresa M → recusa                                                  | ERRO: Sem permissão para devolver EPI desta empresa
+ 202 | PASSOU    | I02 principal da empresa Y substituindo entrega da empresa M → recusa                                                | ERRO: Sem permissão para substituir EPI desta empresa
+ 203 | PASSOU    | I01/I02 nada gravado                                                                                                 | 
+ 204 | PASSOU    | I03 principal da empresa M devolvendo entrega da própria empresa → aceita                                            | OK 09fa4bfa-b169-4e38-a91d-09db68c28f22
+ 205 | PASSOU    | I04 principal da matriz M devolvendo entrega da filial F → aceita                                                    | OK 34bcacd2-9d46-40d2-ac42-6c7de5864838
+ 206 | PASSOU    | I05 entrega sem empresa: técnico Y informando a própria empresa como alvo → recusa (vale a empresa do trabalhador)   | ERRO: Sem permissão para devolver EPI desta empresa
+ 207 | PASSOU    | I05 o mesmo pela substituição → recusa                                                                               | ERRO: Sem permissão para substituir EPI desta empresa
+ 208 | PASSOU    | I05 nada gravado                                                                                                     | 
+ 209 | PASSOU    | I06 a mesma entrega pelo técnico da empresa do trabalhador (M) → aceita                                              | OK 01f0df0f-e8fb-4d15-8a9b-f5eb805700e6
+ 210 | PASSOU    | ES00 antes: entrega devolvida em 2 vezes (1 + 2); contrato 20 − 3 + 1 + 2 = 20                                       | devolvido/20
+ 211 | PASSOU    | ES01 estorno da 1ª devolução (fora de ordem: a 2ª encerrou a entrega) → aceita                                       | OK 
+ 212 | PASSOU    | ES01 o banco reabre a entrega porque sobra 1 com o trabalhador (3 − 2); só a 2ª devolução continua                   | ativo/2
+ 213 | PASSOU    | ES01 estoque do contrato tira só o que a devolução somou: 20 − 1 = 19                                                | 19
+ 214 | PASSOU    | ES02 observação da entrega mantida, com a nota do estorno acrescentada                                               | Observação da entrega • Estorno de devolução em 10/12/2026 por contrato.z@ficticio.test: desfeita a devolução de 1 un. d
+ 215 | PASSOU    | ES03 estorno da 2ª devolução → aceita                                                                                | OK 
+ 216 | PASSOU    | ES03 entrega ativa com as 3; nenhuma devolução ligada; contrato 19 − 2 = 17                                          | ativo/0/17
+ 217 | PASSOU    | ES04 repetir o estorno da mesma devolução → recusa                                                                   | ERRO: Devolução não encontrada
+ 218 | PASSOU    | ES05 estorno do descarte → aceita                                                                                    | OK 
+ 219 | PASSOU    | ES05 entrega ativa de novo, estoque do contrato igual (17)                                                           | ativo/17
+ 220 | PASSOU    | ES06 estorno com situação, observação e estoque forjados → aceita, mas o banco decide                                | OK 
+ 221 | PASSOU    | ES06 situação = ativo (não "perdido"); observação NÃO foi trocada; contrato 17 (não 999); estoque da empresa intacto | ativo/17/0
+ 222 | PASSOU    | ES07 situação inventada no parâmetro antigo não vira erro de gravação nem é usada                                    | OK fdade6df-4c16-4412-80e8-c80309e177e8 / OK 
+ 223 | PASSOU    | ES07 entrega ativa e contrato 17                                                                                     | ativo/17
+ 224 | PASSOU    | ES08 devolução informada com OUTRA entrega do mesmo trabalhador e EPI → recusa                                       | ERRO: A entrega de origem não corresponde a esta devolução. Nada foi gravado.
+ 225 | PASSOU    | ES09 entrega no lugar da devolução → recusa                                                                          | ERRO: O registro informado não é uma devolução
+ 226 | PASSOU    | ES10 técnico da empresa Y → recusa                                                                                   | ERRO: Sem permissão para desfazer devolução desta empresa
+ 227 | PASSOU    | ES11 principal da empresa Y → recusa                                                                                 | ERRO: Sem permissão para desfazer devolução desta empresa
+ 228 | PASSOU    | ES12 sem informar devolução ou entrega → recusa                                                                      | ERRO: Informe a devolução e a entrega de origem. Nada foi gravado.
+ 229 | PASSOU    | ES08–ES12 nada gravado (entregas e estoque da empresa iguais)                                                        | 
+ 230 | PASSOU    | ES13 principal da empresa M, com estoque forjado 0 → aceita                                                          | OK 
+ 231 | PASSOU    | ES13 estoque da empresa NÃO mudou (a devolução nunca tinha somado nele)                                              | 20 (antes 20)
+ 232 | PASSOU    | ES14 devolução parcial seguida de perda do resto (P06) → recusa                                                      | ERRO: A entrega foi encerrada por outra movimentação (situação: perdido). Nada foi gravado.
+ 233 | PASSOU    | ES15 descarte de uma substituição (T11) → recusa                                                                     | ERRO: A entrega foi encerrada por outra movimentação (situação: substituido). Nada foi gravado.
+ 234 | PASSOU    | ES14/ES15 nada gravado                                                                                               | 
+ 235 | PASSOU    | ES16 devolução antiga cuja trilha aponta OUTRA entrega → recusa                                                      | ERRO: A entrega de origem não corresponde a esta devolução. Nada foi gravado.
+ 236 | PASSOU    | ES16 nada gravado                                                                                                    | 
+ 237 | PASSOU    | ES17 devolução antiga com trilha, pedindo "ativo" → aceita                                                           | OK 
+ 238 | PASSOU    | ES17 a situação veio da trilha GRAVADA (substituido), não do parâmetro (ativo)                                       | substituido
+ 239 | PASSOU    | ES18 devolução antiga sem trilha, informando a entrega MAIS ANTIGA → recusa                                          | ERRO: A entrega de origem não corresponde a esta devolução. Nada foi gravado.
+ 240 | PASSOU    | ES18 nada gravado                                                                                                    | 
+ 241 | PASSOU    | ES19 … informando a mais recente → aceita; volta como ativa                                                          | OK 
+ 242 | PASSOU    | ES19 situação ativo                                                                                                  | ativo
+ 243 | PASSOU    | ES20 estornar_devolucao_epi: SECURITY DEFINER, sem EXECUTE para anon, com EXECUTE para authenticated                 | 
+ 244 | PASSOU    | R01 has_permission real: RH M sim; técnico M não; RH inativo não; RH sem empresa sim; principal Y sim                | 
+ 245 | PASSOU    | R02 RH M (com permissão) vê os trabalhadores de M e filiais, e nenhum de fora                                        | OK 12/0
+ 246 | PASSOU    | R03 RH inativo (sem permissão, mesmo perfil M) vê o mesmo pelo isolamento da empresa — a permissão de RH não amplia  | OK 12/0
+ 247 | PASSOU    | R04 RH com permissão mas sem empresa → não vê ninguém                                                                | OK 0
+ 248 | PASSOU    | R05 principal da empresa Y (permissão de RH por ser principal) → não vê ninguém de M e filiais                       | OK 0
+ 249 | PASSOU    | R06 RH M não vê o trabalhador da empresa Y nem pela política de RH                                                   | OK 0
  casos | passaram | falharam 
 -------+----------+----------
-   200 |      200 |        0
+   249 |      249 |        0
 === HISTÓRICO DO TRABALHADOR M (botina): cada ocorrência ligada à sua entrega ===
     data    |     tipo     |   status    | qtd |         refere_se_a         | lancado_por |   assinatura    |                                                         motivo                                                          
 ------------+--------------+-------------+-----+-----------------------------+-------------+-----------------+-------------------------------------------------------------------------------------------------------------------------
@@ -329,7 +381,7 @@ PASSOU  devolver_entrega_epi e substituir_entrega_epi com as MESMAS permissões 
 ### 4. Concorrência (duas sessões ao mesmo tempo)
    (entrega de 1 botina ao trabalhador M; as duas sessões disputam essa única unidade)
 K1: duas ocorrências ao mesmo tempo sobre a ÚLTIMA unidade de uma entrega (perda × dano)
-   sessão A: 592d2342-2850-4632-b332-eb066680cb51 (gravou)
+   sessão A: 66e3dc0a-d138-4735-ae07-425f428e0b67 (gravou)
    sessão B: ERROR:  Este EPI não está mais com o trabalhador (situação: perdido).
 PASSOU  K1 só uma ocorrência gravada  (1)
 PASSOU  K1 a outra esperou e foi recusada (a entrega já estava encerrada)  (1)
@@ -339,13 +391,13 @@ PASSOU  K2 estoque final 0 (nunca negativo)  (0)
 PASSOU  K2 só uma entrega gravada  (1)
 K3: o mesmo envio duas vezes ao mesmo tempo (mesma chave, mesmos dados)
 PASSOU  K3 uma linha só  (1)
-PASSOU  K3 a 1ª sessão recebeu o id gravado  (0d7bd5e6-7507-4d1a-815c-2206606781e7)
-PASSOU  K3 a 2ª sessão (que esperou) recebeu o MESMO id  (0d7bd5e6-7507-4d1a-815c-2206606781e7)
+PASSOU  K3 a 1ª sessão recebeu o id gravado  (d2a6da9a-6549-4be9-86d9-8181e992efc4)
+PASSOU  K3 a 2ª sessão (que esperou) recebeu o MESMO id  (d2a6da9a-6549-4be9-86d9-8181e992efc4)
 K4: mesma chave ao mesmo tempo com quantidade diferente
 PASSOU  K4 a segunda foi recusada  (1)
 PASSOU  K4 ficou só a primeira (quantidade 1)  (1/1)
 K5: devolução × perda ao mesmo tempo sobre a mesma entrega (2 unidades)
-   sessão A (perda 1): c7e8e068-6e6b-4ffb-ab3c-1c0b4d9500de
+   sessão A (perda 1): 64102be7-510b-43bf-b44b-d57bd3c16f86
    sessão B (devolver 2): ERROR:  O trabalhador tem 1 unidade(s) desta entrega ainda com ele; não dá para devolver 2.
 PASSOU  K5 a devolução esperou a perda e foi recusada (só resta 1)  (1)
 PASSOU  K5 nenhuma devolução gravada; entrega segue ativa com a perda  (0/ativo/1)
@@ -381,23 +433,43 @@ K13: devolução PARCIAL × perda ao mesmo tempo (entrega de 2; devolver 1 e per
    sessão B (perda 2): ERROR:  O trabalhador tem 1 unidade(s) desta entrega ainda com ele; não dá para registrar 2.
 PASSOU  K13 a perda esperou a devolução parcial e foi recusada (só resta 1)  (1)
 PASSOU  K13 entrega segue ativa com 1; só a devolução gravada  (ativo/1)
+K14: baixa por desligamento (2 entregas) × devolução parcial da 2ª, estoque do CONTRATO (revisão 4 dava impasse aqui)
+   (sessão A segura a 2ª entrega e, 2 s depois, devolve 1 dela; a baixa trava a 1ª e precisa da 2ª)
+   sessão B (baixa): [{"acao": "retorno", "saldo": 2, "entrega_id": "161dffbd-6092-40e1-b971-662a6737a65b", "de
+PASSOU  K14 nenhum impasse (deadlock)  (0)
+PASSOU  K14 a baixa esperou e devolveu só o que sobrou (1ª: 2; 2ª: 1 da sessão A + 1 da baixa)  (2/2x2/devolvidodevolvido)
+PASSOU  K14 estoque do contrato: 50 − 4 + 4 = 50  (50)
+K15: estorno × devolução da MESMA entrega ao mesmo tempo (o estorno primeiro)
+   sessão B (devolver 3): 2727f935-35ba-46ce-8c66-8d2debcb5145
+PASSOU  K15 nenhum impasse (deadlock)  (0)
+PASSOU  K15 a devolução esperou o estorno e devolveu as 3 (o estorno já tinha recolocado 1)  (1x3/devolvido)
+K16: estorno × perda da MESMA entrega ao mesmo tempo (o estorno primeiro)
+   sessão B (perda): 4a447f07-32b1-4b44-a3ee-f5fd23a377ad
+PASSOU  K16 nenhum impasse (deadlock)  (0)
+PASSOU  K16 a perda esperou o estorno (entrega reaberta) e encerrou a entrega como perdida  (perdido/perda)
+K17: substituição ANTIGA × substituição nova de entregas DIFERENTES, mesmo estoque do CONTRATO, nas duas ordens
+PASSOU  K17 nenhum impasse (deadlock) nas duas ordens  (0)
+PASSOU  K17 as quatro gravaram; estoque do contrato baixou 4 (uma por substituição)  (4/4)
+K18: substituição ANTIGA × entrega nova de entregas DIFERENTES, mesmo estoque da EMPRESA, nas duas ordens
+PASSOU  K18 nenhum impasse (deadlock) nas duas ordens  (0)
+PASSOU  K18 as quatro gravaram; estoque da empresa 10 − 5 = 5  (5/5)
 
 ### 5. Rollback com movimentações gravadas (deve BARRAR sem mudar nada)
 ERROR:  Já existem movimentações gravadas pelo fluxo novo. Nada foi alterado.
 PASSOU  rollback barrado  (3)
-PASSOU  nada mudou com a tentativa  (politicas=73/1993a35f942b1b22e8872e5a79d5b67f | grants=6920b3551868fb00409a788475af3f8b | funcoes=e27fe9cdfaa563d70794c315fe99ced5 | colunas=962a71fe4924beff18856b79890f2def | dados=cc3920a98fcc0735242c21ba1efa09d8 | entregas=130)
+PASSOU  nada mudou com a tentativa  (politicas=73/1993a35f942b1b22e8872e5a79d5b67f | grants=6920b3551868fb00409a788475af3f8b | funcoes=88481986ec4c3c022a39beb07747dfe1 | colunas=958e101dcd2f0d1ebb10da112716c05d | dados=bf842ffad305280b2570473a358a3f8c | entregas=168)
 
 ### 6. Banco limpo: aplica, reaplica (barra), desfaz, desfaz de novo (barra)
 aplicada
 ERROR:  entregas já tem as colunas novas. Nada foi alterado.
 PASSOU  2ª aplicação barrada  (3)
 PASSOU  rollback no banco limpo sem erro  (0)
-PASSOU  depois do rollback = ANTES (estrutura, funções, permissões, dados)  (politicas=73/1993a35f942b1b22e8872e5a79d5b67f | grants=6920b3551868fb00409a788475af3f8b | funcoes=91e9483d8c39aa7cde269cc1c27e5420 | colunas=6c8294ddf3e71d2855f79950a6aeff74 | dados=d6e4b5cb2e431e60dbf447af47dca8ce | entregas=0)
+PASSOU  depois do rollback = ANTES (estrutura, funções, permissões, dados)  (politicas=73/1993a35f942b1b22e8872e5a79d5b67f | grants=6920b3551868fb00409a788475af3f8b | funcoes=00023a03abe541fa91d8440f29bb4479 | colunas=41396a4eac0082f6aca32f03b198e728 | dados=d6e4b5cb2e431e60dbf447af47dca8ce | entregas=0)
 ERROR:  A etapa não está aplicada (colunas ausentes). Nada foi alterado.
 PASSOU  rollback sem a etapa aplicada: barrado  (3)
 
 ### 7. Falha forçada no fim da migration (não pode sobrar nada)
 ERROR:  division by zero
-PASSOU  depois da falha = ANTES  (politicas=73/1993a35f942b1b22e8872e5a79d5b67f | grants=6920b3551868fb00409a788475af3f8b | funcoes=91e9483d8c39aa7cde269cc1c27e5420 | colunas=6c8294ddf3e71d2855f79950a6aeff74 | dados=d6e4b5cb2e431e60dbf447af47dca8ce | entregas=0)
+PASSOU  depois da falha = ANTES  (politicas=73/1993a35f942b1b22e8872e5a79d5b67f | grants=6920b3551868fb00409a788475af3f8b | funcoes=00023a03abe541fa91d8440f29bb4479 | colunas=41396a4eac0082f6aca32f03b198e728 | dados=d6e4b5cb2e431e60dbf447af47dca8ce | entregas=0)
 
 === PLACAR FINAL: 0 falha(s) ===

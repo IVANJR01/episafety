@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { comSaldo, textoDoSaldo, devolucaoDoDesligamento, itensDaBaixa, funcaoDoBancoAusente } from "./desligamentoEpi";
+import { comSaldo, textoDoSaldo, itensDaBaixa, funcaoDoBancoAusente } from "./desligamentoEpi";
 import { somarBaixas } from "./movimentacaoEpi";
 
 /**
@@ -28,14 +28,8 @@ describe("baixa por desligamento com perdas e substituições anteriores", () =>
     expect(textoDoSaldo(itens[2])).toBe("2");
   });
 
-  it("o retorno ao estoque grava o saldo, não a quantidade original", () => {
-    const linha = devolucaoDoDesligamento({ funcionarioId: "f", entrega: itens[0], data: "2026-12-10", empresaId: "emp" });
-    expect(linha).toMatchObject({ quantidade: 1, tipo: "devolucao", status: "devolvido", empresa_id: "emp", epi_id: "bota", funcionario_id: "f" });
-  });
-
-  it("total devolvido ao estoque: 1 + 1 + 2 = 4 (antes seriam 3 + 1 + 2 = 6)", () => {
-    const total = itens.reduce((t, i) => t + devolucaoDoDesligamento({ funcionarioId: "f", entrega: i, data: "x", empresaId: null }).quantidade, 0);
-    expect(total).toBe(4);
+  it("o retorno ao estoque leva o saldo (1 + 1 + 2 = 4), não a quantidade original (3 + 1 + 2 = 6)", () => {
+    expect(itens.reduce((t, i) => t + i.saldo, 0)).toBe(4);
   });
 
   it("sem baixas (antes da migration), tudo como antes", () => {
