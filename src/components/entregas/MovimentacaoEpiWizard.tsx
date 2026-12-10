@@ -20,9 +20,10 @@ import SignatureCanvas, { type SignatureCanvasRef } from "@/components/Signature
 import { supabase } from "@/integrations/supabase/client";
 import { situacaoDoCa } from "@/lib/validadeDoCa";
 import {
-  PASSOS, TITULO_DO_PASSO, TIPOS_DE_MOVIMENTACAO, argumentosDoRegistro, efeitoNoEstoque, episEmPosse,
-  hojeLocal, impedimentoDoPasso, mensagemDoErro, precisaDeEntregaAnterior, rotuloDoTipo, rotulosDosCampos,
-  saiDoEstoque, type EntregaEmPosse, type EpiEscolhido, type Passo, type Rascunho, type TipoDeMovimentacao,
+  PASSOS, TITULO_DO_PASSO, TIPOS_DE_MOVIMENTACAO, argumentosDoRegistro, disponivelDaEntrega, efeitoNoEstoque,
+  epiDoEstoqueDaEmpresa, episEmPosse, hojeLocal, impedimentoDoPasso, mensagemDoErro, precisaDeEntregaAnterior,
+  problemaDaAssinatura, rotuloDoTipo, rotulosDosCampos, saiDoEstoque, somarBaixas,
+  type BaixasPorEntrega, type EntregaEmPosse, type EpiEscolhido, type Passo, type Rascunho, type TipoDeMovimentacao,
 } from "@/lib/movimentacaoEpi";
 
 export interface FuncionarioDoWizard {
@@ -44,6 +45,7 @@ export interface EpiDoWizard {
   fabricante?: string | null;
   tamanho?: string | null;
   estoque?: number | null;
+  empresa_id?: string | null;
   /** Quando o EPI da tela é cópia de um EPI de contrato, o original. */
   source_epi_id?: string;
 }
@@ -93,6 +95,7 @@ export default function MovimentacaoEpiWizard(props: Props) {
   const [responsavel, setResponsavel] = useState<string>("");
   const [sigKey, setSigKey] = useState(0);
   const sigRef = useRef<SignatureCanvasRef>(null);
+  const [baixas, setBaixas] = useState<BaixasPorEntrega>({});
   /*
    * Uma chave por movimentação, criada ao abrir. É ela que impede gravar duas
    * vezes: toque duplo em "Confirmar" ou reenvio depois de a internet cair
@@ -130,7 +133,30 @@ export default function MovimentacaoEpiWizard(props: Props) {
     for (const e of epis) m.set(e.source_epi_id || e.id, { ...m.get(e.source_epi_id || e.id), ...e });
     return m;
   }, [catalogo, epis]);
-  const emPosse = useMemo(() => (r.funcionarioId ? episEmPosse(entregas, r.funcionarioId) : []), [entregas, r.funcionarioId]);
+  /*
+   * Quanto de cada entrega do trabalhador já saiu por substituição, perda ou
+   * dano. Uma entrega de 2 com 1 perdida continua ativa, mas só 1 está com
+   * ele. Se a consulta falhar, a tela usa a quantidade inteira e o banco
+   * confere de novo na hora de gravar.
+   */
+  useEffect(() => {
+    setBaixas({});
+    if (!open || !r.funcionarioId) return;
+    let vivo = true;
+    void (async () => {
+      try {
+        const { data, error } = await (supabase.from as any)("entregas")
+          .select("entrega_origem_id, quantidade, tipo")
+          .eq("funcionario_id", r.funcionarioId)
+          .not("entrega_origem_id", "is", null);
+        if (vivo && !error && Array.isArray(data)) setBaixas(somarBaixas(data));
+      } catch { /* sem a informação, vale a quantidade inteira */ }
+    })();
+    return () => { vivo = false; };
+  }, [open, r.funcionarioId]);
+  const emPosse = useMemo(() => (r.funcionarioId ? episEmPosse(entregas, r.funcionarioId, baixas) : []), [entregas, r.funcionarioId, baixas]);
+  // Só EPIs do estoque da empresa ativa (ou do contrato) podem sair.
+  const episDaEmpresa = useMemo(() => epis.filter((e) => epiDoEstoqueDaEmpresa(e, empresaId)), [epis, empresaId]);
 
   const funcsFiltrados = useMemo(() => {
     const t = normalizar(buscaFunc);
@@ -146,13 +172,13 @@ export default function MovimentacaoEpiWizard(props: Props) {
 
   const episFiltrados = useMemo(() => {
     const t = normalizar(buscaEpi);
-    if (!t) return epis.slice(0, 30);
-    return epis
+    if (!t) return episDaEmpresa.slice(0, 30);
+    return episDaEmpresa
       .filter((e) =>
         normalizar(e.nome).includes(t) || normalizar(e.ca).includes(t) ||
         normalizar(e.descricao).includes(t) || normalizar(e.fabricante).includes(t))
       .slice(0, 30);
-  }, [buscaEpi, epis]);
+  }, [buscaEpi, episDaEmpresa]);
 
   const indice = PASSOS.indexOf(passo);
   const avancar = () => {
@@ -164,7 +190,7 @@ export default function MovimentacaoEpiWizard(props: Props) {
   const voltar = () => { setAviso(null); if (indice > 0) setPasso(PASSOS[indice - 1]); };
 
   const escolherEpi = (e: EpiDoWizard) => {
-    const escolhido: EpiEscolhido = { id: e.source_epi_id || e.id, nome: nomeDoEpi(e), ca: e.ca, validade: e.validade, estoque: e.estoque ?? null };
+    const escolhido: EpiEscolhido = { id: e.source_epi_id || e.id, nome: nomeDoEpi(e), ca: e.ca, validade: e.validade, estoque: e.estoque ?? null, empresa_id: e.empresa_id ?? null };
     mudar({ epi: escolhido });
     setBuscaEpi("");
   };
@@ -172,7 +198,8 @@ export default function MovimentacaoEpiWizard(props: Props) {
   const confirmar = async () => {
     if (salvando || registradoId) return;
     const assinatura = sigRef.current?.getDataURL() || null;
-    if (!assinatura) { setAviso("Peça ao trabalhador para assinar antes de confirmar."); return; }
+    const problema = problemaDaAssinatura(assinatura);
+    if (problema || !assinatura) { setAviso(problema || "Peça ao trabalhador para assinar antes de confirmar."); return; }
     if (!empresaId) { setAviso("Empresa não identificada. Saia e entre novamente."); return; }
     const pendente = PASSOS.slice(0, -1).find((p) => impedimentoDoPasso(p, r));
     if (pendente) { setPasso(pendente); setAviso(impedimentoDoPasso(pendente, r)); return; }
@@ -245,14 +272,15 @@ export default function MovimentacaoEpiWizard(props: Props) {
           const escolhido = r.anterior?.id === e.id;
           return (
             <button key={e.id} type="button" role="option" aria-selected={escolhido}
-              onClick={() => mudar({ anterior: e, quantidade: tipo === "substituicao" ? r.quantidade : String(Math.min(Number(r.quantidade) || 1, e.quantidade)) })}
+              onClick={() => mudar({ anterior: e, quantidade: String(Math.min(Number(r.quantidade) || 1, disponivelDaEntrega(e))) })}
               className={`w-full text-left px-3 py-2.5 min-h-[48px] transition-colors ${escolhido ? "bg-primary/10" : "hover:bg-accent"}`}>
               <span className="flex items-center gap-2 text-sm font-medium">
                 {escolhido && <Check className="w-4 h-4 text-primary shrink-0" />}
                 {epi ? nomeDoEpi(epi) : "EPI não localizado"}
               </span>
               <span className="block text-xs text-muted-foreground">
-                {epi?.ca ? `CA ${epi.ca} · ` : ""}{e.quantidade} un. · entregue em {fmtData(e.data)}
+                {epi?.ca ? `CA ${epi.ca} · ` : ""}
+                {disponivelDaEntrega(e) < e.quantidade ? `${disponivelDaEntrega(e)} de ${e.quantidade} un. com ele` : `${e.quantidade} un.`} · entregue em {fmtData(e.data)}
               </span>
             </button>
           );
@@ -409,8 +437,13 @@ export default function MovimentacaoEpiWizard(props: Props) {
       <div className="space-y-4">
         <div className="grid gap-1.5">
           <Label htmlFor="mov-qtd">Quantidade</Label>
-          <Input id="mov-qtd" type="number" inputMode="numeric" min={1} value={r.quantidade} className="w-28 min-h-[44px]"
-            onChange={(e) => mudar({ quantidade: e.target.value })} />
+          <Input id="mov-qtd" type="number" inputMode="numeric" min={1} max={r.anterior ? disponivelDaEntrega(r.anterior) : undefined}
+            value={r.quantidade} className="w-28 min-h-[44px]" onChange={(e) => mudar({ quantidade: e.target.value })} />
+          {r.anterior && precisaDeEntregaAnterior(tipo) && (
+            <p className="text-[11px] text-muted-foreground" data-testid="disponivel-anterior">
+              Com o trabalhador: {disponivelDaEntrega(r.anterior)} de {r.anterior.quantidade} unidade(s) desta entrega.
+            </p>
+          )}
         </div>
         <div className="grid gap-1.5">
           <Label htmlFor="mov-data">{rotulos.data}</Label>

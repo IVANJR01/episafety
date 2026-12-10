@@ -76,7 +76,7 @@ export function efeitoNoEstoque(tipo: TipoDeMovimentacao): string {
     case "entrega":
       return "Sai do estoque a quantidade entregue.";
     case "substituicao":
-      return "Sai do estoque o EPI novo. O anterior fica como substituído e não volta ao estoque.";
+      return "Sai do estoque o EPI novo. A quantidade substituída do anterior não volta ao estoque; se sobrar parte dele com o trabalhador, essa parte continua ativa.";
     case "perda":
       return "Nada volta ao estoque: o EPI perdido fica registrado na ficha do trabalhador.";
     case "dano":
@@ -87,6 +87,7 @@ export function efeitoNoEstoque(tipo: TipoDeMovimentacao): string {
 export interface EpiEscolhido {
   /** Id que vai para o banco (o original, quando o da tela é cópia de contrato). */
   id: string;
+  empresa_id?: string | null;
   nome: string;
   ca?: string | null;
   validade?: string | null;
@@ -101,6 +102,25 @@ export interface EntregaEmPosse {
   tipo: string;
   status: string;
   funcionario_id: string;
+  /**
+   * Quanto desta entrega ainda está com o trabalhador: a quantidade menos o
+   * que já saiu por substituição, perda ou dano. Sem a informação, vale a
+   * quantidade inteira (o banco confere de novo).
+   */
+  disponivel?: number;
+}
+
+/** Quanto de cada entrega já saiu por substituição, perda ou dano (id da entrega → quantidade). */
+export type BaixasPorEntrega = Record<string, number>;
+
+/** Soma as ocorrências já gravadas (linhas com entrega_origem_id) por entrega. */
+export function somarBaixas(linhas: { entrega_origem_id: string | null; quantidade: number; tipo: string }[]): BaixasPorEntrega {
+  const total: BaixasPorEntrega = {};
+  for (const l of linhas) {
+    if (!l.entrega_origem_id || !["substituicao", "perda", "dano"].includes(l.tipo)) continue;
+    total[l.entrega_origem_id] = (total[l.entrega_origem_id] || 0) + (Number(l.quantidade) || 0);
+  }
+  return total;
 }
 
 /**
@@ -108,13 +128,50 @@ export interface EntregaEmPosse {
  * encerradas. Devolução, perda e dano nunca entram — são registros de
  * saída da posse, não posse.
  */
-export function episEmPosse<T extends EntregaEmPosse>(entregas: T[], funcionarioId: string): T[] {
-  return entregas.filter(
-    (e) =>
-      e.funcionario_id === funcionarioId &&
-      e.status === "ativo" &&
-      (e.tipo === "entrega" || e.tipo === "substituicao"),
-  );
+export function episEmPosse<T extends EntregaEmPosse>(entregas: T[], funcionarioId: string, baixas: BaixasPorEntrega = {}): (T & { disponivel: number })[] {
+  return entregas
+    .filter(
+      (e) =>
+        e.funcionario_id === funcionarioId &&
+        e.status === "ativo" &&
+        (e.tipo === "entrega" || e.tipo === "substituicao"),
+    )
+    .map((e) => ({ ...e, disponivel: Math.max(e.quantidade - (baixas[e.id] || 0), 0) }))
+    .filter((e) => e.disponivel > 0);
+}
+
+/** Quanto da entrega anterior ainda está com o trabalhador. */
+export function disponivelDaEntrega(e: EntregaEmPosse): number {
+  return typeof e.disponivel === "number" ? e.disponivel : e.quantidade;
+}
+
+/**
+ * Na entrega e na substituição o EPI sai do estoque da empresa ativa (ou do
+ * contrato). EPI de outra empresa ou filial não entra na lista: o banco
+ * recusaria, porque baixaria o estoque de outra unidade.
+ */
+export function epiDoEstoqueDaEmpresa(epi: { empresa_id?: string | null; source_epi_id?: string }, empresaId: string | null): boolean {
+  if (epi.source_epi_id) return true; // EPI do contrato: o estoque é o do contrato
+  if (!epi.empresa_id || !empresaId) return true;
+  return epi.empresa_id === empresaId;
+}
+
+/** Tamanho máximo da imagem da assinatura, em caracteres (o mesmo limite do banco). */
+export const TAMANHO_MAXIMO_DA_ASSINATURA = 2_000_000;
+
+/**
+ * A assinatura precisa ser a imagem do quadro (PNG ou JPEG em base64). O
+ * banco confere de novo, inclusive o conteúdo; aqui é só para avisar antes.
+ */
+export function problemaDaAssinatura(imagem: string | null | undefined): string | null {
+  if (!imagem || !imagem.trim()) return "Peça ao trabalhador para assinar antes de confirmar.";
+  if (imagem.length > TAMANHO_MAXIMO_DA_ASSINATURA) {
+    return "A imagem da assinatura ficou grande demais. Toque em Refazer e assine de novo.";
+  }
+  if (!/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/.test(imagem)) {
+    return "A assinatura não foi capturada como imagem. Toque em Refazer e peça para assinar de novo.";
+  }
+  return null;
 }
 
 export interface Rascunho {
@@ -163,8 +220,11 @@ export function impedimentoDoPasso(passo: Passo, r: Rascunho, hoje: string = hoj
       const q = Number(r.quantidade);
       if (!Number.isInteger(q) || q < 1) return "Informe uma quantidade inteira, a partir de 1.";
       if (q > 9999) return "Quantidade grande demais.";
-      if ((r.tipo === "perda" || r.tipo === "dano") && r.anterior && q > r.anterior.quantidade) {
-        return `O trabalhador recebeu ${r.anterior.quantidade} unidade(s) deste EPI.`;
+      if (precisaDeEntregaAnterior(r.tipo) && r.anterior && q > disponivelDaEntrega(r.anterior)) {
+        const d = disponivelDaEntrega(r.anterior);
+        return d === r.anterior.quantidade
+          ? `O trabalhador recebeu ${d} unidade(s) deste EPI nesta entrega.`
+          : `O trabalhador ainda tem ${d} de ${r.anterior.quantidade} unidade(s) desta entrega.`;
       }
       if (saiDoEstoque(r.tipo) && r.epi && typeof r.epi.estoque === "number" && q > r.epi.estoque) {
         return `Estoque insuficiente: há ${Math.max(r.epi.estoque, 0)} unidade(s) disponível(is).`;

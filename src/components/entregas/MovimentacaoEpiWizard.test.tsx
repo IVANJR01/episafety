@@ -4,20 +4,25 @@ import { forwardRef, useImperativeHandle } from "react";
 
 /* Dados fictícios. */
 const rpc = vi.fn();
+/* Ocorrências já gravadas (substituição, perda, dano) por entrega de origem. */
+let baixasNoBanco: { entrega_origem_id: string; quantidade: number; tipo: string }[] = [];
 vi.mock("@/integrations/supabase/client", () => ({
   supabase: {
     auth: { getUser: async () => ({ data: { user: { id: "u1", email: "tecnico@ficticio.test" } } }) },
-    from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { nome: "Técnico Fictício" } }) }) }) }),
+    from: (tabela: string) => tabela === "entregas"
+      ? { select: () => ({ eq: () => ({ not: async () => ({ data: baixasNoBanco, error: null }) }) }) }
+      : { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { nome: "Técnico Fictício" } }) }) }) },
     rpc: (...a: unknown[]) => rpc(...a),
   },
 }));
 
 /* O canvas não existe no jsdom: a assinatura vira um botão "assinar". */
 let assinado = false;
+let imagemDaAssinatura = "data:image/jpeg;base64,FICTICIA";
 vi.mock("@/components/SignatureCanvas", () => ({
   default: forwardRef((_p: unknown, ref) => {
     useImperativeHandle(ref, () => ({
-      getDataURL: () => (assinado ? "data:image/jpeg;base64,FICTICIA" : null),
+      getDataURL: () => (assinado ? imagemDaAssinatura : null),
       isEmpty: () => !assinado,
       clear: () => { assinado = false; },
     }));
@@ -35,6 +40,7 @@ const epis = [
   { id: "e1", nome: "Capacete Classe B", ca: "498", validade: "2030-01-09", estoque: 4, fabricante: "Fabricante X", descricao: "Aba frontal" },
   { id: "e2", nome: "Luva de vaqueta", ca: "12345", validade: "2030-01-01", estoque: 10 },
   { id: "e3", nome: "Óculos vencido", ca: "777", validade: "2020-01-01", estoque: 3 },
+  { id: "e4", nome: "Bota da outra unidade", ca: "555", validade: "2030-01-01", estoque: 9, empresa_id: "outra-unidade" },
 ];
 const entregas = [
   { id: "ent-1", funcionario_id: "f1", epi_id: "e2", quantidade: 2, data: "2026-11-01", tipo: "entrega", status: "ativo" },
@@ -55,7 +61,7 @@ function escolherTrabalhador() {
   fireEvent.click(screen.getByRole("option", { name: /Trabalhador Fictício Um/ }));
 }
 
-beforeEach(() => { cleanup(); rpc.mockReset(); assinado = false; });
+beforeEach(() => { cleanup(); rpc.mockReset(); assinado = false; baixasNoBanco = []; imagemDaAssinatura = "data:image/jpeg;base64,FICTICIA"; });
 
 describe("Movimentação de EPI (passo a passo)", () => {
   it("ENTREGA: trabalhador, EPI pelo CA, só os campos essenciais, conferência, assinatura e registro", async () => {
@@ -214,5 +220,60 @@ describe("Movimentação de EPI (passo a passo)", () => {
     fireEvent.click(screen.getByRole("button", { name: /Confirmar e registrar/ }));
     await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/Estoque insuficiente/));
     expect(screen.queryByTestId("registrado")).toBeNull();
+  });
+
+  it("SUBSTITUIÇÃO PARCIAL: com 1 de 2 já perdida, mostra 1 disponível e não deixa passar disso", async () => {
+    baixasNoBanco = [{ entrega_origem_id: "ent-1", quantidade: 1, tipo: "perda" }];
+    abrir();
+    rpc.mockResolvedValue({ data: "id-sub", error: null });
+    escolherTrabalhador(); avancar();
+    fireEvent.click(screen.getByRole("radio", { name: /Substituição/ })); avancar();
+    await waitFor(() => expect(screen.getAllByRole("option", { name: /1 de 2 un\. com ele/ }).length).toBe(1));
+    fireEvent.click(screen.getAllByRole("option", { name: /Luva de vaqueta/ })[0]);
+    fireEvent.change(screen.getByLabelText("Pesquisar EPI"), { target: { value: "luva" } });
+    fireEvent.click(screen.getAllByRole("option", { name: /Luva de vaqueta/ }).at(-1)!);
+    avancar();
+    expect(screen.getByTestId("disponivel-anterior").textContent).toMatch(/1 de 2/);
+    fireEvent.change(screen.getByLabelText("Quantidade"), { target: { value: "2" } });
+    fireEvent.change(screen.getByLabelText("Motivo da substituição"), { target: { value: "Desgaste" } });
+    avancar();
+    expect(screen.getByRole("alert").textContent).toBe("O trabalhador ainda tem 1 de 2 unidade(s) desta entrega.");
+    fireEvent.change(screen.getByLabelText("Quantidade"), { target: { value: "1" } });
+    avancar(); avancar();
+    fireEvent.click(screen.getByText("assinar"));
+    fireEvent.click(screen.getByRole("button", { name: /Confirmar e registrar/ }));
+    await waitFor(() => expect(rpc).toHaveBeenCalledTimes(1));
+    expect(rpc.mock.calls[0][1]).toMatchObject({ _tipo: "substituicao", _quantidade: 1, _entrega_origem_id: "ent-1" });
+  });
+
+  it("entrega totalmente baixada some da lista do que o trabalhador tem", async () => {
+    baixasNoBanco = [{ entrega_origem_id: "ent-1", quantidade: 2, tipo: "dano" }];
+    abrir();
+    escolherTrabalhador(); avancar();
+    fireEvent.click(screen.getByRole("radio", { name: /Perda/ })); avancar();
+    await waitFor(() => expect(screen.getByText(/não tem EPI entregue e ativo/)).toBeTruthy());
+  });
+
+  it("EPI do estoque de outra unidade não aparece para entrega", () => {
+    abrir();
+    escolherTrabalhador(); avancar();
+    fireEvent.click(screen.getByRole("radio", { name: /Entrega/ })); avancar();
+    fireEvent.change(screen.getByLabelText("Pesquisar EPI"), { target: { value: "bota" } });
+    expect(screen.queryByRole("option", { name: /Bota da outra unidade/ })).toBeNull();
+    expect(screen.getByText("Nenhum EPI encontrado no estoque.")).toBeTruthy();
+  });
+
+  it("assinatura que não é imagem PNG/JPEG não é enviada", () => {
+    imagemDaAssinatura = "Assinado por fulano";
+    abrir();
+    escolherTrabalhador(); avancar();
+    fireEvent.click(screen.getByRole("radio", { name: /Entrega/ })); avancar();
+    fireEvent.change(screen.getByLabelText("Pesquisar EPI"), { target: { value: "498" } });
+    fireEvent.click(screen.getByRole("option", { name: /Capacete Classe B/ }));
+    avancar(); avancar(); avancar();
+    fireEvent.click(screen.getByText("assinar"));
+    fireEvent.click(screen.getByRole("button", { name: /Confirmar e registrar/ }));
+    expect(screen.getByRole("alert").textContent).toMatch(/não foi capturada como imagem/);
+    expect(rpc).not.toHaveBeenCalled();
   });
 });

@@ -1,51 +1,117 @@
 #!/bin/bash
-# Homologação descartável da MOVIMENTAÇÃO DE EPI (migration pendente).
+# Homologação descartável da MOVIMENTAÇÃO DE EPI (migration pendente, revisão 2).
 # Postgres 16 local, sem ligação com o Supabase, só dados fictícios.
 # Uso (como root, na raiz do repositório):
 #   D=/caminho/vazio bash supabase/tests/movimentacao_epi/rodar_homologacao.sh
-D=${D:-/tmp/homolog_movimentacao_epi}
+# Sai com código 0 só se TODOS os casos passarem.
+export D=${D:-/tmp/homolog_movimentacao_epi}
+case "$D" in *homolog*) ;; *) echo "D precisa conter 'homolog' no nome (é apagado a cada execução)." >&2; exit 2;; esac
 chmod 711 /tmp/claude-0 2>/dev/null
-mkdir -p $D && chown postgres $D && su postgres -s /bin/bash -c "/usr/lib/postgresql/16/bin/initdb -D $D/data -A trust -U postgres >/dev/null && /usr/lib/postgresql/16/bin/pg_ctl -D $D/data -o '-p 55441 -k $D -c listen_addresses=' -l $D/log start >/dev/null" && sleep 2
+[ -f $D/data/postmaster.pid ] && su postgres -s /bin/bash -c "/usr/lib/postgresql/16/bin/pg_ctl -D $D/data stop -m fast >/dev/null"
+rm -rf "$D"; mkdir -p $D && chown postgres $D
+su postgres -s /bin/bash -c "/usr/lib/postgresql/16/bin/initdb -D $D/data -A trust -U postgres >/dev/null && /usr/lib/postgresql/16/bin/pg_ctl -D $D/data -o '-p 55441 -k $D -c listen_addresses=' -l $D/log start >/dev/null" && sleep 2
 cd "$(dirname "$0")/../../.."
 P="psql -h $D -p 55441 -U postgres -X -q"
 LOG=supabase/tests/resultados/$(date -u +%Y-%m-%d)_movimentacao_epi_homologacao_log.txt
 $P -c "select 1" >/dev/null 2>&1 || { echo "Postgres descartável não subiu em $D; nada foi testado." >&2; exit 1; }
+# Assinaturas de verdade: um traço desenhado, salvo em PNG e em JPEG (como o quadro faz).
+python3 -I - "$D" <<'PY'
+import sys, io, base64
+from PIL import Image, ImageDraw
+d = sys.argv[1]
+img = Image.new("RGB", (400, 140), "white"); g = ImageDraw.Draw(img)
+g.line([(20, 100), (80, 30), (140, 110), (220, 40), (300, 105), (380, 50)], fill="black", width=4)
+for fmt, nome in (("PNG", "png"), ("JPEG", "jpeg")):
+    b = io.BytesIO(); img.save(b, fmt, quality=80)
+    open(f"{d}/assinatura_{nome}.txt", "w").write(f"data:image/{nome};base64," + base64.b64encode(b.getvalue()).decode())
+PY
+chmod 644 $D/assinatura_*.txt
 limpa(){ sed 's/^psql:[^:]*:[0-9]*: //' | grep -v "^CONTEXT\|^PL/pgSQL\|^SQL statement\|^$"; }
 apl(){ $P -v ON_ERROR_STOP=1 -f "$1" 2>&1 | limpa; return ${PIPESTATUS[0]}; }
 snap(){ $P -tA -c "select 'politicas='||(select count(*)||'/'||md5(string_agg(tablename||'.'||policyname||'|'||cmd||'|'||array_to_string(roles,',')||'|'||coalesce(qual,'')||'|'||coalesce(with_check,''),E'\n' order by tablename,policyname)) from pg_policies where schemaname='public')
  ||' | grants='||(select md5(string_agg(table_schema||'.'||table_name||'|'||grantee||'|'||privilege_type,E'\n' order by table_name,grantee,privilege_type)) from information_schema.role_table_grants where table_schema='public')
  ||' | funcoes='||(select md5(string_agg(p.oid::regprocedure::text||'|'||coalesce(p.proacl::text,'')||'|'||md5(p.prosrc),E'\n' order by p.oid::regprocedure::text)) from pg_proc p where p.pronamespace='public'::regnamespace)
  ||' | colunas='||(select md5(string_agg(table_name||'.'||column_name||':'||data_type,',' order by table_name,column_name)) from information_schema.columns where table_schema='public')
- ||' | estoque='||(select string_agg(nome||'='||estoque,', ' order by nome) from epis)||' / contrato='||(select string_agg(estoque::text,',') from contrato_epis)
+ ||' | dados='||md5(coalesce((select string_agg(id||'|'||tipo||'|'||status||'|'||quantidade,',' order by id) from entregas),'')||(select string_agg(id||'='||estoque,',' order by id) from epis)||(select string_agg(id||'='||estoque,',' order by id) from contrato_epis))
  ||' | entregas='||(select count(*) from entregas)"; }
+acl_existentes(){ $P -tA -c "select md5(string_agg(p.oid::regprocedure::text||'|'||coalesce(p.proacl::text,''),E'\n' order by p.oid::regprocedure::text)) from pg_proc p where p.pronamespace='public'::regnamespace and p.proname not in ('registrar_movimentacao_epi','empresas_do_mesmo_grupo','quantidade_baixada_da_entrega')"; }
+FALHAS=0
+confere(){ if [ "$2" = "$3" ]; then echo "PASSOU  $1  ($2)"; else echo "FALHOU  $1  (obtido: $2; esperado: $3)"; FALHAS=$((FALHAS+1)); fi; }
+como_tm="select set_config('request.jwt.claims', '{\"sub\":\"11111111-0000-0000-0000-000000000001\",\"email\":\"tecnico.m@ficticio.test\"}', true); set local role authenticated;"
+reg(){ echo "select registrar_movimentacao_epi('$1','$2','22222222-0000-0000-0000-00000000000a','00000000-0000-0000-0000-00000000000a','$3',$4,$5,current_date,$6,null,:'jpeg','x');"; }
+sessao(){ # $1 = arquivo de saída, $2 = SQL dentro da transação, $3 = segundos segurando a transação
+  printf '%s\n' "\\set jpeg \`cat \"$D/assinatura_jpeg.txt\"\`" "\\o /dev/null" "begin;" "$como_tm" "\\o" "$2" "\\o /dev/null" "select pg_sleep($3);" "commit;" > $1.sql
+  $P -tA -f $1.sql > $1.out 2>&1; }
 {
-echo "HOMOLOGAÇÃO LOCAL — MOVIMENTAÇÃO DE EPI — $(date -u '+%d/%m/%Y %H:%M UTC')"
-echo "Postgres $($P -tA -c 'show server_version') descartável. Só dados fictícios."
+echo "HOMOLOGAÇÃO LOCAL — MOVIMENTAÇÃO DE EPI (revisão 2) — $(date -u '+%d/%m/%Y %H:%M UTC')"
+echo "Postgres $($P -tA -c 'show server_version') descartável. Só dados fictícios. Nenhuma ligação com produção."
+echo "Arquivos: MOVIMENTACAO_EPI.sql sha256 $(sha256sum supabase/pendentes/MOVIMENTACAO_EPI.sql | cut -c1-64)"
+echo "          MOVIMENTACAO_EPI_ROLLBACK.sql sha256 $(sha256sum supabase/pendentes/MOVIMENTACAO_EPI_ROLLBACK.sql | cut -c1-64)"
 echo; echo "### 0. Monta o ambiente (cópia fiel das tabelas, gatilhos e políticas de produção)"
 apl supabase/tests/homologacao/movimentacao_epi_ambiente.sql && echo ok
 echo "Fidelidade com produção (lida em 10/12/2026):"
-$P -tA -c "select 'políticas das 5 tabelas: '||count(*)||'/'||md5(string_agg(tablename||'.'||policyname||'|'||cmd||'|'||array_to_string(roles,',')||'|'||coalesce(qual,'')||'|'||coalesce(with_check,''),E'\n' order by tablename,policyname))||'  (produção: 64/693d14cf8e071be3da4b2c623a757a05)' from pg_policies where schemaname='public' and tablename in ('entregas','epis','contrato_epis','contrato_epis_movimentacoes','contratos')"
-$P -tA -c "select '12 funções de gatilho/empresa: '||md5(string_agg(proname||'|'||md5(prosrc),',' order by proname))||'  (produção: 3173fb2786ed22d3d465c2678687391d)' from pg_proc where pronamespace='public'::regnamespace and proname in ('adjust_epi_stock','restore_epi_stock','auto_substituicao_epi','sync_contrato_stock_on_entrega','reverse_contrato_stock_on_entrega_delete','resolve_contrato_target_for_entrega','entregas_preencher_codigo','calcular_codigo_verificacao','is_super_admin','is_principal','get_user_empresa_id','is_in_user_company_tree')"
-echo; echo "### 1. ANTES"; S0=$(snap); echo "$S0"
+F1=$($P -tA -c "select count(*)||'/'||md5(string_agg(tablename||'.'||policyname||'|'||cmd||'|'||array_to_string(roles,',')||'|'||coalesce(qual,'')||'|'||coalesce(with_check,''),E'\n' order by tablename,policyname)) from pg_policies where schemaname='public' and tablename in ('entregas','epis','contrato_epis','contrato_epis_movimentacoes','contratos')")
+confere "políticas das 5 tabelas = produção" "$F1" "64/693d14cf8e071be3da4b2c623a757a05"
+F2=$($P -tA -c "select md5(string_agg(proname||'|'||md5(prosrc),',' order by proname)) from pg_proc where pronamespace='public'::regnamespace and proname in ('adjust_epi_stock','restore_epi_stock','auto_substituicao_epi','sync_contrato_stock_on_entrega','reverse_contrato_stock_on_entrega_delete','resolve_contrato_target_for_entrega','entregas_preencher_codigo','calcular_codigo_verificacao','is_super_admin','is_principal','get_user_empresa_id','is_in_user_company_tree')")
+confere "12 funções de gatilho/empresa = produção" "$F2" "3173fb2786ed22d3d465c2678687391d"
+echo; echo "### 1. ANTES"; S0=$(snap); echo "$S0"; A0=$(acl_existentes)
 echo; echo "### 2. Aplica a migration pendente"; apl supabase/pendentes/MOVIMENTACAO_EPI.sql && echo "aplicada sem erro"
 S1=$(snap); echo "$S1"
-P0=$(echo "$S0" | grep -o 'politicas=[^|]*| grants=[^|]*'); P1=$(echo "$S1" | grep -o 'politicas=[^|]*| grants=[^|]*')
-[ "$P0" = "$P1" ] && echo "Políticas RLS e GRANTs de tabela: IGUAIS" || echo "Políticas ou GRANTs: MUDARAM"
-echo; echo "### 3. Testes das quatro modalidades, estoque, assinatura, histórico e isolamento"
-$P -f supabase/tests/movimentacao_epi/testes.sql 2>&1 | limpa
-echo; echo "### 4. Rollback logo em seguida (com movimentação gravada: deve BARRAR)"
-apl supabase/pendentes/MOVIMENTACAO_EPI_ROLLBACK.sql || echo "(barrado, como esperado)"
-echo; echo "### 5. Ambiente limpo: aplica e desfaz sem movimentação"
+confere "políticas RLS e GRANTs de tabela iguais" "$(echo "$S1" | grep -o 'politicas=[^|]*| grants=[^|]*')" "$(echo "$S0" | grep -o 'politicas=[^|]*| grants=[^|]*')"
+confere "permissões das funções que já existiam iguais" "$(acl_existentes)" "$A0"
+confere "dados (entregas e estoques) iguais" "$(echo "$S1" | grep -o 'dados=[^|]*')" "$(echo "$S0" | grep -o 'dados=[^|]*')"
+echo; echo "### 3. Casos: empresa, assinatura, substituição, sequências, idempotência, permissão"
+$P -f supabase/tests/movimentacao_epi/testes.sql 2>&1 | limpa | tee $D/casos.out
+N=$(grep -c "| FALHOU " $D/casos.out); FALHAS=$((FALHAS+N))
+echo; echo "### 4. Concorrência (duas sessões ao mesmo tempo)"
+B='33333333-0000-0000-0000-0000000000a4'; K='33333333-0000-0000-0000-0000000000a5'
+sessao $D/k1o "$(reg aaaa0000-0000-0000-0000-000000000901 entrega $B null 1 null)" 0
+echo "   (entrega de 1 botina ao trabalhador M; as duas sessões disputam essa única unidade)"
+O=$($P -tA -c "select id from entregas where chave_movimentacao='aaaa0000-0000-0000-0000-000000000901'")
+echo "K1: duas ocorrências ao mesmo tempo sobre a ÚLTIMA unidade de uma entrega (perda × dano)"
+sessao $D/k1a "$(reg aaaa0000-0000-0000-0000-000000000902 perda $B "'$O'" 1 "'Perdida'")" 2 &
+sleep 0.7; sessao $D/k1b "$(reg aaaa0000-0000-0000-0000-000000000903 dano $B "'$O'" 1 "'Rasgada'")" 0; wait
+echo "   sessão A: $(grep -v '^$' $D/k1a.out | head -1) (gravou)"; echo "   sessão B: $(grep -o 'ERROR.*' $D/k1b.out | head -1)"
+confere "K1 só uma ocorrência gravada" "$($P -tA -c "select count(*) from entregas where entrega_origem_id='$O'")" "1"
+confere "K1 a outra esperou e foi recusada (a entrega já estava encerrada)" "$(grep -cE 'não está mais com o trabalhador|tem 0 unidade' $D/k1b.out)" "1"
+echo "K2: duas entregas ao mesmo tempo do último óculos do estoque"
+sessao $D/k2a "$(reg aaaa0000-0000-0000-0000-000000000911 entrega $K null 1 null)" 2 &
+sleep 0.7; sessao $D/k2b "$(reg aaaa0000-0000-0000-0000-000000000912 entrega $K null 1 null)" 0; wait
+echo "   sessão B: $(grep -o 'ERROR.*' $D/k2b.out | head -1)"
+confere "K2 estoque final 0 (nunca negativo)" "$($P -tA -c "select estoque from epis where id='$K'")" "0"
+confere "K2 só uma entrega gravada" "$($P -tA -c "select count(*) from entregas where epi_id='$K'")" "1"
+echo "K3: o mesmo envio duas vezes ao mesmo tempo (mesma chave, mesmos dados)"
+sessao $D/k3a "$(reg aaaa0000-0000-0000-0000-000000000921 entrega $B null 1 null)" 2 &
+sleep 0.7; sessao $D/k3b "$(reg aaaa0000-0000-0000-0000-000000000921 entrega $B null 1 null)" 0; wait
+confere "K3 uma linha só" "$($P -tA -c "select count(*) from entregas where chave_movimentacao='aaaa0000-0000-0000-0000-000000000921'")" "1"
+ID3=$($P -tA -c "select id from entregas where chave_movimentacao='aaaa0000-0000-0000-0000-000000000921'")
+confere "K3 a 1ª sessão recebeu o id gravado" "$(grep -v '^$' $D/k3a.out | head -1)" "$ID3"
+confere "K3 a 2ª sessão (que esperou) recebeu o MESMO id" "$(grep -v '^$' $D/k3b.out | head -1)" "$ID3"
+echo "K4: mesma chave ao mesmo tempo com quantidade diferente"
+sessao $D/k4a "$(reg aaaa0000-0000-0000-0000-000000000931 entrega $B null 1 null)" 2 &
+sleep 0.7; sessao $D/k4b "$(reg aaaa0000-0000-0000-0000-000000000931 entrega $B null 3 null)" 0; wait
+confere "K4 a segunda foi recusada" "$(grep -c 'dados diferentes' $D/k4b.out)" "1"
+confere "K4 ficou só a primeira (quantidade 1)" "$($P -tA -c "select count(*)||'/'||max(quantidade) from entregas where chave_movimentacao='aaaa0000-0000-0000-0000-000000000931'")" "1/1"
+echo; echo "### 5. Rollback com movimentações gravadas (deve BARRAR sem mudar nada)"
+S4=$(snap); apl supabase/pendentes/MOVIMENTACAO_EPI_ROLLBACK.sql; R=$?
+confere "rollback barrado" "$R" "3"
+confere "nada mudou com a tentativa" "$(snap)" "$S4"
+echo; echo "### 6. Banco limpo: aplica, reaplica (barra), desfaz, desfaz de novo (barra)"
 $P -c "drop schema public cascade; drop schema auth cascade; drop schema extensions cascade; create schema public;" >/dev/null 2>&1
 apl supabase/tests/homologacao/movimentacao_epi_ambiente.sql >/dev/null; S0=$(snap)
 apl supabase/pendentes/MOVIMENTACAO_EPI.sql && echo "aplicada"
-apl supabase/pendentes/MOVIMENTACAO_EPI.sql || echo "(2ª aplicação barrada, como esperado)"
-apl supabase/pendentes/MOVIMENTACAO_EPI_ROLLBACK.sql && echo "rollback sem erro"
-S2=$(snap); [ "$S0" = "$S2" ] && echo "Depois do rollback = ANTES: IGUAL" || { echo "Depois do rollback DIFERENTE:"; echo "$S0"; echo "$S2"; }
-apl supabase/pendentes/MOVIMENTACAO_EPI_ROLLBACK.sql || echo "(rollback sem a etapa aplicada: barrado, como esperado)"
-echo; echo "### 6. Falha forçada no meio da migration (não pode sobrar nada)"
-sed 's/^-- 5. Confere antes de gravar./SELECT 1\/0;/' supabase/pendentes/MOVIMENTACAO_EPI.sql > $D/falha.sql; apl $D/falha.sql
-S3=$(snap); [ "$S0" = "$S3" ] && echo "Depois da falha = ANTES: IGUAL" || echo "Depois da falha: DIFERENTE"
+apl supabase/pendentes/MOVIMENTACAO_EPI.sql; confere "2ª aplicação barrada" "$?" "3"
+apl supabase/pendentes/MOVIMENTACAO_EPI_ROLLBACK.sql; confere "rollback no banco limpo sem erro" "$?" "0"
+confere "depois do rollback = ANTES (estrutura, funções, permissões, dados)" "$(snap)" "$S0"
+apl supabase/pendentes/MOVIMENTACAO_EPI_ROLLBACK.sql; confere "rollback sem a etapa aplicada: barrado" "$?" "3"
+echo; echo "### 7. Falha forçada no fim da migration (não pode sobrar nada)"
+sed 's/^-- 7. Confere antes de gravar./SELECT 1\/0;/' supabase/pendentes/MOVIMENTACAO_EPI.sql > $D/falha.sql
+grep -q '^SELECT 1/0;' $D/falha.sql || { echo "FALHOU  marcador da falha forçada não encontrado"; FALHAS=$((FALHAS+1)); }
+apl $D/falha.sql
+confere "depois da falha = ANTES" "$(snap)" "$S0"
+echo; echo "=== PLACAR FINAL: $FALHAS falha(s) ==="
+echo $FALHAS > $D/falhas
 } > $LOG 2>&1
 su postgres -s /bin/bash -c "/usr/lib/postgresql/16/bin/pg_ctl -D $D/data stop >/dev/null"
 cat $LOG
+exit $(cat $D/falhas)

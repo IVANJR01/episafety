@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
-  argumentosDoRegistro, efeitoNoEstoque, episEmPosse, hojeLocal, impedimentoDoPasso, mensagemDoErro,
-  primeiroPassoPendente, rotulosDosCampos, type Rascunho,
+  TAMANHO_MAXIMO_DA_ASSINATURA, argumentosDoRegistro, efeitoNoEstoque, epiDoEstoqueDaEmpresa, episEmPosse, hojeLocal,
+  impedimentoDoPasso, mensagemDoErro, primeiroPassoPendente, problemaDaAssinatura, rotulosDosCampos, somarBaixas,
+  type Rascunho,
 } from "./movimentacaoEpi";
 
 const HOJE = "2026-12-10";
@@ -133,5 +134,66 @@ describe("textos", () => {
   });
   it("hoje no calendário local", () => {
     expect(hojeLocal(new Date(2026, 0, 5, 23, 59))).toBe("2026-01-05");
+  });
+});
+
+describe("baixa parcial: o que ainda está com o trabalhador", () => {
+  const entregas = [
+    { id: "e1", epi_id: "x", quantidade: 2, data: "2026-11-01", tipo: "entrega", status: "ativo", funcionario_id: "f1" },
+    { id: "e2", epi_id: "x", quantidade: 1, data: "2026-11-02", tipo: "entrega", status: "ativo", funcionario_id: "f1" },
+    { id: "e3", epi_id: "x", quantidade: 1, data: "2026-11-03", tipo: "substituicao", status: "ativo", funcionario_id: "f1" },
+  ];
+
+  it("soma só substituição, perda e dano ligados a uma entrega", () => {
+    expect(somarBaixas([
+      { entrega_origem_id: "e1", quantidade: 1, tipo: "perda" },
+      { entrega_origem_id: "e1", quantidade: 1, tipo: "substituicao" },
+      { entrega_origem_id: "e2", quantidade: 1, tipo: "devolucao" },
+      { entrega_origem_id: null, quantidade: 5, tipo: "dano" },
+    ])).toEqual({ e1: 2 });
+  });
+
+  it("entrega de 2 com 1 perdida continua na lista com 1; a totalmente baixada sai", () => {
+    const lista = episEmPosse(entregas, "f1", { e1: 1, e2: 1 });
+    expect(lista.map((e) => [e.id, e.disponivel])).toEqual([["e1", 1], ["e3", 1]]);
+  });
+
+  it("substituição, perda e dano não passam do que ainda está com ele", () => {
+    const ant = { ...anterior, disponivel: 1 };
+    for (const tipo of ["substituicao", "perda", "dano"] as const) {
+      const r = base({ tipo, anterior: ant, epi: tipo === "substituicao" ? epiNovo : null, quantidade: "2", motivo: "x" });
+      expect(impedimentoDoPasso("dados", r, HOJE)).toBe("O trabalhador ainda tem 1 de 2 unidade(s) desta entrega.");
+      expect(impedimentoDoPasso("dados", { ...r, quantidade: "1" }, HOJE)).toBeNull();
+    }
+  });
+
+  it("substituição parcial é permitida (1 de 2)", () => {
+    const r = base({ tipo: "substituicao", anterior, quantidade: "1", motivo: "rasgou" });
+    expect(impedimentoDoPasso("dados", r, HOJE)).toBeNull();
+    expect(argumentosDoRegistro({ rascunho: r, chave: "k", empresaId: "emp", assinatura: "a", nomeAssinatura: "n" }))
+      .toMatchObject({ _tipo: "substituicao", _quantidade: 1, _entrega_origem_id: "ent-1", _epi_id: "epi-novo" });
+  });
+});
+
+describe("assinatura antes de enviar", () => {
+  it("aceita PNG e JPEG em base64", () => {
+    expect(problemaDaAssinatura("data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==")).toBeNull();
+    expect(problemaDaAssinatura("data:image/jpeg;base64,/9j/4AAQSkZJRg==")).toBeNull();
+  });
+  it("recusa vazia, texto comum, outro formato e tamanho exagerado", () => {
+    expect(problemaDaAssinatura(null)).toMatch(/assinar/);
+    expect(problemaDaAssinatura("   ")).toMatch(/assinar/);
+    expect(problemaDaAssinatura("Assinado por João")).toMatch(/imagem/);
+    expect(problemaDaAssinatura("data:image/gif;base64,R0lGODlh")).toMatch(/imagem/);
+    expect(problemaDaAssinatura("data:image/png;base64,")).toMatch(/imagem/);
+    expect(problemaDaAssinatura("data:image/png;base64," + "A".repeat(TAMANHO_MAXIMO_DA_ASSINATURA))).toMatch(/grande demais/);
+  });
+});
+
+describe("estoque da empresa ativa", () => {
+  it("só EPI da empresa ativa ou do contrato pode sair", () => {
+    expect(epiDoEstoqueDaEmpresa({ empresa_id: "matriz" }, "matriz")).toBe(true);
+    expect(epiDoEstoqueDaEmpresa({ empresa_id: "matriz" }, "filial")).toBe(false);
+    expect(epiDoEstoqueDaEmpresa({ empresa_id: "outra", source_epi_id: "x" }, "filial")).toBe(true);
   });
 });

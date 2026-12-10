@@ -11,7 +11,9 @@
 --     contrato_epis_movimentacoes e contratos com o mesmo texto.
 -- audit_trigger vira um gatilho que não faz nada (não interfere no teste).
 --
--- Empresas: M (mãe) com filial F; Y (outra mãe); Z (avulsa).
+-- Empresas: M (matriz) com filiais F e G; Y (outra matriz); Z (avulsa, com
+-- o contrato Z1); X (terceirizada sem vínculo, com trabalhador lotado no
+-- contrato Z1).
 -- =============================================================================
 CREATE SCHEMA IF NOT EXISTS extensions;
 CREATE EXTENSION IF NOT EXISTS pgcrypto SCHEMA extensions;
@@ -466,6 +468,70 @@ REVOKE ALL ON FUNCTION public.resolve_contrato_target_for_entrega(uuid,uuid,uuid
 GRANT EXECUTE ON FUNCTION public.resolve_contrato_target_for_entrega(uuid,uuid,uuid), public.is_super_admin(uuid),
   public.is_in_user_company_tree(uuid,uuid), public.get_user_empresa_id(uuid), public.is_principal(uuid) TO authenticated, service_role;
 
+
+-- Fluxo antigo: a função que encerra a entrega escolhida na tela, com o texto
+-- da migration do repositório (supabase/migrations/20261103120000_devolucao_epi_atomica.sql).
+-- Serve para provar que o fluxo antigo de substituição continua funcionando.
+CREATE OR REPLACE FUNCTION public.substituir_entrega_epi(
+  _entrega_antiga_id uuid,
+  _data date,
+  _observacao text,
+  _empresa_id uuid DEFAULT NULL
+)
+RETURNS uuid
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public'
+AS $function$
+DECLARE
+  _antiga public.entregas;
+  _empresa_alvo uuid;
+  _descarte_id uuid;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Não autenticado';
+  END IF;
+
+  SELECT * INTO _antiga FROM public.entregas WHERE id = _entrega_antiga_id;
+  IF _antiga.id IS NULL THEN
+    RAISE EXCEPTION 'Entrega anterior não encontrada';
+  END IF;
+
+  _empresa_alvo := COALESCE(_antiga.empresa_id, _empresa_id);
+  IF NOT (public.is_super_admin(auth.uid())
+          OR public.is_principal(auth.uid())
+          OR public.is_in_user_company_tree(auth.uid(), _empresa_alvo)) THEN
+    RAISE EXCEPTION 'Sem permissão para substituir EPI desta empresa';
+  END IF;
+
+  IF _antiga.status <> 'ativo' THEN
+    RAISE EXCEPTION 'Só entrega ativa pode ser substituída';
+  END IF;
+
+  IF _antiga.tipo = 'devolucao' THEN
+    RAISE EXCEPTION 'Devolução não pode ser substituída';
+  END IF;
+
+  INSERT INTO public.entregas (
+    funcionario_id, epi_id, quantidade, data, tipo, status,
+    observacao, empresa_id, created_by
+  ) VALUES (
+    _antiga.funcionario_id, _antiga.epi_id, 0, _data,
+    'devolucao'::public.tipo_entrega, 'devolvido'::public.status_entrega,
+    _observacao, _empresa_alvo, auth.uid()
+  )
+  RETURNING id INTO _descarte_id;
+
+  UPDATE public.entregas
+     SET status = 'substituido'::public.status_entrega
+   WHERE id = _entrega_antiga_id;
+
+  RETURN _descarte_id;
+END;
+$function$;
+REVOKE EXECUTE ON FUNCTION public.substituir_entrega_epi(uuid, date, text, uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.substituir_entrega_epi(uuid, date, text, uuid) TO authenticated;
+
 -- Os 7 gatilhos de produção.
 CREATE TRIGGER audit_entregas AFTER INSERT OR DELETE OR UPDATE ON public.entregas FOR EACH ROW EXECUTE FUNCTION audit_trigger();
 CREATE TRIGGER on_entrega_created AFTER INSERT ON public.entregas FOR EACH ROW EXECUTE FUNCTION adjust_epi_stock();
@@ -494,31 +560,45 @@ INSERT INTO public.empresa_config VALUES
  ('00000000-0000-0000-0000-00000000000a','Empresa M (fictícia)','matriz',NULL),
  ('00000000-0000-0000-0000-00000000000f','Filial F (fictícia)','filial','00000000-0000-0000-0000-00000000000a'),
  ('00000000-0000-0000-0000-00000000000b','Empresa Y (fictícia)','matriz',NULL),
- ('00000000-0000-0000-0000-00000000000c','Empresa Z (fictícia)','matriz',NULL);
+ ('00000000-0000-0000-0000-00000000000c','Empresa Z (fictícia)','matriz',NULL),
+ ('00000000-0000-0000-0000-00000000000e','Filial G (fictícia)','filial','00000000-0000-0000-0000-00000000000a'),
+ ('00000000-0000-0000-0000-00000000000d','Terceirizada X (fictícia)','matriz',NULL);
 INSERT INTO auth.users VALUES
  ('11111111-0000-0000-0000-000000000001','tecnico.m@ficticio.test'),
  ('11111111-0000-0000-0000-000000000002','tecnico.y@ficticio.test'),
  ('11111111-0000-0000-0000-000000000003','super@ficticio.test'),
- ('11111111-0000-0000-0000-000000000004','contrato.z@ficticio.test');
+ ('11111111-0000-0000-0000-000000000004','contrato.z@ficticio.test'),
+ ('11111111-0000-0000-0000-000000000005','tecnico.f@ficticio.test'),
+ ('11111111-0000-0000-0000-000000000006','principal.m@ficticio.test');
 INSERT INTO public.profiles VALUES
  ('11111111-0000-0000-0000-000000000001','tecnico.m@ficticio.test','Técnico M','00000000-0000-0000-0000-00000000000a'),
  ('11111111-0000-0000-0000-000000000002','tecnico.y@ficticio.test','Técnico Y','00000000-0000-0000-0000-00000000000b'),
  ('11111111-0000-0000-0000-000000000003','super@ficticio.test','Super','00000000-0000-0000-0000-00000000000c'),
- ('11111111-0000-0000-0000-000000000004','contrato.z@ficticio.test','Contrato Z','00000000-0000-0000-0000-00000000000c');
+ ('11111111-0000-0000-0000-000000000004','contrato.z@ficticio.test','Contrato Z','00000000-0000-0000-0000-00000000000c'),
+ ('11111111-0000-0000-0000-000000000005','tecnico.f@ficticio.test','Técnico F','00000000-0000-0000-0000-00000000000f'),
+ ('11111111-0000-0000-0000-000000000006','principal.m@ficticio.test','Principal M','00000000-0000-0000-0000-00000000000a');
 INSERT INTO public.user_roles VALUES ('11111111-0000-0000-0000-000000000003','super_admin');
 INSERT INTO public.contratos VALUES ('cccccccc-0000-0000-0000-00000000000c','Contrato Z1','00000000-0000-0000-0000-00000000000c','00000000-0000-0000-0000-00000000000c');
 INSERT INTO public.usuarios_liberados (email, empresa_id, contrato_id) VALUES
  ('contrato.z@ficticio.test','00000000-0000-0000-0000-00000000000c','cccccccc-0000-0000-0000-00000000000c');
-INSERT INTO public.funcionarios (id, nome, empresa_id, contrato_id) VALUES
- ('22222222-0000-0000-0000-00000000000a','Trabalhador M (fictício)','00000000-0000-0000-0000-00000000000a',NULL),
- ('22222222-0000-0000-0000-00000000000f','Trabalhador F (fictício)','00000000-0000-0000-0000-00000000000f',NULL),
- ('22222222-0000-0000-0000-00000000000b','Trabalhador Y (fictício)','00000000-0000-0000-0000-00000000000b',NULL),
- ('22222222-0000-0000-0000-00000000000c','Trabalhador Z do contrato (fictício)','00000000-0000-0000-0000-00000000000c','cccccccc-0000-0000-0000-00000000000c');
+INSERT INTO public.usuarios_liberados (email, empresa_id, is_principal) VALUES
+ ('principal.m@ficticio.test','00000000-0000-0000-0000-00000000000a',true);
+INSERT INTO public.funcionarios (id, nome, empresa_id, contrato_id, unidade_id) VALUES
+ ('22222222-0000-0000-0000-00000000000a','Trabalhador M (fictício)','00000000-0000-0000-0000-00000000000a',NULL,NULL),
+ ('22222222-0000-0000-0000-00000000000f','Trabalhador F (fictício)','00000000-0000-0000-0000-00000000000f',NULL,NULL),
+ ('22222222-0000-0000-0000-00000000000b','Trabalhador Y (fictício)','00000000-0000-0000-0000-00000000000b',NULL,NULL),
+ ('22222222-0000-0000-0000-00000000000c','Trabalhador Z do contrato (fictício)','00000000-0000-0000-0000-00000000000c','cccccccc-0000-0000-0000-00000000000c',NULL),
+ ('22222222-0000-0000-0000-00000000000e','Trabalhador G (fictício)','00000000-0000-0000-0000-00000000000e',NULL,NULL),
+ ('22222222-0000-0000-0000-00000000000d','Trabalhador X terceirizado no contrato Z1 (fictício)','00000000-0000-0000-0000-00000000000d','cccccccc-0000-0000-0000-00000000000c','00000000-0000-0000-0000-00000000000c');
 INSERT INTO public.epis (id, nome, ca, validade, estoque, empresa_id) VALUES
  ('33333333-0000-0000-0000-0000000000a1','Capacete (fictício)','10001','2030-01-01',10,'00000000-0000-0000-0000-00000000000a'),
  ('33333333-0000-0000-0000-0000000000a2','Luva (fictícia)','10002','2030-01-01',2,'00000000-0000-0000-0000-00000000000a'),
  ('33333333-0000-0000-0000-0000000000a3','Óculos CA vencido (fictício)','10003','2020-01-01',5,'00000000-0000-0000-0000-00000000000a'),
  ('33333333-0000-0000-0000-0000000000b1','Bota Y (fictícia)','20001','2030-01-01',10,'00000000-0000-0000-0000-00000000000b'),
- ('33333333-0000-0000-0000-0000000000c1','Protetor auricular Z (fictício)','30001','2030-01-01',0,'00000000-0000-0000-0000-00000000000c');
+ ('33333333-0000-0000-0000-0000000000c1','Protetor auricular Z (fictício)','30001','2030-01-01',0,'00000000-0000-0000-0000-00000000000c'),
+ ('33333333-0000-0000-0000-0000000000a4','Botina M (fictícia)','10004','2030-01-01',100,'00000000-0000-0000-0000-00000000000a'),
+ ('33333333-0000-0000-0000-0000000000a5','Óculos K, 1 unidade (fictício)','10005','2030-01-01',1,'00000000-0000-0000-0000-00000000000a'),
+ ('33333333-0000-0000-0000-0000000000f1','Capacete F (fictício)','10001','2030-01-01',5,'00000000-0000-0000-0000-00000000000f'),
+ ('33333333-0000-0000-0000-0000000000e1','Luva G (fictícia)','40001','2030-01-01',3,'00000000-0000-0000-0000-00000000000e');
 INSERT INTO public.contrato_epis (id, contrato_id, epi_id, estoque, empresa_id) VALUES
  ('44444444-0000-0000-0000-0000000000c1','cccccccc-0000-0000-0000-00000000000c','33333333-0000-0000-0000-0000000000c1',3,'00000000-0000-0000-0000-00000000000c');

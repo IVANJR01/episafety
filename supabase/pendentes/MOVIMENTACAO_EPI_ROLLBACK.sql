@@ -1,12 +1,14 @@
 -- =============================================================================
--- DESFAZ a MOVIMENTAÇÃO DE EPI — volta os dois gatilhos ao texto de
--- 10/12/2026, apaga a função nova e as duas colunas novas.
+-- DESFAZ a MOVIMENTAÇÃO DE EPI (revisão 2) — volta os três gatilhos ao texto
+-- de 10/12/2026, apaga as três funções novas e as duas colunas novas.
 --
 -- ⚠️  Só usar em emergência e com autorização.
 -- ⚠️  As colunas só saem se NENHUMA linha as usou. Se já houver movimentação
 --     gravada pelo fluxo novo, o rollback PARA sem mudar nada: apagar a coluna
---     apagaria o vínculo entre a ocorrência e a entrega anterior. Nesse caso
---     é preciso decidir à parte o que fazer com esses registros.
+--     apagaria o vínculo entre a ocorrência e a entrega anterior (e a chave
+--     que impede duplicidade). Nesse caso é preciso decidir à parte, com o
+--     responsável, o que fazer com esses registros.
+-- ⚠️  O rollback não apaga nem altera nenhuma linha de dados.
 -- =============================================================================
 
 BEGIN;
@@ -23,9 +25,27 @@ BEGIN
   IF (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.sync_contrato_stock_on_entrega()'::regprocedure)
        IS DISTINCT FROM '47f9f8944c003f7e7b85bee07cb4dc78'
   OR (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.reverse_contrato_stock_on_entrega_delete()'::regprocedure)
-       IS DISTINCT FROM '1faff9cf53ddb9dd4008d153ea5089a8' THEN
+       IS DISTINCT FROM '1faff9cf53ddb9dd4008d153ea5089a8'
+  OR (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.auto_substituicao_epi()'::regprocedure)
+       IS DISTINCT FROM '3bbd1e4bb7f22110562442aa599cb97a' THEN
     RAISE EXCEPTION 'Os gatilhos não estão como a etapa deixou. Nada foi alterado.';
   END IF;
+  IF to_regprocedure('public.registrar_movimentacao_epi(uuid,text,uuid,uuid,uuid,uuid,integer,date,text,uuid,text,text)') IS NULL
+  OR to_regprocedure('public.empresas_do_mesmo_grupo(uuid,uuid)') IS NULL
+  OR to_regprocedure('public.quantidade_baixada_da_entrega(uuid)') IS NULL THEN
+    RAISE EXCEPTION 'Alguma função da etapa não existe. Nada foi alterado.';
+  END IF;
+  -- Retrato dos dados e das permissões: o rollback não pode mudar nenhum dos dois.
+  PERFORM set_config('rb.dados', md5(
+      coalesce((SELECT string_agg(id::text||'|'||tipo::text||'|'||status::text||'|'||quantidade, ',' ORDER BY id) FROM public.entregas), '') || '#' ||
+      coalesce((SELECT string_agg(id::text||'|'||estoque, ',' ORDER BY id) FROM public.epis), '') || '#' ||
+      coalesce((SELECT string_agg(id::text||'|'||coalesce(estoque::text, '-'), ',' ORDER BY id) FROM public.contrato_epis), '')), true);
+  PERFORM set_config('rb.politicas', (SELECT md5(string_agg(schemaname||'.'||tablename||'.'||policyname||'|'||cmd||'|'||
+      array_to_string(roles, ',')||'|'||coalesce(qual,'')||'|'||coalesce(with_check,''), E'\n' ORDER BY schemaname, tablename, policyname))
+      FROM pg_policies WHERE schemaname IN ('public','storage')), true);
+  PERFORM set_config('rb.grants', (SELECT md5(string_agg(table_schema||'.'||table_name||'|'||grantee||'|'||privilege_type, E'\n'
+      ORDER BY table_schema, table_name, grantee, privilege_type))
+      FROM information_schema.role_table_grants WHERE table_schema IN ('public','storage')), true);
 END $$;
 
 -- Os gatilhos voltam ANTES das colunas saírem: o texto novo cita entrega_origem_id.
@@ -185,7 +205,36 @@ BEGIN
 END;
 $function$;
 
+CREATE OR REPLACE FUNCTION public.auto_substituicao_epi()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_ca TEXT;
+BEGIN
+  IF NEW.tipo = 'substituicao' THEN
+    -- Get the CA of the new EPI
+    SELECT ca INTO v_ca FROM public.epis WHERE id = NEW.epi_id;
+    
+    IF v_ca IS NOT NULL THEN
+      -- Mark all previous active entries with same CA for same employee as 'substituido'
+      UPDATE public.entregas
+      SET status = 'substituido'
+      WHERE funcionario_id = NEW.funcionario_id
+        AND status = 'ativo'
+        AND id != NEW.id
+        AND epi_id IN (SELECT id FROM public.epis WHERE ca = v_ca);
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$function$;
+
 DROP FUNCTION public.registrar_movimentacao_epi(uuid,text,uuid,uuid,uuid,uuid,integer,date,text,uuid,text,text);
+DROP FUNCTION public.quantidade_baixada_da_entrega(uuid);
+DROP FUNCTION public.empresas_do_mesmo_grupo(uuid,uuid);
 DROP INDEX public.entregas_chave_movimentacao_key;
 DROP INDEX public.entregas_entrega_origem_id_idx;
 ALTER TABLE public.entregas DROP COLUMN entrega_origem_id, DROP COLUMN chave_movimentacao;
@@ -195,8 +244,24 @@ BEGIN
   IF (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.sync_contrato_stock_on_entrega()'::regprocedure)
        IS DISTINCT FROM 'a947ee2602aaa0f658dd3d849fad385f'
   OR (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.reverse_contrato_stock_on_entrega_delete()'::regprocedure)
-       IS DISTINCT FROM '155f9c4944afd8ea38102653530bd979' THEN
+       IS DISTINCT FROM '155f9c4944afd8ea38102653530bd979'
+  OR (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.auto_substituicao_epi()'::regprocedure)
+       IS DISTINCT FROM '207a76d5c0baa433a29c0fd6fa809442' THEN
     RAISE EXCEPTION 'Rollback não reproduziu o texto original dos gatilhos. Tudo desfeito.';
+  END IF;
+  IF current_setting('rb.dados', true) IS DISTINCT FROM md5(
+      coalesce((SELECT string_agg(id::text||'|'||tipo::text||'|'||status::text||'|'||quantidade, ',' ORDER BY id) FROM public.entregas), '') || '#' ||
+      coalesce((SELECT string_agg(id::text||'|'||estoque, ',' ORDER BY id) FROM public.epis), '') || '#' ||
+      coalesce((SELECT string_agg(id::text||'|'||coalesce(estoque::text, '-'), ',' ORDER BY id) FROM public.contrato_epis), '')) THEN
+    RAISE EXCEPTION 'Algum dado de entregas ou de estoque mudou. Tudo desfeito.';
+  END IF;
+  IF current_setting('rb.politicas', true) IS DISTINCT FROM (SELECT md5(string_agg(schemaname||'.'||tablename||'.'||policyname||'|'||cmd||'|'||
+      array_to_string(roles, ',')||'|'||coalesce(qual,'')||'|'||coalesce(with_check,''), E'\n' ORDER BY schemaname, tablename, policyname))
+      FROM pg_policies WHERE schemaname IN ('public','storage'))
+  OR current_setting('rb.grants', true) IS DISTINCT FROM (SELECT md5(string_agg(table_schema||'.'||table_name||'|'||grantee||'|'||privilege_type, E'\n'
+      ORDER BY table_schema, table_name, grantee, privilege_type))
+      FROM information_schema.role_table_grants WHERE table_schema IN ('public','storage')) THEN
+    RAISE EXCEPTION 'Política RLS ou GRANT mudou. Tudo desfeito.';
   END IF;
 END $$;
 
