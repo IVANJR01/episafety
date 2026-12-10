@@ -14,6 +14,9 @@ snap(){ $P -tA -c "select 'grupos: '||'$(grp)'
  ||' | linhas='||(select sum((xpath('/row/c/text()', query_to_xml(format('select count(*) as c from public.%I', c.relname), false, true, '')))[1]::text::int) from pg_class c where c.relnamespace='public'::regnamespace and c.relkind='r')"; }
 run(){ $P -f "$1" 2>&1 | sed 's/^psql:[^:]*:[0-9]*: //' | grep -v "^CONTEXT\|^PL/pgSQL\|^SQL statement"; }
 apl(){ $P -v ON_ERROR_STOP=1 -f "$1" > $D/apl.out 2>&1; local st=$?; sed 's/^psql:[^:]*:[0-9]*: //' $D/apl.out | grep -v "^CONTEXT\|^PL/pgSQL"; return $st; }
+# A 4A já foi aplicada em produção (10/12/2026) e seus arquivos saíram de pendentes/.
+f_ap(){ case $1 in 4A*) echo supabase/migrations/20261210001915_bloco4a_pgr_sst.sql;; *) echo supabase/pendentes/BLOCO$1.sql;; esac; }
+f_rb(){ case $1 in 4A*) echo supabase/rollback/20261210001915_bloco4a_pgr_sst.sql;; *) echo supabase/pendentes/BLOCO${1}_ROLLBACK.sql;; esac; }
 {
 echo "HOMOLOGAÇÃO LOCAL DO BLOCO 4 (A3) — $(date -u '+%d/%m/%Y %H:%M UTC')"
 echo "Postgres $($P -tA -c 'show server_version') descartável, sem ligação com o Supabase. Só dados fictícios."
@@ -22,16 +25,16 @@ echo; echo "### 0. Monta o ambiente"; $P -v ON_ERROR_STOP=1 -f supabase/tests/ho
 echo; echo "### 1. Estado inicial (deve ter as mesmas assinaturas de grupo de produção)"; echo "ANTES: $(snap)"
 echo; echo "### 2. Testes ANTES"; run supabase/tests/homologacao/bloco4_testes.sql
 for e in 4A_PGR_SST 4B_GHE_PCMSO 4C_PPP_OS_SST 4D_ESOCIAL_CAT 4E_ESTOQUE_CURSOS; do
-  echo; echo "### 3. Aplica BLOCO$e"; apl supabase/pendentes/BLOCO$e.sql && echo "aplicado sem erro"; echo "DEPOIS DE $e: $(snap)"
+  echo; echo "### 3. Aplica BLOCO$e"; apl $(f_ap $e) && echo "aplicado sem erro"; echo "DEPOIS DE $e: $(snap)"
 done
 echo; echo "### 4. Testes DEPOIS das 5 etapas"; run supabase/tests/homologacao/bloco4_testes.sql
-echo; echo "### 5. Segunda aplicação da 4A (a trava deve barrar)"; apl supabase/pendentes/BLOCO4A_PGR_SST.sql || echo "(barrada, como esperado)"
+echo; echo "### 5. Segunda aplicação da 4A (a trava deve barrar)"; apl supabase/migrations/20261210001915_bloco4a_pgr_sst.sql || echo "(barrada, como esperado)"
 for e in 4E 4D 4C 4B 4A; do
-  echo; echo "### 6. Rollback $e"; apl supabase/pendentes/BLOCO${e}_ROLLBACK.sql && echo "rollback sem erro"
+  echo; echo "### 6. Rollback $e"; apl $(f_rb $e) && echo "rollback sem erro"
 done
 echo "APÓS ROLLBACK: $(snap)"
 echo; echo "### 7. Testes APÓS o rollback (devem repetir o passo 2)"; run supabase/tests/homologacao/bloco4_testes.sql
-echo; echo "### 8. Rollback sem a etapa aplicada (a trava deve barrar)"; apl supabase/pendentes/BLOCO4A_ROLLBACK.sql || echo "(barrado, como esperado)"
+echo; echo "### 8. Rollback sem a etapa aplicada (a trava deve barrar)"; apl supabase/rollback/20261210001915_bloco4a_pgr_sst.sql || echo "(barrado, como esperado)"
 echo; echo "### 9. Falha no meio da etapa 4B (não pode sobrar nada)"
 sed 's/^-- 3. Confere tudo/SELECT 1\/0;\n-- 3. Confere tudo/' supabase/pendentes/BLOCO4B_GHE_PCMSO.sql > $D/falha.sql; apl $D/falha.sql; echo "DEPOIS DA FALHA: $(snap)"
 } > $LOG 2>&1

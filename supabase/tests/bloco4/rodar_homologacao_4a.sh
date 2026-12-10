@@ -21,20 +21,20 @@ echo "Postgres $($P -tA -c 'show server_version') descartável, sem ligação co
 echo "Assinatura de produção do grupo 4A (09/12/2026): 57/d00e2fedb3805e5eaadf434019a17a8d"
 echo; echo "### 0. Monta o ambiente"; $P -v ON_ERROR_STOP=1 -f supabase/tests/homologacao/bloco4_ambiente.sql 2>&1 && echo ok
 echo; echo "### 1. ANTES"; S0=$(snap); echo "$S0"; mat > $D/m0.txt; cat $D/m0.txt
-echo; echo "### 2. Aplica SÓ a 4A"; apl supabase/pendentes/BLOCO4A_PGR_SST.sql && echo "aplicado sem erro"
+echo; echo "### 2. Aplica SÓ a 4A"; apl supabase/migrations/20261210001915_bloco4a_pgr_sst.sql && echo "aplicado sem erro"
 S1=$(snap); echo "$S1"
 echo; echo "### 3. DEPOIS da 4A (matriz completa)"; mat > $D/m1.txt; cat $D/m1.txt
 echo; echo "### 4. Linhas da matriz que MUDARAM (antes < / depois >)"; diff $D/m0.txt $D/m1.txt
-echo; echo "### 5. Rollback SÓ da 4A, logo em seguida"; apl supabase/pendentes/BLOCO4A_ROLLBACK.sql && echo "rollback sem erro"
+echo; echo "### 5. Rollback SÓ da 4A, logo em seguida"; apl supabase/rollback/20261210001915_bloco4a_pgr_sst.sql && echo "rollback sem erro"
 S2=$(snap); echo "$S2"
 echo; echo "### 6. Comparações"
 [ "$S0" = "$S2" ] && echo "Assinaturas após rollback = ANTES: IGUAIS" || echo "Assinaturas após rollback = ANTES: DIFERENTES"
 mat > $D/m2.txt; diff -q $D/m0.txt $D/m2.txt >/dev/null && echo "Matriz após rollback = ANTES: IGUAL (132 linhas)" || { echo "Matriz após rollback DIFERENTE:"; diff $D/m0.txt $D/m2.txt; }
 F0=$(echo "$S0" | sed 's/grupo4A=[^|]*| //'); F1=$(echo "$S1" | sed 's/grupo4A=[^|]*| //')
 [ "$F0" = "$F1" ] && echo "Depois da 4A, tudo fora do grupo (políticas, grants, funções, opções, linhas): IGUAL" || echo "Depois da 4A, algo fora do grupo MUDOU"
-echo; echo "### 7. Rollback com a 4A já desfeita (a trava deve barrar)"; apl supabase/pendentes/BLOCO4A_ROLLBACK.sql || echo "(barrado, como esperado)"
+echo; echo "### 7. Rollback com a 4A já desfeita (a trava deve barrar)"; apl supabase/rollback/20261210001915_bloco4a_pgr_sst.sql || echo "(barrado, como esperado)"
 echo; echo "### 8. Falha forçada no meio da 4A (não pode sobrar nada)"
-sed 's/^-- 3. Confere tudo/SELECT 1\/0;\n-- 3. Confere tudo/' supabase/pendentes/BLOCO4A_PGR_SST.sql > $D/falha.sql; apl $D/falha.sql; S3=$(snap)
+sed 's/^-- 3. Confere tudo/SELECT 1\/0;\n-- 3. Confere tudo/' supabase/migrations/20261210001915_bloco4a_pgr_sst.sql > $D/falha.sql; apl $D/falha.sql; S3=$(snap)
 [ "$S0" = "$S3" ] && echo "Depois da falha = ANTES: IGUAIS" || echo "Depois da falha: DIFERENTE ($S3)"
 } > $LOG 2>&1
 su postgres -s /bin/bash -c "/usr/lib/postgresql/16/bin/pg_ctl -D $D/data stop >/dev/null"
