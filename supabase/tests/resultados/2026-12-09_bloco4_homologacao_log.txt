@@ -1,0 +1,96 @@
+HOMOLOGAÇÃO LOCAL DO BLOCO 4 (A3) — 09/12/2026 23:56 UTC
+Postgres 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1) descartável, sem ligação com o Supabase. Só dados fictícios.
+Assinaturas de produção dos grupos (lidas em 09/12/2026): 4A=57/d00e2fedb3805e5eaadf434019a17a8d 4B=28/89526d4e4aae5e9eb6c127484b4103f3 4C=20/49221cb36787201c5ae2979920ccfe69 4D=39/bea8a452a8074450bd136bfe9b4eb372 4E=19/6dfaaa695f565fdf3508727c4d8185bf
+
+### 0. Monta o ambiente
+ok
+
+### 1. Estado inicial (deve ter as mesmas assinaturas de grupo de produção)
+ANTES: grupos: 4A=57/d00e2fedb3805e5eaadf434019a17a8d 4B=28/89526d4e4aae5e9eb6c127484b4103f3 4C=20/49221cb36787201c5ae2979920ccfe69 4D=39/bea8a452a8074450bd136bfe9b4eb372 4E=19/6dfaaa695f565fdf3508727c4d8185bf | principal_sem_limite=147 | grants=adbb7fd5cb5385309970e1acce717e81 | funcoes=4da25059409dd77a741d6e91cc91d8f8 | opcoes=0a134ef42eca0f2bc7f7a43ee5c88980 | linhas=342
+
+### 2. Testes ANTES
+ERROR:  RESULTADO BLOCO 4 (tudo desfeito):
+== visitante: tabelas com dado de FORA visível=0 | tabelas com a própria árvore visível=0 | fora: incluir=0 alterar=0 apagar=0 | própria: incluir=0 apagar=0 | catálogos globais: incluir=0 | perigos globais visíveis=0 catálogo CAT visível=0
+== logado sem empresa: tabelas com dado de FORA visível=0 | tabelas com a própria árvore visível=0 | fora: incluir=0 alterar=0 apagar=0 | própria: incluir=0 apagar=0 | catálogos globais: incluir=0 | perigos globais visíveis=1 catálogo CAT visível=1
+== principal da M: tabelas com dado de FORA visível=62 | tabelas com a própria árvore visível=63 | fora: incluir=60 alterar=47 apagar=45 | própria: incluir=61 apagar=46 | catálogos globais: incluir=4 | cat_anexos cat_comunicacoes cat_historico cat_numeracao cat_testemunhas | perigos globais visíveis=1 catálogo CAT visível=1
+== principal da Y: tabelas com dado de FORA visível=62 | tabelas com a própria árvore visível=63 | fora: incluir=60 alterar=47 apagar=45 | própria: incluir=61 apagar=46 | catálogos globais: incluir=4 | cat_anexos cat_comunicacoes cat_historico cat_numeracao cat_testemunhas | perigos globais visíveis=1 catálogo CAT visível=1
+== comum da M: tabelas com dado de FORA visível=0 | tabelas com a própria árvore visível=63 | fora: incluir=0 alterar=0 apagar=0 | própria: incluir=60 apagar=41 | catálogos globais: incluir=0 | perigos globais visíveis=1 catálogo CAT visível=1
+== comum da F (filial): tabelas com dado de FORA visível=0 | tabelas com a própria árvore visível=63 | fora: incluir=0 alterar=0 apagar=0 | própria: incluir=60 apagar=41 | catálogos globais: incluir=0 | perigos globais visíveis=1 catálogo CAT visível=1
+== campo da Z com contrato da Y: tabelas com dado de FORA visível=0 | tabelas com a própria árvore visível=63 | fora: incluir=1 alterar=2 apagar=0 | própria: incluir=60 apagar=41 | catálogos globais: incluir=0 | perigos globais visíveis=1 catálogo CAT visível=1
+== funcionário da Y (CAT): tabelas com dado de FORA visível=0 | tabelas com a própria árvore visível=0 | fora: incluir=0 alterar=0 apagar=0 | própria: incluir=0 apagar=0 | catálogos globais: incluir=0 | perigos globais visíveis=1 catálogo CAT visível=1
+== super admin: tabelas com dado de FORA visível=63 | tabelas com a própria árvore visível=63 | fora: incluir=61 alterar=48 apagar=46 | própria: incluir=61 apagar=46 | catálogos globais: incluir=4 | cat_anexos cat_comunicacoes cat_historico cat_numeracao cat_testemunhas | perigos globais visíveis=1 catálogo CAT visível=1
+== service_role: tabelas com dado de FORA visível=63 | tabelas com a própria árvore visível=0 | fora: incluir=63 alterar=63 apagar=63 | própria: incluir=0 apagar=0 | catálogos globais: incluir=4 | cat_anexos cat_comunicacoes cat_historico cat_numeracao cat_testemunhas | perigos globais visíveis=1 catálogo CAT visível=1
+
+### 3. Aplica BLOCO4A_PGR_SST
+aplicado sem erro
+DEPOIS DE 4A_PGR_SST: grupos: 4A=57/b2516f5cb1c8f1b8fff3d4109335338f 4B=28/89526d4e4aae5e9eb6c127484b4103f3 4C=20/49221cb36787201c5ae2979920ccfe69 4D=39/bea8a452a8074450bd136bfe9b4eb372 4E=19/6dfaaa695f565fdf3508727c4d8185bf | principal_sem_limite=90 | grants=adbb7fd5cb5385309970e1acce717e81 | funcoes=4da25059409dd77a741d6e91cc91d8f8 | opcoes=0a134ef42eca0f2bc7f7a43ee5c88980 | linhas=342
+
+### 3. Aplica BLOCO4B_GHE_PCMSO
+aplicado sem erro
+DEPOIS DE 4B_GHE_PCMSO: grupos: 4A=57/b2516f5cb1c8f1b8fff3d4109335338f 4B=28/370f13a381efa3443dc28f2f7edd4095 4C=20/49221cb36787201c5ae2979920ccfe69 4D=39/bea8a452a8074450bd136bfe9b4eb372 4E=19/6dfaaa695f565fdf3508727c4d8185bf | principal_sem_limite=62 | grants=adbb7fd5cb5385309970e1acce717e81 | funcoes=4da25059409dd77a741d6e91cc91d8f8 | opcoes=0a134ef42eca0f2bc7f7a43ee5c88980 | linhas=342
+
+### 3. Aplica BLOCO4C_PPP_OS_SST
+aplicado sem erro
+DEPOIS DE 4C_PPP_OS_SST: grupos: 4A=57/b2516f5cb1c8f1b8fff3d4109335338f 4B=28/370f13a381efa3443dc28f2f7edd4095 4C=20/5c21c9e49a544f955f0de1d69afba756 4D=39/bea8a452a8074450bd136bfe9b4eb372 4E=19/6dfaaa695f565fdf3508727c4d8185bf | principal_sem_limite=42 | grants=adbb7fd5cb5385309970e1acce717e81 | funcoes=4da25059409dd77a741d6e91cc91d8f8 | opcoes=0a134ef42eca0f2bc7f7a43ee5c88980 | linhas=342
+
+### 3. Aplica BLOCO4D_ESOCIAL_CAT
+aplicado sem erro
+DEPOIS DE 4D_ESOCIAL_CAT: grupos: 4A=57/b2516f5cb1c8f1b8fff3d4109335338f 4B=28/370f13a381efa3443dc28f2f7edd4095 4C=20/5c21c9e49a544f955f0de1d69afba756 4D=39/9dd08b32e4e0677cbb2e13eb778d4357 4E=19/6dfaaa695f565fdf3508727c4d8185bf | principal_sem_limite=9 | grants=adbb7fd5cb5385309970e1acce717e81 | funcoes=4da25059409dd77a741d6e91cc91d8f8 | opcoes=0a134ef42eca0f2bc7f7a43ee5c88980 | linhas=342
+
+### 3. Aplica BLOCO4E_ESTOQUE_CURSOS
+aplicado sem erro
+DEPOIS DE 4E_ESTOQUE_CURSOS: grupos: 4A=57/b2516f5cb1c8f1b8fff3d4109335338f 4B=28/370f13a381efa3443dc28f2f7edd4095 4C=20/5c21c9e49a544f955f0de1d69afba756 4D=39/9dd08b32e4e0677cbb2e13eb778d4357 4E=19/9d8dbf1547454f6fc5d27eb231f61450 | principal_sem_limite=0 | grants=adbb7fd5cb5385309970e1acce717e81 | funcoes=4da25059409dd77a741d6e91cc91d8f8 | opcoes=0a134ef42eca0f2bc7f7a43ee5c88980 | linhas=342
+
+### 4. Testes DEPOIS das 5 etapas
+ERROR:  RESULTADO BLOCO 4 (tudo desfeito):
+== visitante: tabelas com dado de FORA visível=0 | tabelas com a própria árvore visível=0 | fora: incluir=0 alterar=0 apagar=0 | própria: incluir=0 apagar=0 | catálogos globais: incluir=0 | perigos globais visíveis=0 catálogo CAT visível=0
+== logado sem empresa: tabelas com dado de FORA visível=0 | tabelas com a própria árvore visível=0 | fora: incluir=0 alterar=0 apagar=0 | própria: incluir=0 apagar=0 | catálogos globais: incluir=0 | perigos globais visíveis=1 catálogo CAT visível=1
+== principal da M: tabelas com dado de FORA visível=0 | tabelas com a própria árvore visível=63 | fora: incluir=0 alterar=0 apagar=0 | própria: incluir=61 apagar=46 | catálogos globais: incluir=0 | perigos globais visíveis=1 catálogo CAT visível=1
+== principal da Y: tabelas com dado de FORA visível=0 | tabelas com a própria árvore visível=63 | fora: incluir=0 alterar=0 apagar=0 | própria: incluir=61 apagar=46 | catálogos globais: incluir=0 | perigos globais visíveis=1 catálogo CAT visível=1
+== comum da M: tabelas com dado de FORA visível=0 | tabelas com a própria árvore visível=63 | fora: incluir=0 alterar=0 apagar=0 | própria: incluir=60 apagar=41 | catálogos globais: incluir=0 | perigos globais visíveis=1 catálogo CAT visível=1
+== comum da F (filial): tabelas com dado de FORA visível=0 | tabelas com a própria árvore visível=63 | fora: incluir=0 alterar=0 apagar=0 | própria: incluir=60 apagar=41 | catálogos globais: incluir=0 | perigos globais visíveis=1 catálogo CAT visível=1
+== campo da Z com contrato da Y: tabelas com dado de FORA visível=0 | tabelas com a própria árvore visível=63 | fora: incluir=1 alterar=2 apagar=0 | própria: incluir=60 apagar=41 | catálogos globais: incluir=0 | perigos globais visíveis=1 catálogo CAT visível=1
+== funcionário da Y (CAT): tabelas com dado de FORA visível=0 | tabelas com a própria árvore visível=0 | fora: incluir=0 alterar=0 apagar=0 | própria: incluir=0 apagar=0 | catálogos globais: incluir=0 | perigos globais visíveis=1 catálogo CAT visível=1
+== super admin: tabelas com dado de FORA visível=63 | tabelas com a própria árvore visível=63 | fora: incluir=61 alterar=48 apagar=46 | própria: incluir=61 apagar=46 | catálogos globais: incluir=4 | cat_anexos cat_comunicacoes cat_historico cat_numeracao cat_testemunhas | perigos globais visíveis=1 catálogo CAT visível=1
+== service_role: tabelas com dado de FORA visível=63 | tabelas com a própria árvore visível=0 | fora: incluir=63 alterar=63 apagar=63 | própria: incluir=0 apagar=0 | catálogos globais: incluir=4 | cat_anexos cat_comunicacoes cat_historico cat_numeracao cat_testemunhas | perigos globais visíveis=1 catálogo CAT visível=1
+
+### 5. Segunda aplicação da 4A (a trava deve barrar)
+ERROR:  Políticas do grupo 4A mudaram desde a auditoria. Nada foi alterado.
+(barrada, como esperado)
+
+### 6. Rollback 4E
+rollback sem erro
+
+### 6. Rollback 4D
+rollback sem erro
+
+### 6. Rollback 4C
+rollback sem erro
+
+### 6. Rollback 4B
+rollback sem erro
+
+### 6. Rollback 4A
+rollback sem erro
+APÓS ROLLBACK: grupos: 4A=57/d00e2fedb3805e5eaadf434019a17a8d 4B=28/89526d4e4aae5e9eb6c127484b4103f3 4C=20/49221cb36787201c5ae2979920ccfe69 4D=39/bea8a452a8074450bd136bfe9b4eb372 4E=19/6dfaaa695f565fdf3508727c4d8185bf | principal_sem_limite=147 | grants=adbb7fd5cb5385309970e1acce717e81 | funcoes=4da25059409dd77a741d6e91cc91d8f8 | opcoes=0a134ef42eca0f2bc7f7a43ee5c88980 | linhas=342
+
+### 7. Testes APÓS o rollback (devem repetir o passo 2)
+ERROR:  RESULTADO BLOCO 4 (tudo desfeito):
+== visitante: tabelas com dado de FORA visível=0 | tabelas com a própria árvore visível=0 | fora: incluir=0 alterar=0 apagar=0 | própria: incluir=0 apagar=0 | catálogos globais: incluir=0 | perigos globais visíveis=0 catálogo CAT visível=0
+== logado sem empresa: tabelas com dado de FORA visível=0 | tabelas com a própria árvore visível=0 | fora: incluir=0 alterar=0 apagar=0 | própria: incluir=0 apagar=0 | catálogos globais: incluir=0 | perigos globais visíveis=1 catálogo CAT visível=1
+== principal da M: tabelas com dado de FORA visível=62 | tabelas com a própria árvore visível=63 | fora: incluir=60 alterar=47 apagar=45 | própria: incluir=61 apagar=46 | catálogos globais: incluir=4 | cat_anexos cat_comunicacoes cat_historico cat_numeracao cat_testemunhas | perigos globais visíveis=1 catálogo CAT visível=1
+== principal da Y: tabelas com dado de FORA visível=62 | tabelas com a própria árvore visível=63 | fora: incluir=60 alterar=47 apagar=45 | própria: incluir=61 apagar=46 | catálogos globais: incluir=4 | cat_anexos cat_comunicacoes cat_historico cat_numeracao cat_testemunhas | perigos globais visíveis=1 catálogo CAT visível=1
+== comum da M: tabelas com dado de FORA visível=0 | tabelas com a própria árvore visível=63 | fora: incluir=0 alterar=0 apagar=0 | própria: incluir=60 apagar=41 | catálogos globais: incluir=0 | perigos globais visíveis=1 catálogo CAT visível=1
+== comum da F (filial): tabelas com dado de FORA visível=0 | tabelas com a própria árvore visível=63 | fora: incluir=0 alterar=0 apagar=0 | própria: incluir=60 apagar=41 | catálogos globais: incluir=0 | perigos globais visíveis=1 catálogo CAT visível=1
+== campo da Z com contrato da Y: tabelas com dado de FORA visível=0 | tabelas com a própria árvore visível=63 | fora: incluir=1 alterar=2 apagar=0 | própria: incluir=60 apagar=41 | catálogos globais: incluir=0 | perigos globais visíveis=1 catálogo CAT visível=1
+== funcionário da Y (CAT): tabelas com dado de FORA visível=0 | tabelas com a própria árvore visível=0 | fora: incluir=0 alterar=0 apagar=0 | própria: incluir=0 apagar=0 | catálogos globais: incluir=0 | perigos globais visíveis=1 catálogo CAT visível=1
+== super admin: tabelas com dado de FORA visível=63 | tabelas com a própria árvore visível=63 | fora: incluir=61 alterar=48 apagar=46 | própria: incluir=61 apagar=46 | catálogos globais: incluir=4 | cat_anexos cat_comunicacoes cat_historico cat_numeracao cat_testemunhas | perigos globais visíveis=1 catálogo CAT visível=1
+== service_role: tabelas com dado de FORA visível=63 | tabelas com a própria árvore visível=0 | fora: incluir=63 alterar=63 apagar=63 | própria: incluir=0 apagar=0 | catálogos globais: incluir=4 | cat_anexos cat_comunicacoes cat_historico cat_numeracao cat_testemunhas | perigos globais visíveis=1 catálogo CAT visível=1
+
+### 8. Rollback sem a etapa aplicada (a trava deve barrar)
+ERROR:  Rollback 4A: 0 de 57 políticas no estado esperado. Nada foi alterado.
+(barrado, como esperado)
+
+### 9. Falha no meio da etapa 4B (não pode sobrar nada)
+ERROR:  division by zero
+DEPOIS DA FALHA: grupos: 4A=57/d00e2fedb3805e5eaadf434019a17a8d 4B=28/89526d4e4aae5e9eb6c127484b4103f3 4C=20/49221cb36787201c5ae2979920ccfe69 4D=39/bea8a452a8074450bd136bfe9b4eb372 4E=19/6dfaaa695f565fdf3508727c4d8185bf | principal_sem_limite=147 | grants=adbb7fd5cb5385309970e1acce717e81 | funcoes=4da25059409dd77a741d6e91cc91d8f8 | opcoes=0a134ef42eca0f2bc7f7a43ee5c88980 | linhas=342

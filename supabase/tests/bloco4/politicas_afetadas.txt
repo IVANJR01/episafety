@@ -1,0 +1,158 @@
+# Bloco 4 (A3) — as 147 políticas, em 67 tabelas, em que o "usuário principal"
+# passa sem limite de empresa. Extraído de produção em 09/12/2026 (somente leitura).
+# tabela|política|comando|papéis|classe USING|classe WITH CHECK|tem empresa_id
+# Classes:
+#   P1 = (is_super_admin(auth.uid()) OR is_principal(auth.uid()) OR is_in_user_company_tree(auth.uid(), empresa_id))
+#   P2 = (is_super_admin(auth.uid()) OR is_principal(auth.uid()))
+#   P3 = ((empresa_id IS NOT NULL) AND (is_super_admin(auth.uid()) OR is_principal(auth.uid()) OR is_in_user_company_tree(auth.uid(), empresa_id)))
+#   P4 = ((empresa_id IS NULL) OR is_super_admin(auth.uid()) OR is_principal(auth.uid()) OR is_in_user_company_tree(auth.uid(), empresa_id))
+#   G1 = ((empresa_id IS NULL) AND is_principal(auth.uid()))
+#   S  = expressão especial (estoque/conferência, histórico de inventário, CAT do próprio funcionário)
+#   -  = sem expressão
+cat_agentes_causadores|cat_age_admin_write|ALL|authenticated|P2|P2|false
+cat_anexos|cat_anx_scope_all|ALL|authenticated|P1|P1|true
+cat_comunicacoes|cat_delete_principal|DELETE|authenticated|P2|-|true
+cat_comunicacoes|cat_insert_scope|INSERT|authenticated|-|P1|true
+cat_comunicacoes|cat_select_scope|SELECT|authenticated|S|-|true
+cat_comunicacoes|cat_update_scope|UPDATE|authenticated|P1|P1|true
+cat_historico|cat_hist_insert_scope|INSERT|authenticated|-|P1|true
+cat_historico|cat_hist_select_scope|SELECT|authenticated|P1|-|true
+cat_naturezas_lesao|cat_nat_admin_write|ALL|authenticated|P2|P2|false
+cat_numeracao|cat_num_select_scope|SELECT|authenticated|P1|-|true
+cat_partes_atingidas|cat_par_admin_write|ALL|authenticated|P2|P2|false
+cat_situacoes_geradoras|cat_sit_admin_write|ALL|authenticated|P2|P2|false
+cat_testemunhas|cat_test_scope_all|ALL|authenticated|P1|P1|true
+conferencia_itens|Users can insert conference items|INSERT|public|-|S|true
+conferencia_itens|Users can update conference items|UPDATE|public|S|-|true
+conferencia_itens|Users can view conference items|SELECT|public|S|-|true
+conferencias_estoque|Users can insert conferences|INSERT|public|-|S|true
+conferencias_estoque|Users can update conferences|UPDATE|public|S|-|true
+conferencias_estoque|Users can view conferences in their company tree|SELECT|public|S|-|true
+cursos_documentos|Principal delete global cursos_documentos|DELETE|authenticated|G1|-|true
+cursos_documentos|Principal update global cursos_documentos|UPDATE|authenticated|G1|-|true
+esocial_config|esocial_config select scoped|SELECT|authenticated|P1|-|true
+esocial_config|esocial_config write super/principal only|ALL|authenticated|P2|P2|true
+esocial_eventos_historico|esocial_hist insert scoped|INSERT|authenticated|-|P1|true
+esocial_eventos_historico|esocial_hist select scoped|SELECT|authenticated|P1|-|true
+esocial_eventos_s2210|esocial_evt delete super/principal only|DELETE|authenticated|P2|-|true
+esocial_eventos_s2210|esocial_evt insert scoped|INSERT|authenticated|-|P1|true
+esocial_eventos_s2210|esocial_evt select scoped|SELECT|authenticated|P1|-|true
+esocial_eventos_s2210|esocial_evt update scoped|UPDATE|authenticated|P1|P1|true
+esocial_eventos_s2240|s2240_evt_mut|ALL|authenticated|P1|P1|true
+esocial_eventos_s2240|s2240_evt_select|SELECT|authenticated|P1|-|true
+esocial_retorno_ocorrencias|esocial_occ insert scoped|INSERT|authenticated|-|P1|true
+esocial_retorno_ocorrencias|esocial_occ select scoped|SELECT|authenticated|P1|-|true
+esocial_s2240_agentes|s2240_ag_all|ALL|authenticated|P1|P1|true
+esocial_s2240_epi|s2240_epi_all|ALL|authenticated|P1|P1|true
+esocial_s2240_historico|s2240_hist_insert|INSERT|authenticated|-|P1|true
+esocial_s2240_historico|s2240_hist_select|SELECT|authenticated|P1|-|true
+esocial_s2240_mapeamentos|s2240_map_all|ALL|authenticated|P1|P1|true
+esocial_s2240_ocorrencias|s2240_ocor_insert|INSERT|authenticated|-|P1|true
+esocial_s2240_ocorrencias|s2240_ocor_select|SELECT|authenticated|P1|-|true
+esocial_s2240_transmissoes|s2240_tx_all|ALL|authenticated|P1|P1|true
+ghe_exames|ghe_exames_delete|DELETE|authenticated|P1|-|true
+ghe_exames|ghe_exames_insert|INSERT|authenticated|-|P1|true
+ghe_exames|ghe_exames_select|SELECT|authenticated|P1|-|true
+ghe_exames|ghe_exames_update|UPDATE|authenticated|P1|-|true
+ghe_funcoes|ghe_funcoes_delete|DELETE|authenticated|P1|-|true
+ghe_funcoes|ghe_funcoes_insert|INSERT|authenticated|-|P1|true
+ghe_funcoes|ghe_funcoes_select|SELECT|authenticated|P1|-|true
+ghe_funcoes|ghe_funcoes_update|UPDATE|authenticated|P1|-|true
+ghe_ges|Users can manage their company ghes|ALL|authenticated|P1|P1|true
+ghe_ges|ghe_ges_delete|DELETE|authenticated|P1|-|true
+ghe_ges|ghe_ges_insert|INSERT|authenticated|-|P1|true
+ghe_ges|ghe_ges_select|SELECT|authenticated|P1|-|true
+ghe_ges|ghe_ges_update|UPDATE|authenticated|P1|-|true
+ghe_riscos|ghe_riscos_delete|DELETE|authenticated|P1|-|true
+ghe_riscos|ghe_riscos_insert|INSERT|authenticated|-|P1|true
+ghe_riscos|ghe_riscos_select|SELECT|authenticated|P1|-|true
+ghe_riscos|ghe_riscos_update|UPDATE|authenticated|P1|-|true
+ghe_setores|ghe_setores_delete|DELETE|public|P1|-|true
+ghe_setores|ghe_setores_insert|INSERT|public|-|P1|true
+ghe_setores|ghe_setores_select|SELECT|public|P1|-|true
+ghe_setores|ghe_setores_update|UPDATE|public|P1|-|true
+historico_inventario|Users can view inventory history|SELECT|authenticated|S|-|true
+ordens_servico_sst|os_sst_delete|DELETE|authenticated|P2|-|true
+ordens_servico_sst|os_sst_insert|INSERT|authenticated|-|P1|true
+ordens_servico_sst|os_sst_select|SELECT|authenticated|P1|-|true
+ordens_servico_sst|os_sst_update|UPDATE|authenticated|P1|-|true
+ordens_servico_sst_assinaturas|os_sst_ass_all|ALL|authenticated|P1|P1|true
+ordens_servico_sst_pdf_versoes|os_sst_pdf_insert|INSERT|authenticated|-|P1|true
+ordens_servico_sst_pdf_versoes|os_sst_pdf_select|SELECT|authenticated|P1|-|true
+pcmso|pcmso_company_delete|DELETE|authenticated|P1|-|true
+pcmso|pcmso_company_insert|INSERT|authenticated|-|P1|true
+pcmso|pcmso_company_select|SELECT|authenticated|P1|-|true
+pcmso|pcmso_company_update|UPDATE|authenticated|P1|-|true
+pcmso_cronograma_acoes|pcmso_cronograma_acoes_all|ALL|authenticated|P1|P1|true
+pcmso_documentos|pcmso_documentos_all|ALL|authenticated|P1|P1|true
+pcmso_revisoes|pcmso_revisoes_all|ALL|authenticated|P1|P1|true
+pgr_acao_eficacia|pgr_acao_eficacia_all|ALL|authenticated|P1|P1|true
+pgr_acao_evidencias|pgr_evid_delete_tenant|DELETE|authenticated|P1|-|true
+pgr_acao_evidencias|pgr_evid_insert_tenant|INSERT|authenticated|-|P1|true
+pgr_acao_evidencias|pgr_evid_select_tenant|SELECT|authenticated|P1|-|true
+pgr_acao_evidencias|pgr_evid_update_tenant|UPDATE|authenticated|P1|-|true
+pgr_acao_historico|pgr_acao_hist_insert|INSERT|authenticated|-|P1|true
+pgr_acao_historico|pgr_acao_hist_select|SELECT|authenticated|P1|-|true
+pgr_acao_marcos|pgr_acao_marcos_all|ALL|authenticated|P1|P1|true
+pgr_acao_riscos|pgr_acao_riscos_all|ALL|authenticated|P1|P1|true
+pgr_acoes|pgr_acao_delete|DELETE|authenticated|P1|-|true
+pgr_acoes|pgr_acao_insert|INSERT|authenticated|-|P1|true
+pgr_acoes|pgr_acao_select|SELECT|authenticated|P1|-|true
+pgr_acoes|pgr_acao_update|UPDATE|authenticated|P1|-|true
+pgr_aprovacoes|pgr_aprovacoes_all|ALL|authenticated|P1|P1|true
+pgr_assinaturas|pgr_ass_insert|INSERT|authenticated|-|P1|true
+pgr_assinaturas|pgr_ass_select|SELECT|authenticated|P1|-|true
+pgr_avaliacao_medicoes|pgr_med_delete|DELETE|authenticated|P1|-|true
+pgr_avaliacao_medicoes|pgr_med_insert|INSERT|authenticated|-|P1|true
+pgr_avaliacao_medicoes|pgr_med_select|SELECT|authenticated|P1|-|true
+pgr_avaliacao_medicoes|pgr_med_update|UPDATE|authenticated|P1|-|true
+pgr_cenario_riscos|pgr_cenario_riscos_all|ALL|authenticated|P1|P1|true
+pgr_cenarios_emergencia|pgr_cenarios_emergencia_all|ALL|authenticated|P1|P1|true
+pgr_documentos|pgr_doc_delete|DELETE|authenticated|P2|-|true
+pgr_documentos|pgr_doc_insert|INSERT|authenticated|-|P1|true
+pgr_documentos|pgr_doc_select|SELECT|authenticated|P1|-|true
+pgr_documentos|pgr_doc_update|UPDATE|authenticated|P1|-|true
+pgr_gatilhos_revisao|pgr_gatilhos_revisao_all|ALL|authenticated|P1|P1|true
+pgr_inventario_itens|pgr_inv_delete|DELETE|authenticated|P1|-|true
+pgr_inventario_itens|pgr_inv_insert|INSERT|authenticated|-|P1|true
+pgr_inventario_itens|pgr_inv_select|SELECT|authenticated|P1|-|true
+pgr_inventario_itens|pgr_inv_update|UPDATE|authenticated|P1|-|true
+pgr_levantamento_preliminar|pgr_lev_delete|DELETE|authenticated|P1|-|true
+pgr_levantamento_preliminar|pgr_lev_insert|INSERT|authenticated|-|P1|true
+pgr_levantamento_preliminar|pgr_lev_select|SELECT|authenticated|P1|-|true
+pgr_levantamento_preliminar|pgr_lev_update|UPDATE|authenticated|P1|-|true
+pgr_pdf_versoes|pgr_pdfv_insert|INSERT|authenticated|-|P1|true
+pgr_pdf_versoes|pgr_pdfv_select|SELECT|authenticated|P1|-|true
+pgr_perigos_catalogo|pgr_perigos_delete|DELETE|authenticated|P3|-|true
+pgr_perigos_catalogo|pgr_perigos_insert|INSERT|authenticated|-|P3|true
+pgr_perigos_catalogo|pgr_perigos_select|SELECT|authenticated|P4|-|true
+pgr_perigos_catalogo|pgr_perigos_update|UPDATE|authenticated|P3|-|true
+pgr_responsaveis|pgr_resp_delete|DELETE|authenticated|P1|-|true
+pgr_responsaveis|pgr_resp_insert|INSERT|authenticated|-|P1|true
+pgr_responsaveis|pgr_resp_select|SELECT|authenticated|P1|-|true
+pgr_responsaveis|pgr_resp_update|UPDATE|authenticated|P1|-|true
+pgr_revisoes|pgr_rev_insert|INSERT|authenticated|-|P1|true
+pgr_revisoes|pgr_rev_select|SELECT|authenticated|P1|-|true
+pgr_risco_controles|pgr_ctrl_delete|DELETE|authenticated|P1|-|true
+pgr_risco_controles|pgr_ctrl_insert|INSERT|authenticated|-|P1|true
+pgr_risco_controles|pgr_ctrl_select|SELECT|authenticated|P1|-|true
+pgr_risco_controles|pgr_ctrl_update|UPDATE|authenticated|P1|-|true
+pgr_textos|pgr_textos delete|DELETE|authenticated|P1|-|true
+pgr_textos|pgr_textos insert|INSERT|authenticated|-|P1|true
+pgr_textos|pgr_textos select|SELECT|authenticated|P1|-|true
+pgr_textos|pgr_textos update|UPDATE|authenticated|P1|P1|true
+ppp_assinaturas|ppp_assin_insert|INSERT|authenticated|-|P1|true
+ppp_assinaturas|ppp_assin_select|SELECT|authenticated|P1|-|true
+ppp_documentos|ppp_doc_mut|ALL|authenticated|P1|P1|true
+ppp_documentos|ppp_doc_select|SELECT|authenticated|P1|-|true
+ppp_exames_referenciados|ppp_exa_all|ALL|authenticated|P1|P1|true
+ppp_exposicoes|ppp_exp_all|ALL|authenticated|P1|P1|true
+ppp_pdf_versoes|ppp_pdfv_insert|INSERT|authenticated|-|P1|true
+ppp_pdf_versoes|ppp_pdfv_select|SELECT|authenticated|P1|-|true
+ppp_periodos|ppp_per_all|ALL|authenticated|P1|P1|true
+ppp_responsaveis_ambientais|ppp_rta_all|ALL|authenticated|P1|P1|true
+ppp_responsaveis_medicos|ppp_rtm_all|ALL|authenticated|P1|P1|true
+ppp_revisoes|ppp_rev_insert|INSERT|authenticated|-|P1|true
+ppp_revisoes|ppp_rev_select|SELECT|authenticated|P1|-|true
+sst_matriz_metodos|sst_matriz_metodo_select|SELECT|authenticated|P4|-|true
+sst_matriz_metodos|sst_matriz_metodo_write|ALL|authenticated|P3|P3|true
