@@ -20,8 +20,8 @@ há a chave pública, que lê e grava linhas mas não altera estrutura).
 ### Pendências da movimentação de EPI (antes de qualquer autorização de produção)
 
 1. Estoque da empresa na devolução (decisão de negócio a formalizar).
-2. Aposentadoria da tela antiga, que ainda grava direto nas tabelas, e ordem de publicação coordenada. Inventário e proposta em avaliação: `MOVIMENTACAO_EPI_TELA_ANTIGA_INVENTARIO.md`.
-3. Permissões de `has_permission` para `PUBLIC`/`anon` (pendência de segurança independente).
+2. Aposentadoria da tela antiga, que ainda grava direto nas tabelas, e ordem de publicação coordenada. Inventário aprovado como base (11/12/2026), com os ajustes A–D incorporados: `MOVIMENTACAO_EPI_TELA_ANTIGA_INVENTARIO.md`. Aposentadoria não autorizada.
+3. Permissões de `has_permission` para `PUBLIC`/`anon` (pendência de segurança independente). Avaliação e SQL propostos (não executados): `HAS_PERMISSION_AVALIACAO.md`.
 4. Plano de correção para frente, já que o rollback fica bloqueado depois que houver movimentações. Proposta aprovada com ajustes (11/12/2026), ajustes A–D incorporados: `MOVIMENTACAO_EPI_PLANO_CORRECAO_PARA_FRENTE.md`.
 5. Verificação de possíveis estoques duplicados em produção. Lida em 11/12/2026: nenhuma duplicidade por contrato + EPI (há índice único); 2 grupos (5 linhas) de EPIs diferentes com o mesmo CA no mesmo contrato: **bloqueio de liberação** (L1), a tratar antes da migration. Evidências: `2026-12-11_pendencia1_estoques_duplicados_producao.txt` e `2026-12-11_pendencia1b_grupos_por_ca_producao.txt`.
 6. Histórico agrupado pelo gatilho de inclusão, que ainda pode registrar duas linhas iguais numa única entrada.
