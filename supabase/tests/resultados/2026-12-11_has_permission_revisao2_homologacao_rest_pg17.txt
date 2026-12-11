@@ -1,0 +1,261 @@
+HOMOLOGAÇÃO LOCAL PELA API REST — pendência 4, revisão 2 — 11/12/2026 15:31 UTC
+PostgREST: PostgREST 12.2.3 (binário oficial do GitHub, v12.2.3 linux-static-x64, tar.xz sha256 9f71269e61ac3a940281e93ff415760f5957e430e475ba4c3889f3ede7d5527c)
+Postgres: 17.6 (pacote npm @embedded-postgres/linux-x64@17.6.0-beta.15), descartável, só dados fictícios.
+Ambiente: movimentacao_epi_ambiente.sql + ambiente_aso.sql + cenario_misto_producao.sql (permissões da leitura 8.4).
+Credenciais: segredo JWT aleatório gerado nesta execução; nenhum projeto Supabase acessado.
+Correção: f4ebdc931506204c0c34142f011484810150c425eb5a0312b1840f6ec2b84f86  Reversão: d90854da9029e3c54ec9637756433039a4606f3cebb6d07d161e47230d396583
+
+### 1. ANTES (estado de produção)
+anon | aso_exames = HTTP 200 | 0 linhas
+anon | aso_riscos do ASO M1 (como o PDF do ASO) = HTTP 200 | 0 linhas
+anon | asos = HTTP 200 | 0 linhas
+anon | asos com aso_exames embutido (como o relatório do PCMSO) = HTTP 200 | 0 linhas
+anon | asos com exames e riscos embutidos = HTTP 200 | 0 linhas
+anon | aso_exames com asos embutido = HTTP 200 | 0 linhas
+anon | funcionarios = HTTP 200 | 0 linhas
+anon | rpc has_permission (pergunta sobre rh.m) = HTTP 200 | true
+rh.m | aso_exames = HTTP 200 | 2 linhas
+rh.m | aso_riscos do ASO M1 (como o PDF do ASO) = HTTP 200 | 1 linhas
+rh.m | asos = HTTP 200 | 1 linhas
+rh.m | asos com aso_exames embutido (como o relatório do PCMSO) = HTTP 200 | 1 linhas (+2 embutidas)
+rh.m | asos com exames e riscos embutidos = HTTP 200 | 1 linhas (+3 embutidas)
+rh.m | aso_exames com asos embutido = HTTP 200 | 2 linhas
+rh.m | funcionarios = HTTP 200 | 3 linhas
+rh.m | rpc has_permission (pergunta sobre rh.m) = HTTP 200 | true
+principal.m | aso_exames = HTTP 200 | 4 linhas
+principal.m | aso_riscos do ASO M1 (como o PDF do ASO) = HTTP 200 | 1 linhas
+principal.m | asos = HTTP 200 | 2 linhas
+principal.m | asos com aso_exames embutido (como o relatório do PCMSO) = HTTP 200 | 2 linhas (+4 embutidas)
+principal.m | asos com exames e riscos embutidos = HTTP 200 | 2 linhas (+6 embutidas)
+principal.m | aso_exames com asos embutido = HTTP 200 | 4 linhas
+principal.m | funcionarios = HTTP 200 | 3 linhas
+principal.m | rpc has_permission (pergunta sobre rh.m) = HTTP 200 | true
+aso.m | aso_exames = HTTP 200 | 4 linhas
+aso.m | aso_riscos do ASO M1 (como o PDF do ASO) = HTTP 200 | 1 linhas
+aso.m | asos = HTTP 200 | 2 linhas
+aso.m | asos com aso_exames embutido (como o relatório do PCMSO) = HTTP 200 | 2 linhas (+4 embutidas)
+aso.m | asos com exames e riscos embutidos = HTTP 200 | 2 linhas (+6 embutidas)
+aso.m | aso_exames com asos embutido = HTTP 200 | 4 linhas
+aso.m | funcionarios = HTTP 200 | 3 linhas
+aso.m | rpc has_permission (pergunta sobre rh.m) = HTTP 200 | true
+tecnico.m | aso_exames = HTTP 200 | 0 linhas
+tecnico.m | aso_riscos do ASO M1 (como o PDF do ASO) = HTTP 200 | 0 linhas
+tecnico.m | asos = HTTP 200 | 0 linhas
+tecnico.m | asos com aso_exames embutido (como o relatório do PCMSO) = HTTP 200 | 0 linhas
+tecnico.m | asos com exames e riscos embutidos = HTTP 200 | 0 linhas
+tecnico.m | aso_exames com asos embutido = HTTP 200 | 0 linhas
+tecnico.m | funcionarios = HTTP 200 | 3 linhas
+tecnico.m | rpc has_permission (pergunta sobre rh.m) = HTTP 200 | true
+principal.y | aso_exames = HTTP 200 | 2 linhas
+principal.y | aso_riscos do ASO M1 (como o PDF do ASO) = HTTP 200 | 0 linhas
+principal.y | asos = HTTP 200 | 1 linhas
+principal.y | asos com aso_exames embutido (como o relatório do PCMSO) = HTTP 200 | 1 linhas (+2 embutidas)
+principal.y | asos com exames e riscos embutidos = HTTP 200 | 1 linhas (+3 embutidas)
+principal.y | aso_exames com asos embutido = HTTP 200 | 2 linhas
+principal.y | funcionarios = HTTP 200 | 1 linhas
+principal.y | rpc has_permission (pergunta sobre rh.m) = HTTP 200 | true
+rh.inativo | aso_exames = HTTP 200 | 0 linhas
+rh.inativo | aso_riscos do ASO M1 (como o PDF do ASO) = HTTP 200 | 0 linhas
+rh.inativo | asos = HTTP 200 | 0 linhas
+rh.inativo | asos com aso_exames embutido (como o relatório do PCMSO) = HTTP 200 | 0 linhas
+rh.inativo | asos com exames e riscos embutidos = HTTP 200 | 0 linhas
+rh.inativo | aso_exames com asos embutido = HTTP 200 | 0 linhas
+rh.inativo | funcionarios = HTTP 200 | 3 linhas
+rh.inativo | rpc has_permission (pergunta sobre rh.m) = HTTP 200 | true
+super | aso_exames = HTTP 200 | 0 linhas
+super | aso_riscos do ASO M1 (como o PDF do ASO) = HTTP 200 | 0 linhas
+super | asos = HTTP 200 | 0 linhas
+super | asos com aso_exames embutido (como o relatório do PCMSO) = HTTP 200 | 0 linhas
+super | asos com exames e riscos embutidos = HTTP 200 | 0 linhas
+super | aso_exames com asos embutido = HTTP 200 | 0 linhas
+super | funcionarios = HTTP 200 | 6 linhas
+super | rpc has_permission (pergunta sobre rh.m) = HTTP 200 | true
+service_role | aso_exames = HTTP 200 | 6 linhas
+service_role | aso_riscos do ASO M1 (como o PDF do ASO) = HTTP 200 | 1 linhas
+service_role | asos = HTTP 200 | 3 linhas
+service_role | asos com aso_exames embutido (como o relatório do PCMSO) = HTTP 200 | 3 linhas (+6 embutidas)
+service_role | asos com exames e riscos embutidos = HTTP 200 | 3 linhas (+9 embutidas)
+service_role | aso_exames com asos embutido = HTTP 200 | 6 linhas
+service_role | funcionarios = HTTP 200 | 6 linhas
+service_role | rpc has_permission (pergunta sobre rh.m) = HTTP 200 | true
+anon | insert em aso_exames = HTTP 401 | 42501 new row violates row-level security policy for table "aso_exames"
+      linhas 'x' gravadas = 0
+
+### 2. Aplica a revisão 2 (psql local, como postgres)
+código 0
+
+### 3. DEPOIS
+anon | aso_exames = HTTP 200 | 0 linhas
+anon | aso_riscos do ASO M1 (como o PDF do ASO) = HTTP 200 | 0 linhas
+anon | asos = HTTP 200 | 0 linhas
+anon | asos com aso_exames embutido (como o relatório do PCMSO) = HTTP 200 | 0 linhas
+anon | asos com exames e riscos embutidos = HTTP 200 | 0 linhas
+anon | aso_exames com asos embutido = HTTP 200 | 0 linhas
+anon | funcionarios = HTTP 200 | 0 linhas
+anon | rpc has_permission (pergunta sobre rh.m) = HTTP 401 | 42501 permission denied for function has_permission
+rh.m | aso_exames = HTTP 200 | 2 linhas
+rh.m | aso_riscos do ASO M1 (como o PDF do ASO) = HTTP 200 | 1 linhas
+rh.m | asos = HTTP 200 | 1 linhas
+rh.m | asos com aso_exames embutido (como o relatório do PCMSO) = HTTP 200 | 1 linhas (+2 embutidas)
+rh.m | asos com exames e riscos embutidos = HTTP 200 | 1 linhas (+3 embutidas)
+rh.m | aso_exames com asos embutido = HTTP 200 | 2 linhas
+rh.m | funcionarios = HTTP 200 | 3 linhas
+rh.m | rpc has_permission (pergunta sobre rh.m) = HTTP 200 | true
+principal.m | aso_exames = HTTP 200 | 4 linhas
+principal.m | aso_riscos do ASO M1 (como o PDF do ASO) = HTTP 200 | 1 linhas
+principal.m | asos = HTTP 200 | 2 linhas
+principal.m | asos com aso_exames embutido (como o relatório do PCMSO) = HTTP 200 | 2 linhas (+4 embutidas)
+principal.m | asos com exames e riscos embutidos = HTTP 200 | 2 linhas (+6 embutidas)
+principal.m | aso_exames com asos embutido = HTTP 200 | 4 linhas
+principal.m | funcionarios = HTTP 200 | 3 linhas
+principal.m | rpc has_permission (pergunta sobre rh.m) = HTTP 200 | true
+aso.m | aso_exames = HTTP 200 | 4 linhas
+aso.m | aso_riscos do ASO M1 (como o PDF do ASO) = HTTP 200 | 1 linhas
+aso.m | asos = HTTP 200 | 2 linhas
+aso.m | asos com aso_exames embutido (como o relatório do PCMSO) = HTTP 200 | 2 linhas (+4 embutidas)
+aso.m | asos com exames e riscos embutidos = HTTP 200 | 2 linhas (+6 embutidas)
+aso.m | aso_exames com asos embutido = HTTP 200 | 4 linhas
+aso.m | funcionarios = HTTP 200 | 3 linhas
+aso.m | rpc has_permission (pergunta sobre rh.m) = HTTP 200 | true
+tecnico.m | aso_exames = HTTP 200 | 0 linhas
+tecnico.m | aso_riscos do ASO M1 (como o PDF do ASO) = HTTP 200 | 0 linhas
+tecnico.m | asos = HTTP 200 | 0 linhas
+tecnico.m | asos com aso_exames embutido (como o relatório do PCMSO) = HTTP 200 | 0 linhas
+tecnico.m | asos com exames e riscos embutidos = HTTP 200 | 0 linhas
+tecnico.m | aso_exames com asos embutido = HTTP 200 | 0 linhas
+tecnico.m | funcionarios = HTTP 200 | 3 linhas
+tecnico.m | rpc has_permission (pergunta sobre rh.m) = HTTP 200 | true
+principal.y | aso_exames = HTTP 200 | 2 linhas
+principal.y | aso_riscos do ASO M1 (como o PDF do ASO) = HTTP 200 | 0 linhas
+principal.y | asos = HTTP 200 | 1 linhas
+principal.y | asos com aso_exames embutido (como o relatório do PCMSO) = HTTP 200 | 1 linhas (+2 embutidas)
+principal.y | asos com exames e riscos embutidos = HTTP 200 | 1 linhas (+3 embutidas)
+principal.y | aso_exames com asos embutido = HTTP 200 | 2 linhas
+principal.y | funcionarios = HTTP 200 | 1 linhas
+principal.y | rpc has_permission (pergunta sobre rh.m) = HTTP 200 | true
+rh.inativo | aso_exames = HTTP 200 | 0 linhas
+rh.inativo | aso_riscos do ASO M1 (como o PDF do ASO) = HTTP 200 | 0 linhas
+rh.inativo | asos = HTTP 200 | 0 linhas
+rh.inativo | asos com aso_exames embutido (como o relatório do PCMSO) = HTTP 200 | 0 linhas
+rh.inativo | asos com exames e riscos embutidos = HTTP 200 | 0 linhas
+rh.inativo | aso_exames com asos embutido = HTTP 200 | 0 linhas
+rh.inativo | funcionarios = HTTP 200 | 3 linhas
+rh.inativo | rpc has_permission (pergunta sobre rh.m) = HTTP 200 | true
+super | aso_exames = HTTP 200 | 0 linhas
+super | aso_riscos do ASO M1 (como o PDF do ASO) = HTTP 200 | 0 linhas
+super | asos = HTTP 200 | 0 linhas
+super | asos com aso_exames embutido (como o relatório do PCMSO) = HTTP 200 | 0 linhas
+super | asos com exames e riscos embutidos = HTTP 200 | 0 linhas
+super | aso_exames com asos embutido = HTTP 200 | 0 linhas
+super | funcionarios = HTTP 200 | 6 linhas
+super | rpc has_permission (pergunta sobre rh.m) = HTTP 200 | true
+service_role | aso_exames = HTTP 200 | 6 linhas
+service_role | aso_riscos do ASO M1 (como o PDF do ASO) = HTTP 200 | 1 linhas
+service_role | asos = HTTP 200 | 3 linhas
+service_role | asos com aso_exames embutido (como o relatório do PCMSO) = HTTP 200 | 3 linhas (+6 embutidas)
+service_role | asos com exames e riscos embutidos = HTTP 200 | 3 linhas (+9 embutidas)
+service_role | aso_exames com asos embutido = HTTP 200 | 6 linhas
+service_role | funcionarios = HTTP 200 | 6 linhas
+service_role | rpc has_permission (pergunta sobre rh.m) = HTTP 200 | true
+anon | insert em aso_exames = HTTP 401 | 42501 new row violates row-level security policy for table "aso_exames"
+      linhas 'x' gravadas = 0
+
+### 4. Conferências
+PASSOU  DEPOIS: anon | aso_exames  (HTTP 200 | 0 linhas)
+PASSOU  DEPOIS: anon | aso_riscos do ASO M1 (como o PDF do ASO)  (HTTP 200 | 0 linhas)
+PASSOU  DEPOIS: anon | asos  (HTTP 200 | 0 linhas)
+PASSOU  DEPOIS: anon | asos com aso_exames embutido (como o relatório do PCMSO)  (HTTP 200 | 0 linhas)
+PASSOU  DEPOIS: anon | asos com exames e riscos embutidos  (HTTP 200 | 0 linhas)
+PASSOU  DEPOIS: anon | aso_exames com asos embutido  (HTTP 200 | 0 linhas)
+PASSOU  DEPOIS: anon | funcionarios  (HTTP 200 | 0 linhas)
+PASSOU  DEPOIS: anon | rpc has_permission  (HTTP 401 | 42501 permission denied for function has_permission)
+PASSOU  DEPOIS: rh.m | rpc has_permission  (HTTP 200 | true)
+PASSOU  DEPOIS: service_role | rpc has_permission  (HTTP 200 | true)
+PASSOU  DEPOIS: logados e service_role recebem exatamente o mesmo que ANTES (todas as consultas)  (bc3df75ae7e3c51173c86bd6a3221b77)
+PASSOU  DEPOIS: nenhuma resposta de erro para logados e service_role  (0)
+
+### 5. Reversão
+código 0
+anon | aso_exames = HTTP 200 | 0 linhas
+anon | aso_riscos do ASO M1 (como o PDF do ASO) = HTTP 200 | 0 linhas
+anon | asos = HTTP 200 | 0 linhas
+anon | asos com aso_exames embutido (como o relatório do PCMSO) = HTTP 200 | 0 linhas
+anon | asos com exames e riscos embutidos = HTTP 200 | 0 linhas
+anon | aso_exames com asos embutido = HTTP 200 | 0 linhas
+anon | funcionarios = HTTP 200 | 0 linhas
+anon | rpc has_permission (pergunta sobre rh.m) = HTTP 200 | true
+rh.m | aso_exames = HTTP 200 | 2 linhas
+rh.m | aso_riscos do ASO M1 (como o PDF do ASO) = HTTP 200 | 1 linhas
+rh.m | asos = HTTP 200 | 1 linhas
+rh.m | asos com aso_exames embutido (como o relatório do PCMSO) = HTTP 200 | 1 linhas (+2 embutidas)
+rh.m | asos com exames e riscos embutidos = HTTP 200 | 1 linhas (+3 embutidas)
+rh.m | aso_exames com asos embutido = HTTP 200 | 2 linhas
+rh.m | funcionarios = HTTP 200 | 3 linhas
+rh.m | rpc has_permission (pergunta sobre rh.m) = HTTP 200 | true
+principal.m | aso_exames = HTTP 200 | 4 linhas
+principal.m | aso_riscos do ASO M1 (como o PDF do ASO) = HTTP 200 | 1 linhas
+principal.m | asos = HTTP 200 | 2 linhas
+principal.m | asos com aso_exames embutido (como o relatório do PCMSO) = HTTP 200 | 2 linhas (+4 embutidas)
+principal.m | asos com exames e riscos embutidos = HTTP 200 | 2 linhas (+6 embutidas)
+principal.m | aso_exames com asos embutido = HTTP 200 | 4 linhas
+principal.m | funcionarios = HTTP 200 | 3 linhas
+principal.m | rpc has_permission (pergunta sobre rh.m) = HTTP 200 | true
+aso.m | aso_exames = HTTP 200 | 4 linhas
+aso.m | aso_riscos do ASO M1 (como o PDF do ASO) = HTTP 200 | 1 linhas
+aso.m | asos = HTTP 200 | 2 linhas
+aso.m | asos com aso_exames embutido (como o relatório do PCMSO) = HTTP 200 | 2 linhas (+4 embutidas)
+aso.m | asos com exames e riscos embutidos = HTTP 200 | 2 linhas (+6 embutidas)
+aso.m | aso_exames com asos embutido = HTTP 200 | 4 linhas
+aso.m | funcionarios = HTTP 200 | 3 linhas
+aso.m | rpc has_permission (pergunta sobre rh.m) = HTTP 200 | true
+tecnico.m | aso_exames = HTTP 200 | 0 linhas
+tecnico.m | aso_riscos do ASO M1 (como o PDF do ASO) = HTTP 200 | 0 linhas
+tecnico.m | asos = HTTP 200 | 0 linhas
+tecnico.m | asos com aso_exames embutido (como o relatório do PCMSO) = HTTP 200 | 0 linhas
+tecnico.m | asos com exames e riscos embutidos = HTTP 200 | 0 linhas
+tecnico.m | aso_exames com asos embutido = HTTP 200 | 0 linhas
+tecnico.m | funcionarios = HTTP 200 | 3 linhas
+tecnico.m | rpc has_permission (pergunta sobre rh.m) = HTTP 200 | true
+principal.y | aso_exames = HTTP 200 | 2 linhas
+principal.y | aso_riscos do ASO M1 (como o PDF do ASO) = HTTP 200 | 0 linhas
+principal.y | asos = HTTP 200 | 1 linhas
+principal.y | asos com aso_exames embutido (como o relatório do PCMSO) = HTTP 200 | 1 linhas (+2 embutidas)
+principal.y | asos com exames e riscos embutidos = HTTP 200 | 1 linhas (+3 embutidas)
+principal.y | aso_exames com asos embutido = HTTP 200 | 2 linhas
+principal.y | funcionarios = HTTP 200 | 1 linhas
+principal.y | rpc has_permission (pergunta sobre rh.m) = HTTP 200 | true
+rh.inativo | aso_exames = HTTP 200 | 0 linhas
+rh.inativo | aso_riscos do ASO M1 (como o PDF do ASO) = HTTP 200 | 0 linhas
+rh.inativo | asos = HTTP 200 | 0 linhas
+rh.inativo | asos com aso_exames embutido (como o relatório do PCMSO) = HTTP 200 | 0 linhas
+rh.inativo | asos com exames e riscos embutidos = HTTP 200 | 0 linhas
+rh.inativo | aso_exames com asos embutido = HTTP 200 | 0 linhas
+rh.inativo | funcionarios = HTTP 200 | 3 linhas
+rh.inativo | rpc has_permission (pergunta sobre rh.m) = HTTP 200 | true
+super | aso_exames = HTTP 200 | 0 linhas
+super | aso_riscos do ASO M1 (como o PDF do ASO) = HTTP 200 | 0 linhas
+super | asos = HTTP 200 | 0 linhas
+super | asos com aso_exames embutido (como o relatório do PCMSO) = HTTP 200 | 0 linhas
+super | asos com exames e riscos embutidos = HTTP 200 | 0 linhas
+super | aso_exames com asos embutido = HTTP 200 | 0 linhas
+super | funcionarios = HTTP 200 | 6 linhas
+super | rpc has_permission (pergunta sobre rh.m) = HTTP 200 | true
+service_role | aso_exames = HTTP 200 | 6 linhas
+service_role | aso_riscos do ASO M1 (como o PDF do ASO) = HTTP 200 | 1 linhas
+service_role | asos = HTTP 200 | 3 linhas
+service_role | asos com aso_exames embutido (como o relatório do PCMSO) = HTTP 200 | 3 linhas (+6 embutidas)
+service_role | asos com exames e riscos embutidos = HTTP 200 | 3 linhas (+9 embutidas)
+service_role | aso_exames com asos embutido = HTTP 200 | 6 linhas
+service_role | funcionarios = HTTP 200 | 6 linhas
+service_role | rpc has_permission (pergunta sobre rh.m) = HTTP 200 | true
+anon | insert em aso_exames = HTTP 401 | 42501 new row violates row-level security policy for table "aso_exames"
+      linhas 'x' gravadas = 0
+PASSOU  REVERSÃO: todas as respostas iguais às de ANTES (inclusive anon)  (820a62db98f0867349ea3bb885383d95)
+
+### 6. Demonstração: revisão 1 (só REVOKE, ae90c94), numa transação que é desfeita pela reversão manual
+código 0
+anon | aso_exames (revisão 1) = HTTP 200 | 0 linhas
+anon | aso_riscos (revisão 1) = HTTP 200 | 0 linhas
+anon | asos com aso_exames embutido (revisão 1) = HTTP 200 | 0 linhas
+
+RESULTADO: 0 falha(s) nas conferências.
