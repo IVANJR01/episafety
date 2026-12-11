@@ -1,6 +1,8 @@
 # Movimentação de EPI — plano de correção para frente (pendência 2)
 
-**Situação:** documento para avaliação. Nada aqui foi executado. Não autoriza
+**Situação:** proposta técnica aprovada com ajustes em 11/12/2026; esta
+versão traz os ajustes A–D e a validação de concorrência da seção 5. Nada
+aqui foi executado. Não autoriza
 migration, merge, deploy nem qualquer alteração no banco de produção.
 
 Base: revisão 8 (`787f4d0`), `MOVIMENTACAO_EPI.sql` e
@@ -37,8 +39,18 @@ migration até a primeira devolução, substituição ou baixa feita por qualque
 usuário. A validação depois da migration (seção 6) precisa caber nessa janela
 ou ser feita já assumindo que o rollback não estará mais disponível.
 
-Opção para avaliar: aplicar a migration num horário de pouco uso, com aviso
-aos usuários, e fazer a validação somente de leitura logo em seguida.
+**Decisão a formalizar antes da implantação (D1).** Não contar com a janela
+curta de rollback durante o uso normal. A validação acontece com a
+**operação suspensa ou controlada**, e a tela só é liberada depois das
+verificações. O responsável escolhe, por escrito, uma das duas opções:
+
+| Opção | Como | O que se ganha | O que se perde |
+|---|---|---|---|
+| D1-a — Suspender a movimentação durante a validação (recomendada) | Janela combinada e avisada; ninguém registra entrega, devolução, substituição, desligamento, estorno, exclusão, ajuste de estoque do contrato nem conferência até o fim da validação. Os meios técnicos possíveis (aviso, modo manutenção na tela, permissão) estão no inventário da pendência 3 e cada um precisa de autorização própria. | O rollback continua possível até o fim da validação | Uma janela sem movimentação |
+| D1-b — Aceitar a perda do rollback | Migration aplicada com uso normal | Nenhuma janela | O rollback deixa de existir na primeira gravação; daí em diante só correção para frente |
+
+Em qualquer das duas, **o código novo da tela só é publicado depois** de a
+validação da seção 6 terminar sem falha.
 
 ## 3. Tipos de problema e resposta
 
@@ -84,7 +96,20 @@ Princípio: **nunca corrigir por aproximação e nunca apagar histórico**.
    explicam e devolve só ids técnicos e números.
 2. **Relatório linha a linha** para aprovação: id, valor atual, valor
    esperado, motivo e origem do erro.
-3. **Migration de ajuste**, em uma transação:
+3. **Validação de concorrência (o relatório ainda vale?).** O relatório
+   aprovado guarda um "retrato" (md5) de tudo o que ele usou: saldos das
+   linhas de estoque envolvidas, vínculos (`entrega_origem_id`) e situação
+   das entregas, e os ids dos registros de histórico daquele estoque. A
+   migration de ajuste, logo no início:
+   - trava as linhas envolvidas (`FOR UPDATE`, na ordem das travas:
+     estoque da empresa → entregas → estoque do contrato);
+   - recalcula o mesmo retrato;
+   - se for diferente do aprovado, **para sem gravar** ("O relatório
+     não vale mais. Nada foi gravado.") e exige novo diagnóstico e novo
+     relatório.
+   Isso complementa a condição `WHERE id = … AND estoque = …`, que só
+   enxerga o saldo, e não vínculos ou histórico.
+4. **Migration de ajuste**, em uma transação:
    - cada `UPDATE` identifica a linha pelo id **e** pelo valor atual esperado
      (`WHERE id = … AND estoque = …`). Se o valor mudou desde o relatório, a
      contagem de linhas não bate e tudo é desfeito;
@@ -94,7 +119,7 @@ Princípio: **nunca corrigir por aproximação e nunca apagar histórico**.
      do relatório>"), sem apagar nem reescrever os registros antigos;
    - entradas que ficaram sem vínculo comprovado (regra da revisão 8) **não**
      são apagadas. Ficam para a marcação "não conciliada" (pendência 7).
-4. **Cópia antes:** exportar as linhas que serão alteradas (só ids e valores
+5. **Cópia antes:** exportar as linhas que serão alteradas (só ids e valores
    numéricos), guardada fora do repositório.
 
 ## 6. Pré-condições e validações
@@ -104,9 +129,23 @@ Princípio: **nunca corrigir por aproximação e nunca apagar histórico**.
 - [ ] Homologação local com 0 falhas, log com o mesmo SHA-256 da migration e do rollback.
 - [ ] Contraprova mostrando que o defeito corrigido existia na versão anterior (para correções).
 - [ ] Leitura de produção, somente leitura e autorizada, confirmando que as funções estão com os md5 esperados (a trava de entrada também confere, mas ver antes evita surpresa).
-- [ ] Backup: confirmar se o projeto tem recuperação ponto-a-ponto (PITR). Se não tiver, cópia das tabelas `entregas`, `epis`, `contrato_epis` e `contrato_epis_movimentacoes` feita pelo responsável, guardada fora do repositório (tem dados pessoais).
+- [ ] Cópia de segurança com critérios verificáveis (tabela abaixo).
 - [ ] Horário de pouco uso combinado; responsável disponível para decidir.
 - [ ] Ordem: **migration → validação → código da tela**. O código novo nunca vai antes da migration.
+
+#### Cópia de segurança — critérios verificáveis
+
+| Critério | O que registrar | Quem |
+|---|---|---|
+| PITR existe no plano do projeto | Sim/não, com a tela ou documento do Supabase que comprova | Responsável indicado por escrito (B1) |
+| Retenção | Quantos dias, e o **momento mais antigo recuperável** no dia da implantação | B1 |
+| Como pedir a recuperação | Passo a passo (painel ou suporte), quem pode pedir, tempo estimado, e que a recuperação volta o **banco inteiro** para um instante (desfaz tudo o que veio depois, de todos os módulos) | B1 |
+| Sem PITR adequado: cópia completa | `pg_dump` do banco inteiro (não só de algumas tabelas), feito por quem o responsável indicar (B2) | B2 |
+| Onde fica a cópia | Local protegido, com **criptografia** e **lista de quem tem acesso**; nunca no repositório nem no chat (tem dados pessoais) | B2 |
+| Restauração comprovada | Restaurar a cópia num banco descartável e conferir contagem de linhas e o "retrato" das tabelas da etapa; registrar o resultado (sem dados pessoais) | B2 |
+
+Uma cópia de algumas tabelas **não** é garantia de recuperação integral: ela
+serve, no máximo, para conferir valores numa correção de dados (seção 5).
 
 ### Logo depois (somente leitura, sem registros fictícios em empresa real)
 - [ ] md5 de todas as funções da etapa iguais aos esperados.
@@ -124,9 +163,16 @@ Princípio: **nunca corrigir por aproximação e nunca apagar histórico**.
 1. **Voltar o código da tela** para a versão anterior na Vercel. Não mexe no
    banco. As funções antigas continuam com a mesma assinatura, e a tela
    antiga volta a funcionar como antes, mas já gravando o vínculo.
-2. **Retirar EXECUTE de `registrar_movimentacao_epi`** de `authenticated`. É
-   uma troca de permissão: precisa da política apresentada antes, não altera
-   dados e pode ser desfeita.
+2. **Retirar EXECUTE de `registrar_movimentacao_epi`** de `authenticated`.
+   **Só depois de analisar todos os caminhos que gravam movimentação**
+   (inventário da pendência 3): essa retirada para só o fluxo novo. A tela
+   antiga (gravação direta em `entregas`, fila offline), as funções
+   `devolver_entrega_epi`, `substituir_entrega_epi`, `estornar_devolucao_epi`
+   e `baixar_epis_desligamento`, a exclusão de entregas, o ajuste manual de
+   estoque do contrato e a conferência de estoque continuam funcionando. A
+   escolha da contenção depende de qual caminho causou o problema. **Nenhuma
+   troca de permissão fica autorizada de antemão**: cada uma é apresentada e
+   aprovada na hora.
 3. **Suspender o uso do módulo** por aviso aos usuários, enquanto a
    correção é preparada.
 
@@ -148,7 +194,8 @@ Interromper (não aplicar, ou parar e não continuar) quando:
 - aparecer impasse (deadlock) nos registros do banco depois da publicação;
 - algum saldo de estoque ficar negativo ou diferente do que o usuário vê na tela;
 - qualquer usuário relatar ver ou gravar dado de outra empresa — contenção imediata (passo 2 ou 3 da seção 7);
-- o SHA-256 do arquivo a aplicar for diferente do aprovado.
+- o SHA-256 do arquivo a aplicar for diferente do aprovado;
+- algum bloqueio de liberação da seção 10 continuar aberto.
 
 Em todos os casos: registrar o que aconteceu em `supabase/tests/resultados/`
 e aguardar decisão antes de nova tentativa.
@@ -167,10 +214,20 @@ e aguardar decisão antes de nova tentativa.
 | Leituras de produção autorizadas que embasam a decisão | `supabase/tests/resultados/2026-12-1*_*producao*.txt` |
 | Para uma correção de dados: relatório linha a linha aprovado e a cópia "antes" | Fora do repositório (dados) + resumo sem dados pessoais no repositório |
 
-## 10. Pontos que dependem de decisão do responsável
+## 10. Bloqueios de liberação e decisões do responsável
 
-1. Aceitar que a janela do rollback termina no primeiro uso da tela antiga
-   (seção 2), ou pedir que a tela antiga seja suspensa durante a validação.
-2. Confirmar se o projeto tem PITR; senão, quem faz a cópia das tabelas e onde guarda.
-3. Aprovar de antemão as contenções da seção 7 (principalmente a 2, que é troca de permissão).
-4. Definir o tratamento dos 2 grupos com o mesmo CA (pendência 1-B) antes ou depois da migration.
+### Bloqueios (a migration não é aplicada enquanto estiverem abertos)
+
+| # | Bloqueio | Situação |
+|---|---|---|
+| L1 | **Estoques com CA duplicado no contrato** (pendência 1-B: 2 grupos, 5 linhas). Em cada grupo, a baixa e a devolução usam uma linha e a exclusão/estorno usa outra, então o saldo pode divergir. Tratamento: diagnóstico, proposta de correção do cadastro e aprovação específica. **Nada é corrigido automaticamente** e não se escolhe qual EPI manter sem avaliar o cadastro. | Aberto |
+| L2 | Decisão D1 (suspender a movimentação na validação ou aceitar a perda do rollback), por escrito | Aberto |
+| L3 | Critérios de cópia de segurança (seção 6) cumpridos e registrados, com restauração comprovada | Aberto |
+| L4 | Inventário dos caminhos antigos e proposta de transição (pendência 3) aprovados | Em elaboração |
+
+### Decisões do responsável
+
+1. D1 (seção 2).
+2. Indicar B1 (PITR) e, se for preciso, B2 (cópia completa e teste de restauração).
+3. Contenções da seção 7: cada uma aprovada na hora, depois da análise dos caminhos.
+4. Tratamento dos 2 grupos com CA duplicado (L1), antes da migration.
