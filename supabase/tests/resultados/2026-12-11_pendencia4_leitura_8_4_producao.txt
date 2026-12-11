@@ -1,0 +1,150 @@
+EVIDÊNCIA — PENDÊNCIA 4 — LEITURA 8.4 (catálogo; antes de qualquer decisão sobre a revisão 2 da 8.2)
+==========================================================================================
+Ambiente ........: PRODUÇÃO (projeto Supabase estmuducawmftvpbeutm)
+Data/hora (UTC) .: 2026-12-11 15:09:55 (capturada imediatamente antes da execução)
+Commit de origem : 80a47fe (supabase/tests/has_permission/leitura_8_4.sql)
+Conferência .....: o SQL executado é idêntico, byte a byte, ao do commit 80a47fe
+                   (sha256 44e46ee2bf63b6084a475ce7d1e0f0d5a729a026a15ca04f492da08da6c2288c).
+Execução ........: ÚNICA, SOMENTE LEITURA, sem adaptações, sem repetição.
+                   Só catálogo (pg_policy, pg_policies, pg_class, pg_proc, pg_views, pg_matviews,
+                   has_table_privilege, current_setting). Nenhuma tabela de dados lida.
+                   has_permission e outras funções de negócio NÃO foram chamadas.
+                   Nenhum GRANT, REVOKE, ALTER, CREATE, DROP ou escrita.
+                   A correção 8.2 e a reversão 8.3 NÃO foram executadas.
+Erros/avisos ....: nenhum erro e nenhum aviso retornado.
+
+-----------------------------------------------------------------------------------------
+SQL EXECUTADO (exato)
+-----------------------------------------------------------------------------------------
+-- PENDÊNCIA 4 — LEITURA 8.4 (PROPOSTA; só roda com autorização expressa, uma vez).
+-- SOMENTE LEITURA, SÓ CATÁLOGO. Não lê nenhuma tabela de dados, não chama
+-- has_permission nem outra função de negócio (has_table_privilege e
+-- pg_get_expr são funções de catálogo do Postgres).
+-- Serve para confirmar, antes de qualquer aplicação da revisão 2 da 8.2:
+--   E. o texto (md5) e os papéis das duas políticas, que a correção confere;
+--   F. as outras políticas das duas tabelas (as de escrita também estão sem "TO");
+--   G. quem pode executar as funções auxiliares das políticas
+--      (decide se anon hoje recebe "vazio" ou "erro");
+--   H. se anon e authenticated têm SELECT nas tabelas de ASO;
+--   I. funções de banco que citam aso_exames ou aso_riscos (e se são INVOKER);
+--   J. visões e visões materializadas que citam as duas tabelas ou has_permission;
+--   K. a versão do Postgres (o texto das políticas é gerado por ela).
+SELECT 'E_politica_alvo' AS bloco,
+       c.relname || ' / ' || p.polname AS objeto,
+       'papeis=' || array_to_string(ARRAY(SELECT CASE WHEN r = 0 THEN 'public' ELSE r::regrole::text END
+                                          FROM unnest(p.polroles) r ORDER BY 1), ',') ||
+       '; cmd=' || p.polcmd::text || '; permissiva=' || p.polpermissive ||
+       '; qual_md5=' || md5(replace(pg_get_expr(p.polqual, p.polrelid), 'public.', '')) ||
+       '; with_check=' || coalesce(md5(pg_get_expr(p.polwithcheck, p.polrelid)), '-') ||
+       '; rls=' || c.relrowsecurity || '; force_rls=' || c.relforcerowsecurity AS detalhe
+  FROM pg_policy p JOIN pg_class c ON c.oid = p.polrelid
+ WHERE c.relnamespace = 'public'::regnamespace
+   AND (c.relname, p.polname) IN (('aso_exames','aso_exames_select_v4'), ('aso_riscos','aso_riscos_select_v4'))
+UNION ALL
+SELECT 'F_politica_mesma_tabela',
+       pol.tablename || ' / ' || pol.policyname,
+       'cmd=' || pol.cmd || '; papeis=' || array_to_string(pol.roles, ',') || '; permissiva=' || pol.permissive
+  FROM pg_policies pol
+ WHERE pol.schemaname = 'public' AND pol.tablename IN ('aso_exames', 'aso_riscos')
+UNION ALL
+SELECT 'G_funcao_auxiliar',
+       p.oid::regprocedure::text,
+       'security_definer=' || p.prosecdef || '; acl=' || coalesce(p.proacl::text, '(padrão: PUBLIC)')
+  FROM pg_proc p
+ WHERE p.pronamespace = 'public'::regnamespace
+   AND p.proname IN ('is_active_empresa', 'is_principal', 'has_aso_full_access', 'is_super_admin',
+                     'get_active_empresa_id', 'is_empresa_authorized', 'get_user_empresas')
+UNION ALL
+SELECT 'H_privilegio_tabela',
+       'public.' || t,
+       'anon_select=' || has_table_privilege('anon', ('public.' || t)::regclass, 'SELECT') ||
+       '; authenticated_select=' || has_table_privilege('authenticated', ('public.' || t)::regclass, 'SELECT')
+  FROM unnest(ARRAY['aso_exames', 'aso_riscos', 'asos']) t
+ WHERE to_regclass('public.' || t) IS NOT NULL
+UNION ALL
+SELECT 'I_funcao_cita_tabela',
+       p.oid::regprocedure::text,
+       'security_definer=' || p.prosecdef || '; acl=' || coalesce(p.proacl::text, '(padrão: PUBLIC)')
+  FROM pg_proc p
+ WHERE p.prosrc ~* '\maso_(exames|riscos)\M'
+UNION ALL
+SELECT 'J_visao', v.schemaname || '.' || v.viewname, 'dono=' || v.viewowner
+  FROM pg_views v
+ WHERE v.definition ~* '\maso_(exames|riscos)\M' OR v.definition ILIKE '%has_permission%'
+UNION ALL
+SELECT 'J_visao_materializada', m.schemaname || '.' || m.matviewname, 'dono=' || m.matviewowner
+  FROM pg_matviews m
+ WHERE m.definition ~* '\maso_(exames|riscos)\M' OR m.definition ILIKE '%has_permission%'
+UNION ALL
+SELECT 'K_versao', 'server_version', current_setting('server_version')
+ORDER BY 1, 2;
+
+-----------------------------------------------------------------------------------------
+RESULTADO INTEGRAL (21 linhas, na ordem devolvida)
+-----------------------------------------------------------------------------------------
+Bloco E — as duas políticas alvo (2 linhas)
+  aso_exames / aso_exames_select_v4 | papeis=public; cmd=r; permissiva=true; qual_md5=b2eb654e75ccf788f25fcf635a6b27cb; with_check=-; rls=true; force_rls=false
+  aso_riscos / aso_riscos_select_v4 | papeis=public; cmd=r; permissiva=true; qual_md5=f38d7ec5b198938fcbecd05982e458e4; with_check=-; rls=true; force_rls=false
+
+Bloco F — todas as políticas das duas tabelas (8 linhas)
+  aso_exames / aso_exames_delete_v4 | cmd=DELETE; papeis=public; permissiva=PERMISSIVE
+  aso_exames / aso_exames_insert_v4 | cmd=INSERT; papeis=public; permissiva=PERMISSIVE
+  aso_exames / aso_exames_select_v4 | cmd=SELECT; papeis=public; permissiva=PERMISSIVE
+  aso_exames / aso_exames_update_v4 | cmd=UPDATE; papeis=public; permissiva=PERMISSIVE
+  aso_riscos / aso_riscos_delete_v4 | cmd=DELETE; papeis=public; permissiva=PERMISSIVE
+  aso_riscos / aso_riscos_insert_v4 | cmd=INSERT; papeis=public; permissiva=PERMISSIVE
+  aso_riscos / aso_riscos_select_v4 | cmd=SELECT; papeis=public; permissiva=PERMISSIVE
+  aso_riscos / aso_riscos_update_v4 | cmd=UPDATE; papeis=public; permissiva=PERMISSIVE
+
+Bloco G — funções auxiliares das políticas (7 linhas)
+  get_active_empresa_id(uuid)      | security_definer=true; acl={=X/postgres,postgres=X/postgres,anon=X/postgres,authenticated=X/postgres,service_role=X/postgres}
+  get_user_empresas(uuid)          | security_definer=true; acl={=X/postgres,postgres=X/postgres,anon=X/postgres,authenticated=X/postgres,service_role=X/postgres}
+  has_aso_full_access(uuid)        | security_definer=true; acl={postgres=X/postgres,anon=X/postgres,authenticated=X/postgres,service_role=X/postgres}
+  is_active_empresa(uuid,uuid)     | security_definer=true; acl={=X/postgres,postgres=X/postgres,anon=X/postgres,authenticated=X/postgres,service_role=X/postgres}
+  is_empresa_authorized(uuid,uuid) | security_definer=true; acl={=X/postgres,postgres=X/postgres,anon=X/postgres,authenticated=X/postgres,service_role=X/postgres}
+  is_principal(uuid)               | security_definer=true; acl={postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}
+  is_super_admin(uuid)             | security_definer=true; acl={postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}
+
+Bloco H — privilégio de leitura nas tabelas (3 linhas)
+  public.aso_exames | anon_select=true; authenticated_select=true
+  public.aso_riscos | anon_select=true; authenticated_select=true
+  public.asos       | anon_select=true; authenticated_select=true
+
+Bloco I — funções que citam aso_exames ou aso_riscos: NENHUMA LINHA
+Bloco J — visões que citam as tabelas ou has_permission: NENHUMA LINHA
+Bloco J — visões materializadas que citam as tabelas ou has_permission: NENHUMA LINHA
+
+Bloco K — versão
+  server_version | 17.6
+
+-----------------------------------------------------------------------------------------
+LEITURA DO RESULTADO (sem decisão; para avaliação do responsável)
+-----------------------------------------------------------------------------------------
+E. Os dois md5 coincidem com os esperados pela revisão 2
+   (b2eb654e… e f38d7ec5…), também no Postgres 17.6. Papéis = public, SELECT,
+   permissivas, sem WITH CHECK, RLS ligada, FORCE RLS desligado.
+F. As 8 políticas das duas tabelas (leitura e escrita) estão com papel public.
+   As de escrita não usam has_permission e não são tocadas pela revisão 2.
+G. is_principal e is_super_admin NÃO têm EXECUTE para anon nem PUBLIC.
+   has_aso_full_access tem EXECUTE para anon (sem PUBLIC).
+   As outras quatro têm EXECUTE para PUBLIC e anon.
+H. anon tem SELECT nas três tabelas.
+I/J. Vazios.
+K. Produção roda Postgres 17.6. Os testes locais rodaram em 16.15.
+
+Consequência provável de G + H (NÃO testada em produção nem localmente
+neste cenário exato): como aso_exames_select_v4 e aso_riscos_select_v4
+chamam is_principal, e anon não pode executá-la, uma leitura sem login
+dessas tabelas provavelmente JÁ dá erro hoje ("permission denied for
+function is_principal"), e não "vazio". O cenário local mais próximo é a
+parte 8 do roteiro (todas as auxiliares sem anon), em que o erro já existia
+antes e a revisão 2 o trocou por "vazio".
+
+RESSALVA: a busca textual em pg_proc.prosrc e nas definições das visões e
+visões materializadas é um levantamento, não prova de que todas as
+dependências foram identificadas. Chamadas dinâmicas ou dependências
+montadas de forma indireta podem não aparecer. Resultado vazio nos blocos
+I e J é evidência favorável, não garantia absoluta.
+
+Esta leitura não autoriza a correção 8.2. A aplicação depende de nova
+avaliação e autorização expressa.
