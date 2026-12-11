@@ -1,0 +1,69 @@
+PENDÊNCIA 1 — ESTOQUES DUPLICADOS NO CONTRATO — LEITURA EM PRODUÇÃO (SOMENTE LEITURA)
+
+Data e hora da execução: 11/12/2026, por volta de 13:57 UTC (uma única execução).
+Ambiente: produção, projeto Supabase estmuducawmftvpbeutm, via execute_sql do conector Supabase.
+Autorização: dada pelo responsável em 11/12/2026 para executar UMA vez exatamente a consulta
+abaixo, só leitura, registrando apenas os nove números devolvidos.
+Commit relacionado: revisão 8 da movimentação de EPI, 787f4d0 (aprovada no código; produção
+não autorizada). Estado do ramo no momento da leitura: 579e0f0 (só documentação depois da 787f4d0).
+Nada foi gravado no banco. Nenhuma consulta auxiliar foi executada.
+
+=== CONSULTA EXECUTADA (texto exato) ===
+-- PENDÊNCIA 1 — ESTOQUES DUPLICADOS NO CONTRATO. SOMENTE LEITURA.
+-- Devolve UMA linha, só com contagens. Nenhum id, nome ou valor de estoque.
+WITH por_epi AS (            -- A: chave usada pelo estorno (contrato + EPI exato)
+  SELECT ce.contrato_id, ce.epi_id, count(*) AS linhas
+  FROM public.contrato_epis ce
+  WHERE ce.contrato_id IS NOT NULL AND ce.epi_id IS NOT NULL
+  GROUP BY ce.contrato_id, ce.epi_id
+),
+por_ca AS (                  -- B: chave usada pela baixa (contrato + CA; sem CA, nome)
+  SELECT ce.contrato_id,
+         coalesce('CA:' || nullif(btrim(ep.ca), ''), 'NOME:' || lower(btrim(ep.nome))) AS chave,
+         count(*) AS linhas
+  FROM public.contrato_epis ce
+  JOIN public.epis ep ON ep.id = ce.epi_id
+  WHERE ce.contrato_id IS NOT NULL
+  GROUP BY 1, 2
+)
+SELECT
+  (SELECT count(*) FROM public.contrato_epis)                                          AS total_linhas,
+  (SELECT count(*) FROM public.contrato_epis
+    WHERE contrato_id IS NULL OR epi_id IS NULL)                                        AS linhas_sem_contrato_ou_epi,
+  (SELECT count(*) FROM por_epi)                                                        AS a_pares_contrato_epi,
+  (SELECT count(*) FROM por_epi WHERE linhas > 1)                                       AS a_pares_duplicados,
+  (SELECT coalesce(sum(linhas), 0) FROM por_epi WHERE linhas > 1)                       AS a_linhas_envolvidas,
+  (SELECT coalesce(max(linhas), 0) FROM por_epi)                                        AS a_maior_repeticao,
+  (SELECT count(*) FROM por_ca WHERE linhas > 1)                                        AS b_pares_ambiguos_por_ca,
+  (SELECT coalesce(sum(linhas), 0) FROM por_ca WHERE linhas > 1)                        AS b_linhas_envolvidas,
+  (SELECT count(*) FROM pg_index i
+    WHERE i.indrelid = 'public.contrato_epis'::regclass
+      AND i.indisunique AND i.indpred IS NULL
+      AND (SELECT array_agg(a.attname::text ORDER BY a.attname)
+             FROM pg_attribute a
+            WHERE a.attrelid = i.indrelid AND a.attnum = ANY (i.indkey))
+          = ARRAY['contrato_id', 'epi_id'])                                             AS indice_unico_contrato_epi;
+
+=== RESULTADO (uma linha, os nove números) ===
+total_linhas                 = 30
+linhas_sem_contrato_ou_epi   = 0
+a_pares_contrato_epi         = 30
+a_pares_duplicados           = 0
+a_linhas_envolvidas          = 0
+a_maior_repeticao            = 1
+b_pares_ambiguos_por_ca      = 2
+b_linhas_envolvidas          = 5
+indice_unico_contrato_epi    = 1
+
+=== INTERPRETAÇÃO ===
+Bloco A (chave do estorno/exclusão: contrato + EPI exato): NÃO há duplicidade, e o banco já tem
+um índice único em (contrato_id, epi_id), então ela não pode surgir. A recusa da revisão 8 por
+"estoques do mesmo EPI neste contrato" não vai disparar em produção. Bloco A encerrado.
+
+Bloco B (chave da baixa: contrato + CA, ou nome quando falta o CA): há 2 grupos em que EPIs
+DIFERENTES do mesmo contrato têm o mesmo CA (ou o mesmo nome), somando 5 linhas de estoque.
+Nesses grupos, a baixa escolhe a primeira linha (ORDER BY id LIMIT 1) e a devolução/exclusão
+repõe na linha do EPI exato; as duas podem cair em linhas diferentes. É um risco anterior a esta
+etapa (gatilhos de produção), não criado pela revisão 8. O bloco B é um indicador: a regra real
+da baixa, quando falta o CA, é um pouco mais ampla que esta contagem.
+Os grupos não foram identificados. Identificá-los exige nova consulta e nova autorização.
