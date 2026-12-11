@@ -22,8 +22,8 @@ há a chave pública, que lê e grava linhas mas não altera estrutura).
 1. Estoque da empresa na devolução (decisão de negócio a formalizar).
 2. Aposentadoria da tela antiga, que ainda grava direto nas tabelas, e ordem de publicação coordenada.
 3. Permissões de `has_permission` para `PUBLIC`/`anon` (pendência de segurança independente).
-4. Plano de correção para frente, já que o rollback fica bloqueado depois que houver movimentações.
-5. Verificação de possíveis estoques duplicados (mesmo contrato e EPI) em produção.
+4. Plano de correção para frente, já que o rollback fica bloqueado depois que houver movimentações. Proposta em avaliação: `MOVIMENTACAO_EPI_PLANO_CORRECAO_PARA_FRENTE.md`.
+5. Verificação de possíveis estoques duplicados em produção. Lida em 11/12/2026: nenhuma duplicidade por contrato + EPI (há índice único); 2 grupos (5 linhas) de EPIs diferentes com o mesmo CA no mesmo contrato, a tratar. Evidências: `2026-12-11_pendencia1_estoques_duplicados_producao.txt` e `2026-12-11_pendencia1b_grupos_por_ca_producao.txt`.
 6. Histórico agrupado pelo gatilho de inclusão, que ainda pode registrar duas linhas iguais numa única entrada.
 7. Marcar como "não conciliadas" as entradas do histórico do contrato que ficam sem vínculo comprovado com a linha estornada (a revisão 8 as preserva em vez de apagar por aproximação), para o administrador saber que existem.
 

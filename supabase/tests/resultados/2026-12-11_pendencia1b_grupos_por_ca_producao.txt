@@ -1,0 +1,67 @@
+PENDÊNCIA 1-B — GRUPOS AMBÍGUOS POR CA NO ESTOQUE DO CONTRATO — LEITURA EM PRODUÇÃO (SOMENTE LEITURA)
+
+Data e hora da execução: 11/12/2026, por volta de 13:59 UTC (uma única execução, sem erro).
+Ambiente: produção, projeto Supabase estmuducawmftvpbeutm, via execute_sql do conector Supabase.
+Autorização: dada pelo responsável em 11/12/2026 para executar UMA vez exatamente a consulta
+abaixo, só leitura, sem consultas auxiliares e sem corrigir nada.
+Commit relacionado: revisão 8 da movimentação de EPI, 787f4d0 (aprovada no código; produção
+não autorizada). Evidência anterior: 2026-12-11_pendencia1_estoques_duplicados_producao.txt
+(commit a8fdd21). Nada foi gravado no banco.
+
+=== CONSULTA EXECUTADA (texto exato) ===
+-- PENDÊNCIA 1-B — IDENTIFICA OS GRUPOS AMBÍGUOS POR CA. SOMENTE LEITURA.
+-- Devolve só: nº do grupo, tipo da chave (CA/NOME), nº de linhas e os ids técnicos.
+WITH base AS (
+  SELECT ce.id AS contrato_epi_id, ce.epi_id, ce.contrato_id,
+         coalesce('CA:' || nullif(btrim(ep.ca), ''), 'NOME:' || lower(btrim(ep.nome))) AS chave
+  FROM public.contrato_epis ce
+  JOIN public.epis ep ON ep.id = ce.epi_id
+  WHERE ce.contrato_id IS NOT NULL
+),
+grupos AS (
+  SELECT contrato_id, chave
+  FROM base
+  GROUP BY contrato_id, chave
+  HAVING count(*) > 1
+)
+SELECT dense_rank() OVER (ORDER BY g.contrato_id, g.chave)       AS grupo,
+       split_part(g.chave, ':', 1)                               AS tipo_chave,
+       count(*) OVER (PARTITION BY g.contrato_id, g.chave)       AS linhas_no_grupo,
+       b.contrato_epi_id,
+       b.epi_id,
+       row_number() OVER (PARTITION BY g.contrato_id, g.chave ORDER BY b.contrato_epi_id) = 1
+                                                                  AS e_a_linha_que_a_baixa_escolhe
+FROM grupos g
+JOIN base b ON b.contrato_id = g.contrato_id AND b.chave = g.chave
+ORDER BY grupo, b.contrato_epi_id;
+
+=== RESULTADO (5 linhas, como esperado) ===
+grupo | tipo_chave | linhas_no_grupo | contrato_epi_id                      | epi_id                               | e_a_linha_que_a_baixa_escolhe
+1     | CA         | 2               | 223a944c-82ce-4f8a-b04c-5d3ae905c51b | ac0e7fed-0090-4c21-b486-a8ab8b65704a | true
+1     | CA         | 2               | b53c59b7-6918-4132-ba54-d4aa5bd094e4 | ff5fc42e-8f73-479b-ba13-0e8e9671b1d8 | false
+2     | CA         | 3               | 1043bd9a-5f61-4ac4-aeec-ad4de30f01ad | 6f4fea1b-abbe-49ea-bc76-70d8654a01dc | true
+2     | CA         | 3               | 636248c0-f7b4-4be4-8bec-0a5576eb9716 | 4d12ab7c-07dd-4029-a712-6ab464bd7cf1 | false
+2     | CA         | 3               | 81a7275d-d58b-4c6a-96c4-a4fb35858a0a | 059b7d93-1d45-40f8-81e8-ffdeef31e104 | false
+
+=== PREMISSA DA COLUNA e_a_linha_que_a_baixa_escolhe ===
+A coluna só indica a linha efetivamente escolhida pela baixa se a rotina de produção usar o mesmo
+critério desta consulta. A premissa vem do texto de resolve_contrato_target_for_entrega copiado
+de produção (lido em 10/12/2026, em supabase/tests/homologacao/movimentacao_epi_ambiente.sql):
+  * filtra contrato_epis do contrato do trabalhador cujo EPI tem o MESMO CA do EPI escolhido
+    (ou, quando um dos dois não tem CA, o mesmo nome);
+  * ORDER BY ce.id LIMIT 1, sem outro filtro (não prefere a linha do EPI exato).
+Diferenças conhecidas em relação a esta consulta: a rotina compara o CA sem btrim; e, quando falta
+o CA, a regra real é mais ampla. Os 2 grupos encontrados são por CA. Se o texto de produção tiver
+mudado depois de 10/12/2026, a premissa precisa ser conferida de novo (nova autorização).
+
+=== INTERPRETAÇÃO ===
+Em cada grupo há EPIs diferentes (epi_id diferentes), no mesmo contrato, com o mesmo CA.
+  * Entrega e devolução gravadas para QUALQUER EPI do grupo mexem na linha marcada "true"
+    (o gatilho de inclusão usa resolve_contrato_target_for_entrega nas duas).
+  * Exclusão de entrega e estorno de devolução mexem na linha do EPI EXATO
+    (reverse_contrato_stock_on_entrega_delete procura contrato + epi_id).
+  * Logo, para os EPIs das linhas "false" (1 no grupo 1, 2 no grupo 2), uma exclusão ou um estorno
+    corrige uma linha diferente da que a entrega/devolução alterou: o saldo de uma sobe e o da
+    outra fica sem a correção. O problema já existe hoje (gatilhos de produção) e não foi criado
+    pela revisão 8.
+Nenhum registro foi corrigido, unificado ou alterado. Qualquer correção exige outra autorização.
