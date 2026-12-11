@@ -1,5 +1,5 @@
 -- =============================================================================
--- DESFAZ a MOVIMENTAÇÃO DE EPI (revisão 7) — volta os três gatilhos ao texto
+-- DESFAZ a MOVIMENTAÇÃO DE EPI (revisão 8) — volta os três gatilhos ao texto
 -- de 10/12/2026, devolver_entrega_epi e substituir_entrega_epi ao texto da
 -- migration 20261103120000, estornar_devolucao_epi ao texto lido em PRODUÇÃO
 -- em 10/12/2026, apaga as cinco funções novas e as duas colunas novas.
@@ -31,7 +31,7 @@ BEGIN
   IF (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.sync_contrato_stock_on_entrega()'::regprocedure)
        IS DISTINCT FROM '47f9f8944c003f7e7b85bee07cb4dc78'
   OR (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.reverse_contrato_stock_on_entrega_delete()'::regprocedure)
-       IS DISTINCT FROM '1ab3006766dd49a746396b117e2718cf'
+       IS DISTINCT FROM '2cd1647794ea9b97d7fabfcbd8221521'
   OR (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.auto_substituicao_epi()'::regprocedure)
        IS DISTINCT FROM '08c5c53869cd52055f3d11c3faca6ae6'
   OR (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.devolver_entrega_epi(uuid,integer,date,text,uuid)'::regprocedure)

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Homologação descartável da MOVIMENTAÇÃO DE EPI (migration pendente, revisão 7).
+# Homologação descartável da MOVIMENTAÇÃO DE EPI (migration pendente, revisão 8).
 # Postgres 16 local, sem ligação com o Supabase, só dados fictícios.
 # Uso (como root, na raiz do repositório):
 #   D=/caminho/vazio bash supabase/tests/movimentacao_epi/rodar_homologacao.sh
@@ -12,7 +12,7 @@ rm -rf "$D"; mkdir -p $D && chown postgres $D
 su postgres -s /bin/bash -c "/usr/lib/postgresql/16/bin/initdb -D $D/data -A trust -U postgres >/dev/null && /usr/lib/postgresql/16/bin/pg_ctl -D $D/data -o '-p 55441 -k $D -c listen_addresses=' -l $D/log start >/dev/null" && sleep 2
 cd "$(dirname "$0")/../../.."
 P="psql -h $D -p 55441 -U postgres -X -q"
-LOG=supabase/tests/resultados/$(date -u +%Y-%m-%d)_movimentacao_epi_homologacao_log_revisao7.txt
+LOG=supabase/tests/resultados/$(date -u +%Y-%m-%d)_movimentacao_epi_homologacao_log_revisao8.txt
 $P -c "select 1" >/dev/null 2>&1 || { echo "Postgres descartável não subiu em $D; nada foi testado." >&2; exit 1; }
 # Assinaturas de verdade: um traço desenhado, salvo em PNG e em JPEG (como o quadro faz).
 python3 -I - "$D" <<'PY'
@@ -48,7 +48,7 @@ sessao(){ # $1 = arquivo de saída, $2 = SQL dentro da transação, $3 = segundo
   printf '%s\n' "\\set jpeg \`cat \"$D/assinatura_jpeg.txt\"\`" "\\o /dev/null" "begin;" "${4:-$como_tm}" "\\o" "$2" "\\o /dev/null" "select pg_sleep($3);" "commit;" > $1.sql
   $P -tA -f $1.sql > $1.out 2>&1; }
 {
-echo "HOMOLOGAÇÃO LOCAL — MOVIMENTAÇÃO DE EPI (revisão 7) — $(date -u '+%d/%m/%Y %H:%M UTC')"
+echo "HOMOLOGAÇÃO LOCAL — MOVIMENTAÇÃO DE EPI (revisão 8) — $(date -u '+%d/%m/%Y %H:%M UTC')"
 echo "Postgres $($P -tA -c 'show server_version') descartável. Só dados fictícios. Nenhuma ligação com produção."
 echo "Arquivos: MOVIMENTACAO_EPI.sql sha256 $(sha256sum supabase/pendentes/MOVIMENTACAO_EPI.sql | cut -c1-64)"
 echo "          MOVIMENTACAO_EPI_ROLLBACK.sql sha256 $(sha256sum supabase/pendentes/MOVIMENTACAO_EPI_ROLLBACK.sql | cut -c1-64)"

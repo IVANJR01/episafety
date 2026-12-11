@@ -953,6 +953,45 @@ SELECT pg_temp.confere('ES30 estoque 8 − 1 = 7; o registro FICA (ainda é da 2
 SELECT pg_temp.caso('ES31 estorno da 2ª devolução do desligamento → aceito', pg_temp.estorno(:cz, pg_temp.devn(pg_temp.id(pg_temp.k(2502)), 1), pg_temp.id(pg_temp.k(2502))), '^OK');
 SELECT pg_temp.confere('ES31 estoque 7 − 1 = 6; agora o registro sai', pg_temp.ctr3() = 6 AND pg_temp.ent3() = '0 entrada(s)', pg_temp.ctr3() || ' | ' || pg_temp.ent3());
 
+
+-- ==== 19. CANDIDATO ÚNICO COM MOTIVO DIFERENTE (revisão 8) ===================
+-- Devoluções C e D iguais em quantidade, autor e momento, com observações
+-- diferentes. A entrada de C some do histórico (linha antiga sem registro):
+-- sobra UM candidato, o de D, com motivo diferente. Estornar C não pode
+-- apagar o registro de D.
+SELECT pg_temp.mov(:cz, pg_temp.k(2505), 'entrega', :fZ4, :Z, :protZ3, NULL, 1, current_date, NULL, :ass);
+SELECT pg_temp.mov(:cz, pg_temp.k(2506), 'entrega', :fZ4, :Z, :protZ3, NULL, 1, current_date, NULL, :ass);
+SELECT pg_temp.como(:cz, format('SELECT public.devolver_entrega_epi(%L, 1, current_date, %L, NULL)::text || public.devolver_entrega_epi(%L, 1, current_date, %L, NULL)::text',
+  pg_temp.id(pg_temp.k(2505)), 'Devolução C', pg_temp.id(pg_temp.k(2506)), 'Devolução D'));
+DELETE FROM contrato_epis_movimentacoes WHERE contrato_epi_id = '44444444-0000-0000-0000-0000000000c4' AND tipo = 'entrada' AND motivo LIKE '%Devolução C';
+SELECT pg_temp.confere('ES32 antes: estoque 6 − 2 + 2 = 6; UMA entrada no histórico, a da devolução D',
+  pg_temp.ctr3() = 6 AND pg_temp.ent3() LIKE '1 entrada(s):%Devolução D', pg_temp.ctr3() || ' | ' || pg_temp.ent3());
+SELECT pg_temp.caso('ES33 estorno da devolução C (sem registro próprio) → aceito', pg_temp.estorno(:cz, pg_temp.devn(pg_temp.id(pg_temp.k(2505)), 1), pg_temp.id(pg_temp.k(2505))), '^OK');
+SELECT pg_temp.confere('ES33 estoque 6 − 1 = 5; o registro da devolução D CONTINUA no histórico',
+  pg_temp.ctr3() = 5 AND pg_temp.ent3() LIKE '1 entrada(s):%Devolução D', pg_temp.ctr3() || ' | ' || pg_temp.ent3());
+SELECT pg_temp.caso('ES34 estorno da devolução D → aceito', pg_temp.estorno(:cz, pg_temp.devn(pg_temp.id(pg_temp.k(2506)), 1), pg_temp.id(pg_temp.k(2506))), '^OK');
+SELECT pg_temp.confere('ES34 estoque 5 − 1 = 4; agora sai o registro de D', pg_temp.ctr3() = 4 AND pg_temp.ent3() = '0 entrada(s)', pg_temp.ctr3() || ' | ' || pg_temp.ent3());
+
+
+-- Mesmo cenário, mas a observação da devolução F é editada depois de gravada
+-- (a tela antiga grava direto na tabela). Agora nenhuma linha "reivindica" o
+-- registro de F pelo motivo; só a conferência do motivo da linha apagada (E)
+-- impede que o registro de F seja apagado no estorno de E.
+SELECT pg_temp.mov(:cz, pg_temp.k(2507), 'entrega', :fZ4, :Z, :protZ3, NULL, 1, current_date, NULL, :ass);
+SELECT pg_temp.mov(:cz, pg_temp.k(2508), 'entrega', :fZ4, :Z, :protZ3, NULL, 1, current_date, NULL, :ass);
+SELECT pg_temp.como(:cz, format('SELECT public.devolver_entrega_epi(%L, 1, current_date, %L, NULL)::text || public.devolver_entrega_epi(%L, 1, current_date, %L, NULL)::text',
+  pg_temp.id(pg_temp.k(2507)), 'Devolução E', pg_temp.id(pg_temp.k(2508)), 'Devolução F'));
+DELETE FROM contrato_epis_movimentacoes WHERE contrato_epi_id = '44444444-0000-0000-0000-0000000000c4' AND tipo = 'entrada' AND motivo LIKE '%Devolução E';
+UPDATE entregas SET observacao = 'Devolução F (observação corrigida depois)' WHERE id = pg_temp.devn(pg_temp.id(pg_temp.k(2508)), 1);
+SELECT pg_temp.confere('ES35 antes: estoque 4 − 2 + 2 = 4; UMA entrada no histórico, a da devolução F',
+  pg_temp.ctr3() = 4 AND pg_temp.ent3() LIKE '1 entrada(s):%Devolução F', pg_temp.ctr3() || ' | ' || pg_temp.ent3());
+SELECT pg_temp.caso('ES36 estorno da devolução E (sem registro próprio) → aceito', pg_temp.estorno(:cz, pg_temp.devn(pg_temp.id(pg_temp.k(2507)), 1), pg_temp.id(pg_temp.k(2507))), '^OK');
+SELECT pg_temp.confere('ES36 estoque 4 − 1 = 3; o registro da devolução F CONTINUA no histórico',
+  pg_temp.ctr3() = 3 AND pg_temp.ent3() LIKE '1 entrada(s):%Devolução F', pg_temp.ctr3() || ' | ' || pg_temp.ent3());
+SELECT pg_temp.caso('ES37 estorno da devolução F (observação mudou) → aceito', pg_temp.estorno(:cz, pg_temp.devn(pg_temp.id(pg_temp.k(2508)), 1), pg_temp.id(pg_temp.k(2508))), '^OK');
+SELECT pg_temp.confere('ES37 estoque 3 − 1 = 2; sem prova pelo motivo, o registro de F é PRESERVADO (nada é apagado)',
+  pg_temp.ctr3() = 2 AND pg_temp.ent3() LIKE '1 entrada(s):%Devolução F', pg_temp.ctr3() || ' | ' || pg_temp.ent3());
+
 \o
 \echo
 \echo '=== RESULTADO DOS CASOS ==='

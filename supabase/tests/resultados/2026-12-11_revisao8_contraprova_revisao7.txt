@@ -1,0 +1,48 @@
+CONTRAPROVA DA REVISÃO 8 — os testes novos rodados contra a REVISÃO 7 (commit 00c60ed)
+Data: 11/12/2026 13:45 UTC. Postgres local descartável, só dados fictícios. Nada em produção.
+
+Como foi feito: cópia da pasta supabase/ da revisão 8 (ambiente, testes e roteiro), trocando SÓ
+a migration e o rollback pelos arquivos do commit 00c60ed (git show 00c60ed:...).
+Arquivos usados (sha256, iguais aos informados na revisão 7):
+Arquivos: MOVIMENTACAO_EPI.sql sha256 86b61658c7f12e21dc3679d1093ec510bf41e477709e76740bb5ab0be2f8987a
+          MOVIMENTACAO_EPI_ROLLBACK.sql sha256 02b3854d72b0acd06229bc0bc4a7f81495371006a91608f7415e8984e49a91a9
+
+Resultado com a revisão 7: === PLACAR FINAL: 2 falha(s) === no roteiro; casos SQL: 277 de 279 (2 falhas).
+
+=== Candidato único com motivo diferente (testes.sql, seção 19) — saída literal com a revisão 7 ===
+ 270 | PASSOU    | ES32 antes: estoque 6 − 2 + 2 = 6; UMA entrada no histórico, a da devolução D                                        | 6 | 1 entrada(s): Devolução via módulo de entregas — Devolução D
+ 271 | PASSOU    | ES33 estorno da devolução C (sem registro próprio) → aceito                                                          | OK 
+ 272 | PASSOU    | ES33 estoque 6 − 1 = 5; o registro da devolução D CONTINUA no histórico                                              | 5 | 1 entrada(s): Devolução via módulo de entregas — Devolução D
+ 273 | PASSOU    | ES34 estorno da devolução D → aceito                                                                                 | OK 
+ 274 | PASSOU    | ES34 estoque 5 − 1 = 4; agora sai o registro de D                                                                    | 4 | 0 entrada(s)
+ 275 | PASSOU    | ES35 antes: estoque 4 − 2 + 2 = 4; UMA entrada no histórico, a da devolução F                                        | 4 | 1 entrada(s): Devolução via módulo de entregas — Devolução F
+ 276 | PASSOU    | ES36 estorno da devolução E (sem registro próprio) → aceito                                                          | OK 
+ 277 | FALHOU    | ES36 estoque 4 − 1 = 3; o registro da devolução F CONTINUA no histórico                                              | 3 | 0 entrada(s)
+ 278 | PASSOU    | ES37 estorno da devolução F (observação mudou) → aceito                                                              | OK 
+ 279 | FALHOU    | ES37 estoque 3 − 1 = 2; sem prova pelo motivo, o registro de F é PRESERVADO (nada é apagado)                         | 2 | 0 entrada(s)
+
+Leitura:
+ * ES32–ES34 (o cenário exato da auditoria: C sem registro, D com registro e motivo diferente)
+   PASSA também na revisão 7. Motivo: a proteção do registro agrupado encontra a própria linha
+   de D ainda gravada, com o mesmo motivo, e por isso não apaga. A falha da revisão 7 é real,
+   mas aparece quando essa proteção não reconhece a outra linha:
+ * ES35–ES36: igual, mas a observação de F foi editada depois de gravada (a tela antiga grava
+   direto na tabela). Ao estornar E, a revisão 7 encontrou UM candidato (o registro de F), não
+   conferiu o motivo e o APAGOU (0 entradas no lugar de 1).
+ * ES37: na revisão 7, o registro de F já tinha sido apagado no estorno de E.
+
+=== Os mesmos casos na revisão 8 ===
+ 270 | PASSOU    | ES32 antes: estoque 6 − 2 + 2 = 6; UMA entrada no histórico, a da devolução D                                        | 6 | 1 entrada(s): Devolução via módulo de entregas — Devolução D
+ 271 | PASSOU    | ES33 estorno da devolução C (sem registro próprio) → aceito                                                          | OK 
+ 272 | PASSOU    | ES33 estoque 6 − 1 = 5; o registro da devolução D CONTINUA no histórico                                              | 5 | 1 entrada(s): Devolução via módulo de entregas — Devolução D
+ 273 | PASSOU    | ES34 estorno da devolução D → aceito                                                                                 | OK 
+ 274 | PASSOU    | ES34 estoque 5 − 1 = 4; agora sai o registro de D                                                                    | 4 | 0 entrada(s)
+ 275 | PASSOU    | ES35 antes: estoque 4 − 2 + 2 = 4; UMA entrada no histórico, a da devolução F                                        | 4 | 1 entrada(s): Devolução via módulo de entregas — Devolução F
+ 276 | PASSOU    | ES36 estorno da devolução E (sem registro próprio) → aceito                                                          | OK 
+ 277 | PASSOU    | ES36 estoque 4 − 1 = 3; o registro da devolução F CONTINUA no histórico                                              | 3 | 1 entrada(s): Devolução via módulo de entregas — Devolução F
+ 278 | PASSOU    | ES37 estorno da devolução F (observação mudou) → aceito                                                              | OK 
+ 279 | PASSOU    | ES37 estoque 3 − 1 = 2; sem prova pelo motivo, o registro de F é PRESERVADO (nada é apagado)                         | 2 | 1 entrada(s): Devolução via módulo de entregas — Devolução F
+Revisão 8: === PLACAR FINAL: 0 falha(s) ===; casos SQL 279 de 279.
+
+Consequência da regra (ES37): quando a observação de uma devolução é editada depois, o motivo
+deixa de provar a ligação; o estorno corrige o estoque e o registro de entrada FICA no histórico.

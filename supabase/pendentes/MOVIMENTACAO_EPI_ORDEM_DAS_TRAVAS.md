@@ -1,4 +1,4 @@
-# Movimentação de EPI — ordem das travas (revisão 7)
+# Movimentação de EPI — ordem das travas (revisão 8)
 
 Um impasse (deadlock) acontece quando duas gravações seguram linhas diferentes e
 cada uma espera a linha que a outra segura. Ele não acontece se **todos os
@@ -67,6 +67,8 @@ do contrato, que já serializa quem mexe naquele estoque):
 - nenhum registro correspondente → nada é apagado do histórico;
 - mais de um → desempata pelo motivo gravado; se a dúvida continuar, recusa
   ("não dá para saber qual é desta movimentação. Nada foi gravado.");
+- revisão 8: o motivo gravado passa a ser conferido SEMPRE, também quando há
+  um candidato só (um candidato único não prova que o registro é da linha);
 - um → apaga, salvo se o registro também for de outra linha ainda gravada
   (o gatilho de inclusão junta linhas iguais gravadas juntas).
 
@@ -97,3 +99,4 @@ Também entrou o K20b (ordem inversa do K20). Contraprova:
 | Estorno × devolução de OUTRA entrega, mesmo estoque do contrato (estorno primeiro) | K20b (revisão 7) |
 | Estoque duplicado do mesmo EPI no contrato (não concorrente) | ES21–ES23 em `testes.sql` |
 | Histórico do contrato: registro ambíguo, sem registro ou dividido entre duas linhas (não concorrente) | ES24–ES31 em `testes.sql` |
+| Histórico do contrato: candidato único com motivo diferente (revisão 8) | ES32–ES37 em `testes.sql` |
