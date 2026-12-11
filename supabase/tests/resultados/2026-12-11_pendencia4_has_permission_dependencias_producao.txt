@@ -1,0 +1,104 @@
+EVIDÊNCIA — PENDÊNCIA 4 — CONSULTA 8.1 (dependências de has_permission)
+=====================================================================
+Ambiente ........: PRODUÇÃO (projeto Supabase estmuducawmftvpbeutm)
+Data/hora (UTC) .: 2026-12-11 14:54:58 (capturada imediatamente antes da execução)
+Commit de origem : ae90c94 (supabase/pendentes/HAS_PERMISSION_AVALIACAO.md, seção 8.1)
+Execução ........: ÚNICA, SOMENTE LEITURA. Nenhuma repetição.
+                   Não foram executadas as seções 8.2 (correção) nem 8.3 (reversão).
+                   Nenhum GRANT, REVOKE, ALTER, CREATE ou escrita.
+                   Nenhuma tabela de dados consultada (só catálogo: pg_proc, pg_policies, pg_views).
+                   has_permission e outras funções de negócio NÃO foram chamadas.
+Conferência .....: o SQL executado é idêntico, byte a byte, ao da seção 8.1 no commit ae90c94.
+
+---------------------------------------------------------------------
+SQL EXECUTADO (exato)
+---------------------------------------------------------------------
+-- PENDÊNCIA 4 — QUEM USA has_permission. SOMENTE LEITURA, SÓ CATÁLOGO.
+-- Não lê nenhuma tabela de dados. Devolve nomes de objetos, papéis e propriedades.
+SELECT 'A_assinatura' AS bloco,
+       p.oid::regprocedure::text AS objeto,
+       'security_definer=' || p.prosecdef || '; volatilidade=' || p.provolatile::text ||
+       '; config=' || coalesce(array_to_string(p.proconfig, ','), '-') ||
+       '; dono=' || pg_get_userbyid(p.proowner) ||
+       '; acl=' || coalesce(p.proacl::text, '(padrão: PUBLIC)') ||
+       '; md5=' || md5(p.prosrc) AS detalhe
+  FROM pg_proc p
+ WHERE p.proname = 'has_permission'
+UNION ALL
+SELECT 'B_politica',
+       pol.schemaname || '.' || pol.tablename || ' / ' || pol.policyname,
+       'cmd=' || pol.cmd || '; papeis=' || array_to_string(pol.roles, ',') ||
+       '; permissiva=' || pol.permissive
+  FROM pg_policies pol
+ WHERE coalesce(pol.qual, '') ILIKE '%has_permission%'
+    OR coalesce(pol.with_check, '') ILIKE '%has_permission%'
+UNION ALL
+SELECT 'C_funcao_que_chama',
+       p.oid::regprocedure::text,
+       'security_definer=' || p.prosecdef ||
+       '; acl=' || coalesce(p.proacl::text, '(padrão: PUBLIC)')
+  FROM pg_proc p
+ WHERE p.prosrc ILIKE '%has_permission%'
+   AND p.proname <> 'has_permission'
+UNION ALL
+SELECT 'D_visao',
+       v.schemaname || '.' || v.viewname,
+       'dono=' || v.viewowner
+  FROM pg_views v
+ WHERE v.definition ILIKE '%has_permission%'
+ORDER BY 1, 2;
+
+---------------------------------------------------------------------
+RESULTADO COMPLETO
+---------------------------------------------------------------------
+Bloco A — assinaturas de has_permission (1 linha)
+  public.has_permission(uuid,text)
+    security_definer = true
+    volatilidade     = s (STABLE)
+    config           = search_path=public
+    dono             = postgres
+    acl              = {=X/postgres,postgres=X/postgres,anon=X/postgres,authenticated=X/postgres,service_role=X/postgres}
+    md5 (prosrc)     = fff5dd1e80db2cac04688067d285e2a2
+
+Bloco B — políticas RLS que citam has_permission (7 linhas)
+  public.aso_assinaturas    | aso_assinaturas_select_v4 | SELECT | papeis=authenticated | PERMISSIVE
+  public.aso_exames         | aso_exames_select_v4      | SELECT | papeis=public        | PERMISSIVE   <-- inclui anon
+  public.aso_medicos        | aso_medicos_select_v4     | SELECT | papeis=authenticated | PERMISSIVE
+  public.aso_riscos         | aso_riscos_select_v4      | SELECT | papeis=public        | PERMISSIVE   <-- inclui anon
+  public.asos               | asos_select_v4            | SELECT | papeis=authenticated | PERMISSIVE
+  public.funcionarios       | funcionarios_rh_select_v3 | SELECT | papeis=authenticated | PERMISSIVE
+  public.locais_emissao_aso | locais_emissao_select_v4  | SELECT | papeis=authenticated | PERMISSIVE
+
+Bloco C — funções que citam has_permission no corpo: NENHUMA LINHA
+  (nenhuma função SECURITY DEFINER nem SECURITY INVOKER encontrada pela busca textual)
+
+Bloco D — views que citam has_permission: NENHUMA LINHA
+
+---------------------------------------------------------------------
+LEITURA DO RESULTADO
+---------------------------------------------------------------------
+1. Bloco A confere com o documento: md5, dono, search_path e ACL iguais aos
+   usados como guarda na seção 8.2.
+2. Bloco B traz DUAS políticas aplicadas ao papel "public" (que inclui anon):
+   aso_exames_select_v4 e aso_riscos_select_v4. Origem no repositório:
+   supabase/migrations/20260705123917_54eaae51-9aa9-4e66-b618-cd118dbc1166.sql
+   (CREATE POLICY ... FOR SELECT USING (...) sem "TO authenticated").
+   Consequência provável se a 8.2 fosse aplicada como está: um SELECT feito
+   por anon nessas duas tabelas poderia passar a dar erro
+   ("permission denied for function has_permission") em vez de voltar vazio.
+   Isso NÃO foi testado em produção. Não foi verificado se alguma tela sem
+   login lê essas tabelas.
+3. Blocos C e D vazios.
+
+RESSALVA (exigida pelo responsável):
+  A busca textual em pg_proc.prosrc e nas definições das views é um
+  levantamento de dependências, mas não prova que todas as dependências
+  possíveis foram identificadas. Chamadas dinâmicas ou dependências
+  construídas indiretamente podem não aparecer nessa busca. A consulta também
+  não examina materialized views. Portanto, resultado vazio nos blocos C e D é
+  evidência favorável, mas não garantia absoluta.
+
+CONCLUSÃO
+  Foi encontrada dependência do papel PUBLIC/anon (bloco B). Conforme a
+  instrução recebida, a correção 8.2 NÃO avança. A proposta 8.2 precisa de
+  revisão e de nova avaliação antes de qualquer execução.
