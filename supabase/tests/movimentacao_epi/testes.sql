@@ -879,6 +879,80 @@ SELECT pg_temp.caso('ES23 sem a duplicidade → estorno aceito', pg_temp.estorno
 SELECT pg_temp.confere('ES23 estoque 8 − 1 = 7; o histórico perdeu SÓ a entrada da devolução (as 2 saídas ficam, inclusive a gravada depois)',
   pg_temp.ctr2() = '7' AND pg_temp.hist2() = '2 saída(s) / 0 entrada(s)', pg_temp.ctr2() || ' | ' || pg_temp.hist2());
 
+
+-- ==== 18. HISTÓRICO DO CONTRATO NO ESTORNO: SÓ UMA CORRESPONDÊNCIA (revisão 7) ==
+-- Trabalhador Z4 (contrato) e um 3º EPI do contrato, com estoque próprio, para
+-- as contas ficarem isoladas.
+INSERT INTO funcionarios (id, nome, empresa_id, contrato_id) VALUES
+ ('22222222-0000-0000-0000-0000000000c4', 'Trabalhador Z4 do contrato (fictício)', :Z, 'cccccccc-0000-0000-0000-00000000000c');
+\set fZ4 '\'22222222-0000-0000-0000-0000000000c4\''
+INSERT INTO epis (id, nome, ca, validade, estoque, empresa_id) VALUES
+ ('33333333-0000-0000-0000-0000000000c4', 'Óculos Z3 (fictício)', '30004', '2030-01-01', 0, :Z);
+\set protZ3 '\'33333333-0000-0000-0000-0000000000c4\''
+INSERT INTO contrato_epis (id, contrato_id, epi_id, estoque, empresa_id) VALUES
+ ('44444444-0000-0000-0000-0000000000c4', 'cccccccc-0000-0000-0000-00000000000c', :protZ3, 10, :Z);
+CREATE FUNCTION pg_temp.ctr3() RETURNS int LANGUAGE sql AS $$
+  SELECT estoque FROM contrato_epis WHERE id = '44444444-0000-0000-0000-0000000000c4' $$;
+-- Entradas do histórico deste estoque: quantidade e motivos, em ordem.
+CREATE FUNCTION pg_temp.ent3() RETURNS text LANGUAGE sql AS $$
+  SELECT count(*) || ' entrada(s)' || coalesce(': ' || string_agg(motivo, ' | ' ORDER BY motivo), '')
+    FROM contrato_epis_movimentacoes WHERE contrato_epi_id = '44444444-0000-0000-0000-0000000000c4' AND tipo = 'entrada' $$;
+CREATE FUNCTION pg_temp.tudo3() RETURNS text LANGUAGE sql AS $$
+  SELECT md5(coalesce((SELECT string_agg(id||'|'||status||'|'||quantidade||'|'||coalesce(observacao,''), ',' ORDER BY id) FROM entregas WHERE funcionario_id = '22222222-0000-0000-0000-0000000000c4'), '')
+         || '/' || coalesce((SELECT string_agg(id::text, ',' ORDER BY id) FROM contrato_epis_movimentacoes WHERE contrato_epi_id = '44444444-0000-0000-0000-0000000000c4'), ''))
+         || '/' || pg_temp.ctr3() $$;
+SELECT pg_temp.mov(:cz, pg_temp.k(2501), 'entrega', :fZ4, :Z, :protZ3, NULL, 1, current_date, NULL, :ass);
+SELECT pg_temp.mov(:cz, pg_temp.k(2502), 'entrega', :fZ4, :Z, :protZ3, NULL, 1, current_date, NULL, :ass);
+SELECT pg_temp.mov(:cz, pg_temp.k(2503), 'entrega', :fZ4, :Z, :protZ3, NULL, 1, current_date, NULL, :ass);
+SELECT pg_temp.mov(:cz, pg_temp.k(2504), 'entrega', :fZ4, :Z, :protZ3, NULL, 1, current_date, NULL, :ass);
+
+-- (a) Duas devoluções IGUAIS em quantidade, autor e momento, com observações
+-- diferentes (um comando só): dois registros no histórico, que só o motivo separa.
+SELECT pg_temp.como(:cz, format('SELECT public.devolver_entrega_epi(%L, 1, current_date, %L, NULL)::text || public.devolver_entrega_epi(%L, 1, current_date, %L, NULL)::text',
+  pg_temp.id(pg_temp.k(2503)), 'Devolução A', pg_temp.id(pg_temp.k(2504)), 'Devolução B'));
+SELECT pg_temp.confere('ES24 antes: estoque 10 − 4 + 2 = 8; duas entradas no histórico, com motivos diferentes',
+  pg_temp.ctr3() = 8 AND pg_temp.ent3() LIKE '2 entrada(s):%Devolução A%Devolução B%', pg_temp.ctr3() || ' | ' || pg_temp.ent3());
+SELECT pg_temp.caso('ES25 estorno da devolução A → aceito', pg_temp.estorno(:cz, pg_temp.devn(pg_temp.id(pg_temp.k(2503)), 1), pg_temp.id(pg_temp.k(2503))), '^OK');
+SELECT pg_temp.confere('ES25 estoque 8 − 1 = 7; saiu do histórico SÓ a entrada da devolução A (a de B fica)',
+  pg_temp.ctr3() = 7 AND pg_temp.ent3() LIKE '1 entrada(s):%Devolução B%' AND pg_temp.ent3() NOT LIKE '%Devolução A%', pg_temp.ctr3() || ' | ' || pg_temp.ent3());
+
+-- (b) Registro duplicado no histórico (cópia exata da entrada de B, como um
+-- dado sujo): não dá para saber qual apagar → recusa, nada gravado.
+INSERT INTO contrato_epis_movimentacoes (contrato_epi_id, contrato_id, epi_id, empresa_id, tipo, quantidade, motivo, created_by, created_at)
+SELECT contrato_epi_id, contrato_id, epi_id, empresa_id, tipo, quantidade, motivo, created_by, created_at
+  FROM contrato_epis_movimentacoes WHERE contrato_epi_id = '44444444-0000-0000-0000-0000000000c4' AND tipo = 'entrada';
+SELECT set_config('t.z4', pg_temp.tudo3(), false);
+SELECT pg_temp.caso('ES26 dois registros iguais no histórico → estorno recusado (não escolhe um qualquer)',
+  pg_temp.estorno(:cz, pg_temp.devn(pg_temp.id(pg_temp.k(2504)), 1), pg_temp.id(pg_temp.k(2504))), 'não dá para saber qual é desta movimentação.*Nada foi gravado');
+SELECT pg_temp.confere('ES26 nada gravado: entregas, histórico e estoque iguais (7)', pg_temp.tudo3() = current_setting('t.z4'), pg_temp.ctr3()::text);
+DELETE FROM contrato_epis_movimentacoes
+ WHERE id = (SELECT id FROM contrato_epis_movimentacoes WHERE contrato_epi_id = '44444444-0000-0000-0000-0000000000c4' AND tipo = 'entrada' ORDER BY id LIMIT 1);
+SELECT pg_temp.caso('ES27 sem a duplicidade → estorno da devolução B aceito', pg_temp.estorno(:cz, pg_temp.devn(pg_temp.id(pg_temp.k(2504)), 1), pg_temp.id(pg_temp.k(2504))), '^OK');
+SELECT pg_temp.confere('ES27 estoque 7 − 1 = 6; nenhuma entrada no histórico', pg_temp.ctr3() = 6 AND pg_temp.ent3() = '0 entrada(s)', pg_temp.ctr3() || ' | ' || pg_temp.ent3());
+
+-- (c) Devolução sem registro no histórico (linha antiga, gravada antes do
+-- histórico existir): o estoque é corrigido e nada é apagado do histórico.
+SELECT pg_temp.dev(:cz, pg_temp.id(pg_temp.k(2503)), 1);
+DELETE FROM contrato_epis_movimentacoes WHERE contrato_epi_id = '44444444-0000-0000-0000-0000000000c4' AND tipo = 'entrada';
+SELECT set_config('t.z4h', (SELECT count(*)::text FROM contrato_epis_movimentacoes WHERE contrato_epi_id = '44444444-0000-0000-0000-0000000000c4'), false);
+SELECT pg_temp.caso('ES28 devolução sem registro no histórico → estorno aceito', pg_temp.estorno(:cz, pg_temp.devn(pg_temp.id(pg_temp.k(2503)), 1), pg_temp.id(pg_temp.k(2503))), '^OK');
+SELECT pg_temp.confere('ES28 estoque 6 + 1 − 1 = 6; nenhum registro do histórico apagado',
+  pg_temp.ctr3() = 6 AND (SELECT count(*)::text FROM contrato_epis_movimentacoes WHERE contrato_epi_id = '44444444-0000-0000-0000-0000000000c4') = current_setting('t.z4h'),
+  pg_temp.ctr3() || ' | ' || current_setting('t.z4h'));
+
+-- (d) Baixa por desligamento com duas devoluções iguais: o gatilho de
+-- inclusão (texto de produção) junta as duas num registro só do histórico.
+-- O registro é das DUAS: o 1º estorno não pode apagá-lo; o 2º apaga.
+SELECT pg_temp.caso('ES29 baixa por desligamento: duas devoluções iguais → aceita',
+  pg_temp.desl(:cz, :fZ4, format('[{"entrega_id":"%s","acao":"retorno"},{"entrega_id":"%s","acao":"retorno"}]', pg_temp.id(pg_temp.k(2501)), pg_temp.id(pg_temp.k(2502)))), '^OK');
+SELECT pg_temp.confere('ES29 estoque 6 + 2 = 8; UM registro de entrada no histórico (as duas linhas juntas)',
+  pg_temp.ctr3() = 8 AND pg_temp.ent3() LIKE '1 entrada(s):%desligamento%', pg_temp.ctr3() || ' | ' || pg_temp.ent3());
+SELECT pg_temp.caso('ES30 estorno da 1ª devolução do desligamento → aceito', pg_temp.estorno(:cz, pg_temp.devn(pg_temp.id(pg_temp.k(2501)), 1), pg_temp.id(pg_temp.k(2501))), '^OK');
+SELECT pg_temp.confere('ES30 estoque 8 − 1 = 7; o registro FICA (ainda é da 2ª devolução)',
+  pg_temp.ctr3() = 7 AND pg_temp.ent3() LIKE '1 entrada(s):%desligamento%', pg_temp.ctr3() || ' | ' || pg_temp.ent3());
+SELECT pg_temp.caso('ES31 estorno da 2ª devolução do desligamento → aceito', pg_temp.estorno(:cz, pg_temp.devn(pg_temp.id(pg_temp.k(2502)), 1), pg_temp.id(pg_temp.k(2502))), '^OK');
+SELECT pg_temp.confere('ES31 estoque 7 − 1 = 6; agora o registro sai', pg_temp.ctr3() = 6 AND pg_temp.ent3() = '0 entrada(s)', pg_temp.ctr3() || ' | ' || pg_temp.ent3());
+
 \o
 \echo
 \echo '=== RESULTADO DOS CASOS ==='

@@ -1,6 +1,8 @@
 -- =============================================================================
 -- MOVIMENTAÇÃO DE EPI — Entrega, Substituição, Perda e Dano num passo só
--- (revisão 6: o gatilho que desfaz o estoque do contrato ao apagar uma linha
+-- (revisão 7: no histórico do contrato, o estorno só apaga um registro
+--  quando ele corresponde exatamente a uma linha; se houver dúvida, recusa;
+--  revisão 6: o gatilho que desfaz o estoque do contrato ao apagar uma linha
 --  trava o estoque ANTES de ler (sem atualização perdida), recusa estoque
 --  duplicado do mesmo EPI no contrato e apaga do histórico só o registro
 --  daquela linha;
@@ -42,6 +44,12 @@
 --       * apaga do histórico do contrato só o registro gerado por aquela
 --         linha (mesmo sentido, quantidade, autor e momento), não o mais
 --         recente de mesma quantidade.
+--     Revisão 7, no mesmo gatilho: conta os registros do histórico que
+--     correspondem à linha apagada. Nenhum: não apaga nada do histórico.
+--     Mais de um: desempata pelo motivo gravado; continuando a dúvida,
+--     recusa e nada é gravado. Um: apaga, salvo se o registro também for de
+--     outra linha ainda gravada (o gatilho de inclusão junta linhas iguais
+--     gravadas juntas); aí ele sai com a última delas.
 --  3. Gatilho auto_substituicao_epi: deixa de marcar como "substituído" TODAS
 --     as entregas ativas do trabalhador com o mesmo CA. Encerra no máximo UMA:
 --       * fluxo novo: nenhuma (quem encerra é registrar_movimentacao_epi, pela
@@ -321,6 +329,11 @@ DECLARE
   _is_return boolean;
   _mov_id uuid;
   _linhas integer;
+  _tipo_mov text;
+  _motivo text;
+  _achados integer;
+  _mov_motivo text;
+  _mov_criado timestamptz;
 BEGIN
   -- Perda/dano do fluxo de movimentação não mexeram no estoque ao entrar;
   -- por isso também não mexem ao sair.
@@ -372,25 +385,96 @@ BEGIN
     UPDATE contrato_epis SET estoque = GREATEST(_current_stock - OLD.quantidade, 0) WHERE id = _contrato_epi_id;
   END IF;
 
-  -- (revisão 6) Apaga do histórico o registro que ESTA linha gerou: o mesmo
-  -- sentido (saída para entrega/substituição, entrada para devolução), a
-  -- mesma quantidade, o mesmo autor e gravado junto com ela (a mesma janela
-  -- de 2 segundos que o gatilho de inclusão usa). Antes apagava o mais
-  -- RECENTE de mesma quantidade, que podia ser o registro de outra
-  -- movimentação gravada depois.
-  SELECT id INTO _mov_id
+  -- (revisão 6/7) Apaga do histórico do contrato o registro que ESTA linha
+  -- gerou, e só ele. Antes apagava o mais RECENTE de mesma quantidade, que
+  -- podia ser de outra movimentação.
+  --
+  -- Correspondência: mesmo estoque, EPI, quantidade, sentido (saída para
+  -- entrega/substituição, entrada para devolução), autor e gravado junto
+  -- (a mesma janela de 2 segundos que o gatilho de inclusão usa).
+  --   * nenhum registro → nada é apagado do histórico (linha antiga, gravada
+  --     antes do histórico existir, ou cujo registro já foi apagado junto com
+  --     outra linha que o dividia — ver abaixo);
+  --   * mais de um → desempata pelo motivo que o gatilho de inclusão grava
+  --     ("<Tipo> via módulo de entregas — <observação>"); se ainda não for
+  --     exatamente um, RECUSA: não dá para saber qual apagar;
+  --   * exatamente um → apaga essa linha do histórico, a não ser que ela
+  --     também registre OUTRA linha de entregas que continua gravada (o
+  --     gatilho de inclusão junta num registro só as linhas iguais gravadas
+  --     juntas — por exemplo, duas devoluções iguais da baixa por
+  --     desligamento). Nesse caso o registro fica e sai com a última delas.
+  _tipo_mov := CASE WHEN _is_outgoing THEN 'saida' ELSE 'entrada' END;
+
+  SELECT count(*), (array_agg(id))[1] INTO _achados, _mov_id
   FROM contrato_epis_movimentacoes
   WHERE contrato_epi_id = _contrato_epi_id
     AND epi_id = OLD.epi_id
     AND quantidade = OLD.quantidade
-    AND tipo = CASE WHEN _is_outgoing THEN 'saida' ELSE 'entrada' END
+    AND tipo = _tipo_mov
     AND created_by IS NOT DISTINCT FROM OLD.created_by
-    AND abs(extract(epoch FROM (created_at - OLD.created_at))) < 2
-  ORDER BY abs(extract(epoch FROM (created_at - OLD.created_at))), created_at, id
-  LIMIT 1;
+    AND abs(extract(epoch FROM (created_at - OLD.created_at))) < 2;
 
-  IF _mov_id IS NOT NULL THEN
-    DELETE FROM contrato_epis_movimentacoes WHERE id = _mov_id;
+  IF _achados > 1 THEN
+    _motivo := CASE OLD.tipo::text
+                 WHEN 'entrega' THEN 'Entrega'
+                 WHEN 'troca' THEN 'Troca'
+                 WHEN 'substituicao' THEN 'Substituição'
+                 WHEN 'devolucao' THEN 'Devolução'
+                 WHEN 'perda' THEN 'Perda'
+                 WHEN 'dano' THEN 'Dano'
+                 ELSE OLD.tipo::text
+               END || ' via módulo de entregas'
+               || CASE WHEN OLD.observacao IS NOT NULL AND OLD.observacao <> ''
+                       THEN ' — ' || OLD.observacao ELSE '' END;
+
+    SELECT count(*), (array_agg(id))[1] INTO _achados, _mov_id
+    FROM contrato_epis_movimentacoes
+    WHERE contrato_epi_id = _contrato_epi_id
+      AND epi_id = OLD.epi_id
+      AND quantidade = OLD.quantidade
+      AND tipo = _tipo_mov
+      AND created_by IS NOT DISTINCT FROM OLD.created_by
+      AND abs(extract(epoch FROM (created_at - OLD.created_at))) < 2
+      AND motivo = _motivo;
+
+    IF _achados <> 1 THEN
+      RAISE EXCEPTION 'Há registros parecidos no histórico do estoque do contrato e não dá para saber qual é desta movimentação. Nada foi gravado.';
+    END IF;
+  END IF;
+
+  IF _achados = 1 THEN
+    SELECT motivo, created_at INTO _mov_motivo, _mov_criado
+    FROM contrato_epis_movimentacoes WHERE id = _mov_id;
+
+    -- Outra linha de entregas, ainda gravada, que o gatilho de inclusão juntou
+    -- neste mesmo registro (mesmas condições que ele usa para juntar).
+    IF NOT EXISTS (
+      SELECT 1
+      FROM entregas e
+      JOIN funcionarios f ON f.id = e.funcionario_id
+      WHERE e.id <> OLD.id
+        AND f.contrato_id = _contrato_id
+        AND e.epi_id = OLD.epi_id
+        AND e.tipo = OLD.tipo
+        AND NOT (e.tipo IN ('perda', 'dano') AND e.entrega_origem_id IS NOT NULL)
+        AND e.quantidade = OLD.quantidade
+        AND e.created_by IS NOT DISTINCT FROM OLD.created_by
+        AND abs(extract(epoch FROM (_mov_criado - e.created_at))) < 2
+        AND CASE e.tipo::text
+              WHEN 'entrega' THEN 'Entrega'
+              WHEN 'troca' THEN 'Troca'
+              WHEN 'substituicao' THEN 'Substituição'
+              WHEN 'devolucao' THEN 'Devolução'
+              WHEN 'perda' THEN 'Perda'
+              WHEN 'dano' THEN 'Dano'
+              ELSE e.tipo::text
+            END || ' via módulo de entregas'
+            || CASE WHEN e.observacao IS NOT NULL AND e.observacao <> ''
+                    THEN ' — ' || e.observacao ELSE '' END
+            = _mov_motivo
+    ) THEN
+      DELETE FROM contrato_epis_movimentacoes WHERE id = _mov_id;
+    END IF;
   END IF;
 
   RETURN OLD;
@@ -1376,7 +1460,7 @@ BEGIN
     RAISE EXCEPTION 'Texto novo de sync_contrato_stock_on_entrega não confere. Tudo desfeito.';
   END IF;
   IF (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.reverse_contrato_stock_on_entrega_delete()'::regprocedure)
-       IS DISTINCT FROM '147a144901bb35c229bb066714de2f34' THEN
+       IS DISTINCT FROM '1ab3006766dd49a746396b117e2718cf' THEN
     RAISE EXCEPTION 'Texto novo de reverse_contrato_stock_on_entrega_delete não confere. Tudo desfeito.';
   END IF;
   IF (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.auto_substituicao_epi()'::regprocedure)

@@ -1,4 +1,4 @@
-# Movimentação de EPI — ordem das travas (revisão 6)
+# Movimentação de EPI — ordem das travas (revisão 7)
 
 Um impasse (deadlock) acontece quando duas gravações seguram linhas diferentes e
 cada uma espera a linha que a outra segura. Ele não acontece se **todos os
@@ -58,6 +58,21 @@ A trava continua sendo a última da ordem (estoque do contrato), então a
 ordem geral não muda. Contraprova:
 `supabase/tests/resultados/2026-12-11_revisao6_contraprova_revisao5.txt`.
 
+## O que mudou na revisão 7
+
+Nenhuma trava nova: a ordem é a mesma. Mudou só a escolha do registro do
+histórico do contrato que o estorno apaga (feita depois da trava do estoque
+do contrato, que já serializa quem mexe naquele estoque):
+
+- nenhum registro correspondente → nada é apagado do histórico;
+- mais de um → desempata pelo motivo gravado; se a dúvida continuar, recusa
+  ("não dá para saber qual é desta movimentação. Nada foi gravado.");
+- um → apaga, salvo se o registro também for de outra linha ainda gravada
+  (o gatilho de inclusão junta linhas iguais gravadas juntas).
+
+Também entrou o K20b (ordem inversa do K20). Contraprova:
+`supabase/tests/resultados/2026-12-11_revisao7_contraprova_revisao6.txt`.
+
 ## Onde cada combinação é testada (log de homologação, seção 4)
 
 | Combinação | Caso |
@@ -78,5 +93,7 @@ ordem geral não muda. Contraprova:
 | Substituição antiga × nova, entregas DIFERENTES, mesmo estoque do contrato, nas duas ordens | K17 |
 | Substituição antiga × entrega nova, entregas DIFERENTES, mesmo estoque da empresa, nas duas ordens | K18 |
 | Estorno × entrega nova, MESMO estoque do contrato, nas duas ordens | K19 (revisão 5: atualização perdida quando o estorno chega depois) |
-| Estorno × devolução de OUTRA entrega, mesmo estoque do contrato | K20 (revisão 5: atualização perdida) |
+| Estorno × devolução de OUTRA entrega, mesmo estoque do contrato (devolução primeiro) | K20 (revisão 5: atualização perdida) |
+| Estorno × devolução de OUTRA entrega, mesmo estoque do contrato (estorno primeiro) | K20b (revisão 7) |
 | Estoque duplicado do mesmo EPI no contrato (não concorrente) | ES21–ES23 em `testes.sql` |
+| Histórico do contrato: registro ambíguo, sem registro ou dividido entre duas linhas (não concorrente) | ES24–ES31 em `testes.sql` |

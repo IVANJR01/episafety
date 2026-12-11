@@ -1,5 +1,5 @@
 #!/bin/bash
-# Homologação descartável da MOVIMENTAÇÃO DE EPI (migration pendente, revisão 6).
+# Homologação descartável da MOVIMENTAÇÃO DE EPI (migration pendente, revisão 7).
 # Postgres 16 local, sem ligação com o Supabase, só dados fictícios.
 # Uso (como root, na raiz do repositório):
 #   D=/caminho/vazio bash supabase/tests/movimentacao_epi/rodar_homologacao.sh
@@ -12,7 +12,7 @@ rm -rf "$D"; mkdir -p $D && chown postgres $D
 su postgres -s /bin/bash -c "/usr/lib/postgresql/16/bin/initdb -D $D/data -A trust -U postgres >/dev/null && /usr/lib/postgresql/16/bin/pg_ctl -D $D/data -o '-p 55441 -k $D -c listen_addresses=' -l $D/log start >/dev/null" && sleep 2
 cd "$(dirname "$0")/../../.."
 P="psql -h $D -p 55441 -U postgres -X -q"
-LOG=supabase/tests/resultados/$(date -u +%Y-%m-%d)_movimentacao_epi_homologacao_log.txt
+LOG=supabase/tests/resultados/$(date -u +%Y-%m-%d)_movimentacao_epi_homologacao_log_revisao7.txt
 $P -c "select 1" >/dev/null 2>&1 || { echo "Postgres descartável não subiu em $D; nada foi testado." >&2; exit 1; }
 # Assinaturas de verdade: um traço desenhado, salvo em PNG e em JPEG (como o quadro faz).
 python3 -I - "$D" <<'PY'
@@ -48,7 +48,7 @@ sessao(){ # $1 = arquivo de saída, $2 = SQL dentro da transação, $3 = segundo
   printf '%s\n' "\\set jpeg \`cat \"$D/assinatura_jpeg.txt\"\`" "\\o /dev/null" "begin;" "${4:-$como_tm}" "\\o" "$2" "\\o /dev/null" "select pg_sleep($3);" "commit;" > $1.sql
   $P -tA -f $1.sql > $1.out 2>&1; }
 {
-echo "HOMOLOGAÇÃO LOCAL — MOVIMENTAÇÃO DE EPI (revisão 6) — $(date -u '+%d/%m/%Y %H:%M UTC')"
+echo "HOMOLOGAÇÃO LOCAL — MOVIMENTAÇÃO DE EPI (revisão 7) — $(date -u '+%d/%m/%Y %H:%M UTC')"
 echo "Postgres $($P -tA -c 'show server_version') descartável. Só dados fictícios. Nenhuma ligação com produção."
 echo "Arquivos: MOVIMENTACAO_EPI.sql sha256 $(sha256sum supabase/pendentes/MOVIMENTACAO_EPI.sql | cut -c1-64)"
 echo "          MOVIMENTACAO_EPI_ROLLBACK.sql sha256 $(sha256sum supabase/pendentes/MOVIMENTACAO_EPI_ROLLBACK.sql | cut -c1-64)"
@@ -285,6 +285,20 @@ sleep 0.7; sessao $D/k20b "select estornar_devolucao_epi('$D20', '$O19', null, n
 confere "K20 nenhum impasse e nenhum erro" "$(cat $D/k20a.out $D/k20b.out | grep -ci 'deadlock\|ERROR')" "0"
 confere "K20 estoque = antes + 2 (devolução da outra) − 1 (estorno)" "$(est19)" "$((E0 + 1))"
 confere "K20 histórico: as entradas ficam iguais em número (+1 da outra devolução, −1 da estornada)" "$(hist19)" "$H0"
+echo "K20b: a ordem inversa — o estorno chega primeiro e segura o estoque; a devolução de OUTRA entrega chega 0,7 s depois"
+sessao $D/k20e "$(regz aaaa0000-0000-0000-0000-900000002002 entrega $W19 null 2 null)" 0 "$como_cz"
+O20b=$($P -tA -c "select id from entregas where chave_movimentacao='aaaa0000-0000-0000-0000-900000002002'")
+sessao $D/k20f "select devolver_entrega_epi('$O19', 1, current_date, 'Devolução K20b', null);" 0 "$como_cz"
+D20b=$($P -tA -c "select id from entregas where entrega_origem_id='$O19' and tipo='devolucao' order by created_at desc, id desc limit 1")
+confere "D20b: a devolução de preparo foi gravada" "$([ -n "$D20b" ] && echo sim)" "sim"
+E0=$(est19); H0=$(hist19)
+ENT0=$($P -tA -c "select count(*) from contrato_epis_movimentacoes where contrato_epi_id='$CE' and tipo='entrada' and motivo like '%Devolução K20b%'")
+sessao $D/k20g "select estornar_devolucao_epi('$D20b', '$O19', null, null, null);" 2 "$como_cz" &
+sleep 0.7; sessao $D/k20h "select devolver_entrega_epi('$O20b', 2, current_date, 'Devolução K20b outra', null);" 0 "$como_cz"; wait
+confere "K20b nenhum impasse e nenhum erro" "$(cat $D/k20g.out $D/k20h.out | grep -ci 'deadlock\|ERROR')" "0"
+confere "K20b estoque = antes − 1 (estorno) + 2 (devolução da outra)" "$(est19)" "$((E0 + 1))"
+confere "K20b histórico: as entradas ficam iguais em número (−1 da estornada, +1 da outra devolução)" "$(hist19)" "$H0"
+confere "K20b histórico: saiu a entrada da devolução estornada e ficou a da outra devolução" "$($P -tA -c "select (select count(*) from contrato_epis_movimentacoes where contrato_epi_id='$CE' and tipo='entrada' and motivo like '%Devolução K20b' )||'/'||(select count(*) from contrato_epis_movimentacoes where contrato_epi_id='$CE' and tipo='entrada' and motivo like '%Devolução K20b outra%')")" "$((ENT0 - 1))/1"
 echo; echo "### 5. Rollback com movimentações gravadas (deve BARRAR sem mudar nada)"
 S4=$(snap); apl supabase/pendentes/MOVIMENTACAO_EPI_ROLLBACK.sql; R=$?
 confere "rollback barrado" "$R" "3"

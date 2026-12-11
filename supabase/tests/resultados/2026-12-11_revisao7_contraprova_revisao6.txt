@@ -1,0 +1,76 @@
+CONTRAPROVA DA REVISÃO 7 — os testes novos rodados contra a REVISÃO 6 (commit 889ecdd)
+Data: 11/12/2026 00:36 UTC. Postgres local descartável, só dados fictícios. Nada em produção.
+
+Como foi feito: cópia da pasta supabase/ da revisão 7 (ambiente, testes e roteiro), trocando SÓ
+a migration e o rollback pelos arquivos do commit 889ecdd (git show 889ecdd:...).
+Arquivos usados (sha256, iguais aos informados na revisão 6):
+Arquivos: MOVIMENTACAO_EPI.sql sha256 8ef3eb034d032f84827b3b402915ea46dd3a6730c254e393b4f547795a64e279
+          MOVIMENTACAO_EPI_ROLLBACK.sql sha256 7edf37beff6d01214372b35228adf1b96bc3d307acff8c8bcb424059cd1c69b6
+
+Resultado geral com a revisão 6: === PLACAR FINAL: 5 falha(s) ===; casos SQL: 264 de 269 (5 falhas).
+Todas as falhas são dos testes novos da revisão 7 (seção 18 de testes.sql).
+
+=== 1. Histórico do contrato no estorno (testes.sql, seção 18) — saída literal com a revisão 6 ===
+ 255 | PASSOU    | ES24 antes: estoque 10 − 4 + 2 = 8; duas entradas no histórico, com motivos diferentes                               | 8 | 2 entrada(s): Devolução via módulo de entregas — Devolução A | Devolução via módulo de entregas — Devolução B
+ 256 | PASSOU    | ES25 estorno da devolução A → aceito                                                                                 | OK 
+ 257 | FALHOU    | ES25 estoque 8 − 1 = 7; saiu do histórico SÓ a entrada da devolução A (a de B fica)                                  | 7 | 1 entrada(s): Devolução via módulo de entregas — Devolução A
+ 258 | FALHOU    | ES26 dois registros iguais no histórico → estorno recusado (não escolhe um qualquer)                                 | OK 
+ 259 | FALHOU    | ES26 nada gravado: entregas, histórico e estoque iguais (7)                                                          | 6
+ 260 | FALHOU    | ES27 sem a duplicidade → estorno da devolução B aceito                                                               | ERRO: Informe a devolução e a entrega de origem. Nada foi gravado.
+ 261 | PASSOU    | ES27 estoque 7 − 1 = 6; nenhuma entrada no histórico                                                                 | 6 | 0 entrada(s)
+ 262 | PASSOU    | ES28 devolução sem registro no histórico → estorno aceito                                                            | OK 
+ 263 | PASSOU    | ES28 estoque 6 + 1 − 1 = 6; nenhum registro do histórico apagado                                                     | 6 | 1
+ 264 | PASSOU    | ES29 baixa por desligamento: duas devoluções iguais → aceita                                                         | OK [{"acao": "retorno", "saldo": 1, "entrega_id": "86d70f43-f9ef-459d-b399-3163e717b0d2", "devolucao_id": "810576e3-f79c
+ 265 | PASSOU    | ES29 estoque 6 + 2 = 8; UM registro de entrada no histórico (as duas linhas juntas)                                  | 8 | 1 entrada(s): Devolução via módulo de entregas — Devolução por desligamento
+ 266 | PASSOU    | ES30 estorno da 1ª devolução do desligamento → aceito                                                                | OK 
+ 267 | FALHOU    | ES30 estoque 8 − 1 = 7; o registro FICA (ainda é da 2ª devolução)                                                    | 7 | 0 entrada(s)
+ 268 | PASSOU    | ES31 estorno da 2ª devolução do desligamento → aceito                                                                | OK 
+ 269 | PASSOU    | ES31 estoque 7 − 1 = 6; agora o registro sai                                                                         | 6 | 0 entrada(s)
+
+Leitura:
+ * ES25: duas devoluções iguais (quantidade, autor e momento) com observações diferentes. Ao
+   estornar a devolução A, a revisão 6 apagou do histórico a entrada da devolução B e deixou
+   a de A. (Com o LIMIT 1, qual das duas sai depende da ordem dos ids; nesta execução saiu a errada.)
+ * ES26: com dois registros idênticos no histórico, a revisão 6 aceitou e apagou um deles
+   ao acaso. O certo é recusar sem gravar nada. ES27 falha em seguida porque o estorno já tinha
+   sido feito.
+ * ES30: na baixa por desligamento, as duas devoluções iguais ficam num registro só do
+   histórico (o gatilho de inclusão de produção junta linhas iguais gravadas juntas). A revisão 6
+   apagou esse registro já no 1º estorno, embora a 2ª devolução continuasse gravada.
+ * ES28 (devolução sem registro no histórico) passa nas duas revisões: nada é apagado.
+
+=== 2. K20b (ordem inversa do K20) — saída literal com a revisão 6 ===
+K20b: a ordem inversa — o estorno chega primeiro e segura o estoque; a devolução de OUTRA entrega chega 0,7 s depois
+PASSOU  D20b: a devolução de preparo foi gravada  (sim)
+PASSOU  K20b nenhum impasse e nenhum erro  (0)
+PASSOU  K20b estoque = antes − 1 (estorno) + 2 (devolução da outra)  (25)
+PASSOU  K20b histórico: as entradas ficam iguais em número (−1 da estornada, +1 da outra devolução)  (17 saídas/7 entradas)
+PASSOU  K20b histórico: saiu a entrada da devolução estornada e ficou a da outra devolução  (0/1)
+
+Leitura: a ordem inversa também já passava na revisão 6 (a trava antes da leitura cobre as
+duas ordens). O teste fecha a análise das duas ordens pedida na auditoria.
+
+=== 3. Os mesmos casos na revisão 7 ===
+ 255 | PASSOU    | ES24 antes: estoque 10 − 4 + 2 = 8; duas entradas no histórico, com motivos diferentes                               | 8 | 2 entrada(s): Devolução via módulo de entregas — Devolução A | Devolução via módulo de entregas — Devolução B
+ 256 | PASSOU    | ES25 estorno da devolução A → aceito                                                                                 | OK 
+ 257 | PASSOU    | ES25 estoque 8 − 1 = 7; saiu do histórico SÓ a entrada da devolução A (a de B fica)                                  | 7 | 1 entrada(s): Devolução via módulo de entregas — Devolução B
+ 258 | PASSOU    | ES26 dois registros iguais no histórico → estorno recusado (não escolhe um qualquer)                                 | ERRO: Há registros parecidos no histórico do estoque do contrato e não dá para saber qual é desta movimentação. Nada foi
+ 259 | PASSOU    | ES26 nada gravado: entregas, histórico e estoque iguais (7)                                                          | 7
+ 260 | PASSOU    | ES27 sem a duplicidade → estorno da devolução B aceito                                                               | OK 
+ 261 | PASSOU    | ES27 estoque 7 − 1 = 6; nenhuma entrada no histórico                                                                 | 6 | 0 entrada(s)
+ 262 | PASSOU    | ES28 devolução sem registro no histórico → estorno aceito                                                            | OK 
+ 263 | PASSOU    | ES28 estoque 6 + 1 − 1 = 6; nenhum registro do histórico apagado                                                     | 6 | 1
+ 264 | PASSOU    | ES29 baixa por desligamento: duas devoluções iguais → aceita                                                         | OK [{"acao": "retorno", "saldo": 1, "entrega_id": "5142d9ff-6aac-479e-b074-14cf5bc0d4c1", "devolucao_id": "c8c1c130-fe2b
+ 265 | PASSOU    | ES29 estoque 6 + 2 = 8; UM registro de entrada no histórico (as duas linhas juntas)                                  | 8 | 1 entrada(s): Devolução via módulo de entregas — Devolução por desligamento
+ 266 | PASSOU    | ES30 estorno da 1ª devolução do desligamento → aceito                                                                | OK 
+ 267 | PASSOU    | ES30 estoque 8 − 1 = 7; o registro FICA (ainda é da 2ª devolução)                                                    | 7 | 1 entrada(s): Devolução via módulo de entregas — Devolução por desligamento
+ 268 | PASSOU    | ES31 estorno da 2ª devolução do desligamento → aceito                                                                | OK 
+ 269 | PASSOU    | ES31 estoque 7 − 1 = 6; agora o registro sai                                                                         | 6 | 0 entrada(s)
+K20b: a ordem inversa — o estorno chega primeiro e segura o estoque; a devolução de OUTRA entrega chega 0,7 s depois
+PASSOU  D20b: a devolução de preparo foi gravada  (sim)
+PASSOU  K20b nenhum impasse e nenhum erro  (0)
+PASSOU  K20b estoque = antes − 1 (estorno) + 2 (devolução da outra)  (25)
+PASSOU  K20b histórico: as entradas ficam iguais em número (−1 da estornada, +1 da outra devolução)  (17 saídas/9 entradas)
+PASSOU  K20b histórico: saiu a entrada da devolução estornada e ficou a da outra devolução  (0/1)
+
+Revisão 7: === PLACAR FINAL: 0 falha(s) ===; casos SQL 269 de 269.
