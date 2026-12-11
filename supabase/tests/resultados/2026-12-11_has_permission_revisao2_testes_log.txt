@@ -1,0 +1,270 @@
+TESTES LOCAIS — PROPOSTA 8.2 REVISÃO 2 (has_permission + políticas de ASO) — 11/12/2026 15:06 UTC
+Postgres 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1) descartável. Só dados fictícios. Nenhuma ligação com produção.
+Arquivos: supabase/pendentes/HAS_PERMISSION_CORRECAO.sql sha256 f4ebdc931506204c0c34142f011484810150c425eb5a0312b1840f6ec2b84f86
+          supabase/pendentes/HAS_PERMISSION_REVERSAO.sql sha256 d90854da9029e3c54ec9637756433039a4606f3cebb6d07d161e47230d396583
+          revisão 1 (extraída de ae90c94, só para demonstração) sha256 8c3daebc236ca92397f2c2f452d7a3e3206d4cea65d6529d412de691af733dfc
+
+### 0. Ambiente
+movimentacao_epi_ambiente.sql: código 0
+ambiente_aso.sql: código 0
+NOTICE:  database "t" does not exist, skipping
+PASSOU  leitura 8.1 local = resultado de produção de 11/12/2026 (blocos A e B; C e D vazios)  (4699206d7c2d2f739dc89bc68e23da53)
+PASSOU  has_permission = texto de produção  (fff5dd1e80db2cac04688067d285e2a2/true/search_path=public)
+
+### 1. ANTES da correção
+pol=9c8289deebc225d805b66399d5ce2ff7 acl={=X/postgres,anon=X/postgres,authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres} outras_funcoes=8e4b532ca9abc3729f9e0d5b1111e10d grants=e0d9ab89990e2ce65351e6964ea23492 dados=185b55e4a0393474b92b1adcf4264f95 hp=fff5dd1e80db2cac04688067d285e2a2/true/search_path=public
+anon aso_exames = 0
+anon aso_riscos = 0
+anon asos = 0
+anon aso_assinaturas = 0
+anon aso_medicos = 0
+anon locais_emissao_aso = 0
+anon funcionarios = 0
+rh.m aso_exames = 2
+rh.m aso_riscos = 1
+rh.m asos = 1
+rh.m aso_assinaturas = 1
+rh.m aso_medicos = 1
+rh.m locais_emissao_aso = 1
+rh.m funcionarios = 3
+principal.m aso_exames = 4
+principal.m aso_riscos = 2
+principal.m asos = 2
+principal.m aso_assinaturas = 2
+principal.m aso_medicos = 1
+principal.m locais_emissao_aso = 1
+principal.m funcionarios = 3
+aso.m aso_exames = 4
+aso.m aso_riscos = 2
+aso.m asos = 2
+aso.m aso_assinaturas = 2
+aso.m aso_medicos = 1
+aso.m locais_emissao_aso = 1
+aso.m funcionarios = 3
+tecnico.m aso_exames = 0
+tecnico.m aso_riscos = 0
+tecnico.m asos = 0
+tecnico.m aso_assinaturas = 0
+tecnico.m aso_medicos = 0
+tecnico.m locais_emissao_aso = 0
+tecnico.m funcionarios = 3
+principal.y aso_exames = 2
+principal.y aso_riscos = 1
+principal.y asos = 1
+principal.y aso_assinaturas = 1
+principal.y aso_medicos = 1
+principal.y locais_emissao_aso = 1
+principal.y funcionarios = 1
+rh.inativo aso_exames = 0
+rh.inativo aso_riscos = 0
+rh.inativo asos = 0
+rh.inativo aso_assinaturas = 0
+rh.inativo aso_medicos = 0
+rh.inativo locais_emissao_aso = 0
+rh.inativo funcionarios = 3
+super aso_exames = 0
+super aso_riscos = 0
+super asos = 0
+super aso_assinaturas = 0
+super aso_medicos = 0
+super locais_emissao_aso = 0
+super funcionarios = 6
+service_role aso_exames = 6
+service_role aso_riscos = 3
+service_role asos = 3
+service_role aso_assinaturas = 3
+service_role aso_medicos = 2
+service_role locais_emissao_aso = 2
+service_role funcionarios = 6
+PASSOU  ANTES: anon chama has_permission (o vazamento)  (t)
+PASSOU  ANTES: papel novo, sem GRANT, chama has_permission (via PUBLIC)  (t)
+PASSOU  ANTES: privilégios  (anon=true authenticated=true service_role=true papel_novo=true)
+PASSOU  ANTES: anon lê aso_exames (0 linhas, sem erro)  (anon aso_exames = 0)
+PASSOU  ANTES: anon lê aso_riscos (0 linhas, sem erro)  (anon aso_riscos = 0)
+PASSOU  ANTES: rh.m (Portal RH) lê só os exames do ASO liberado  (rh.m aso_exames = 2)
+PASSOU  ANTES: principal.m lê os exames da empresa M  (principal.m aso_exames = 4)
+PASSOU  ANTES: principal.y não lê exames da empresa M  (principal.y aso_exames = 2)
+PASSOU  ANTES: service_role lê tudo  (service_role aso_exames = 6)
+
+### 2. Demonstração: a REVISÃO 1 (ae90c94) quebraria a leitura sem login
+revisão 1: código 0
+PASSOU  REV1: anon lê aso_exames  (ERRO: permission denied for function has_permission)
+PASSOU  REV1: anon lê aso_riscos  (ERRO: permission denied for function has_permission)
+
+### 3. Aplica a REVISÃO 2
+PASSOU  correção aplicada sem erro  (0)
+pol=aa12c0d437bfa5590ea973a957d2acdb acl={authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres} outras_funcoes=8e4b532ca9abc3729f9e0d5b1111e10d grants=e0d9ab89990e2ce65351e6964ea23492 dados=185b55e4a0393474b92b1adcf4264f95 hp=fff5dd1e80db2cac04688067d285e2a2/true/search_path=public
+PASSOU  has_permission: permissões novas  ({authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres})
+PASSOU  has_permission: privilégios  (anon=false authenticated=true service_role=true papel_novo=false)
+PASSOU  has_permission: texto igual  (fff5dd1e80db2cac04688067d285e2a2/true/search_path=public)
+PASSOU  as duas políticas: só o papel mudou (texto igual)  (aso_exames_select_v4:authenticated:SELECT:PERMISSIVE:b2eb654e75ccf788f25fcf635a6b27cb:- aso_riscos_select_v4:authenticated:SELECT:PERMISSIVE:f38d7ec5b198938fcbecd05982e458e4:-)
+PASSOU  outras políticas iguais (inclusive as de escrita de aso_exames/aso_riscos)  (83/d95ef6201b49f9d7ef9cc02e38de9071)
+PASSOU  permissões e texto das outras funções iguais  (outras_funcoes=8e4b532ca9abc3729f9e0d5b1111e10d)
+PASSOU  GRANTs de tabela iguais  (grants=e0d9ab89990e2ce65351e6964ea23492)
+PASSOU  dados iguais  (dados=185b55e4a0393474b92b1adcf4264f95)
+
+### 4. DEPOIS da correção
+anon aso_exames = 0
+anon aso_riscos = 0
+anon asos = 0
+anon aso_assinaturas = 0
+anon aso_medicos = 0
+anon locais_emissao_aso = 0
+anon funcionarios = 0
+rh.m aso_exames = 2
+rh.m aso_riscos = 1
+rh.m asos = 1
+rh.m aso_assinaturas = 1
+rh.m aso_medicos = 1
+rh.m locais_emissao_aso = 1
+rh.m funcionarios = 3
+principal.m aso_exames = 4
+principal.m aso_riscos = 2
+principal.m asos = 2
+principal.m aso_assinaturas = 2
+principal.m aso_medicos = 1
+principal.m locais_emissao_aso = 1
+principal.m funcionarios = 3
+aso.m aso_exames = 4
+aso.m aso_riscos = 2
+aso.m asos = 2
+aso.m aso_assinaturas = 2
+aso.m aso_medicos = 1
+aso.m locais_emissao_aso = 1
+aso.m funcionarios = 3
+tecnico.m aso_exames = 0
+tecnico.m aso_riscos = 0
+tecnico.m asos = 0
+tecnico.m aso_assinaturas = 0
+tecnico.m aso_medicos = 0
+tecnico.m locais_emissao_aso = 0
+tecnico.m funcionarios = 3
+principal.y aso_exames = 2
+principal.y aso_riscos = 1
+principal.y asos = 1
+principal.y aso_assinaturas = 1
+principal.y aso_medicos = 1
+principal.y locais_emissao_aso = 1
+principal.y funcionarios = 1
+rh.inativo aso_exames = 0
+rh.inativo aso_riscos = 0
+rh.inativo asos = 0
+rh.inativo aso_assinaturas = 0
+rh.inativo aso_medicos = 0
+rh.inativo locais_emissao_aso = 0
+rh.inativo funcionarios = 3
+super aso_exames = 0
+super aso_riscos = 0
+super asos = 0
+super aso_assinaturas = 0
+super aso_medicos = 0
+super locais_emissao_aso = 0
+super funcionarios = 6
+service_role aso_exames = 6
+service_role aso_riscos = 3
+service_role asos = 3
+service_role aso_assinaturas = 3
+service_role aso_medicos = 2
+service_role locais_emissao_aso = 2
+service_role funcionarios = 6
+PASSOU  DEPOIS: anon chama has_permission  (ERRO: permission denied for function has_permission)
+PASSOU  DEPOIS: papel novo chama has_permission (PUBLIC retirado)  (ERRO: permission denied for function has_permission)
+PASSOU  DEPOIS: usuário logado (rh.m) chama has_permission  (t)
+PASSOU  DEPOIS: service_role chama has_permission  (t)
+PASSOU  DEPOIS: anon lê aso_exames (0 linhas, sem erro)  (anon aso_exames = 0)
+PASSOU  DEPOIS: anon lê aso_riscos (0 linhas, sem erro)  (anon aso_riscos = 0)
+PASSOU  DEPOIS: anon lê asos (0 linhas, sem erro)  (anon asos = 0)
+PASSOU  DEPOIS: anon lê aso_assinaturas (0 linhas, sem erro)  (anon aso_assinaturas = 0)
+PASSOU  DEPOIS: anon lê aso_medicos (0 linhas, sem erro)  (anon aso_medicos = 0)
+PASSOU  DEPOIS: anon lê locais_emissao_aso (0 linhas, sem erro)  (anon locais_emissao_aso = 0)
+PASSOU  DEPOIS: anon lê funcionarios (0 linhas, sem erro)  (anon funcionarios = 0)
+PASSOU  DEPOIS: toda pessoa logada e service_role leem o MESMO número de linhas que antes, nas 7 tabelas  (18f7d6859d7b377ad52bb50d21af9217)
+PASSOU  DEPOIS: nenhuma leitura de pessoa logada deu erro  (0)
+PASSOU  DEPOIS: rh.m continua lendo só o ASO liberado  (rh.m aso_exames = 2 rh.m aso_riscos = 1 )
+PASSOU  DEPOIS: escrita de anon em aso_exames continua barrada  (ERRO: new row violates row-level security policy for table "aso_exames")
+
+### 5. Aplicar de novo e reverter
+ERROR:  Correção já aplicada. Nada foi alterado.
+PASSOU  correção de novo: recusada  (3)
+PASSOU  correção de novo: nada mudou  (pol=aa12c0d437bfa5590ea973a957d2acdb acl={authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres} outras_funcoes=8e4b532ca9abc3729f9e0d5b1111e10d grants=e0d9ab89990e2ce65351e6964ea23492 dados=185b55e4a0393474b92b1adcf4264f95 hp=fff5dd1e80db2cac04688067d285e2a2/true/search_path=public)
+PASSOU  reversão aplicada sem erro  (0)
+PASSOU  reversão: tudo igual ao ANTES (políticas, permissões, outras funções, GRANTs, dados)  (pol=9c8289deebc225d805b66399d5ce2ff7 acl={=X/postgres,anon=X/postgres,authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres} outras_funcoes=8e4b532ca9abc3729f9e0d5b1111e10d grants=e0d9ab89990e2ce65351e6964ea23492 dados=185b55e4a0393474b92b1adcf4264f95 hp=fff5dd1e80db2cac04688067d285e2a2/true/search_path=public)
+PASSOU  reversão: privilégios como antes  (anon=true authenticated=true service_role=true papel_novo=true)
+PASSOU  reversão: anon volta a chamar has_permission  (t)
+PASSOU  reversão: matriz de leitura igual à de ANTES  (8e351b8265705e00b55cc9504575aaef)
+ERROR:  A correção não está aplicada (permissões de has_permission diferentes). Nada foi alterado.
+PASSOU  reversão de novo: recusada  (3)
+PASSOU  reversão de novo: nada mudou  (pol=9c8289deebc225d805b66399d5ce2ff7 acl={=X/postgres,anon=X/postgres,authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres} outras_funcoes=8e4b532ca9abc3729f9e0d5b1111e10d grants=e0d9ab89990e2ce65351e6964ea23492 dados=185b55e4a0393474b92b1adcf4264f95 hp=fff5dd1e80db2cac04688067d285e2a2/true/search_path=public)
+PASSOU  ciclo completo: correção depois da reversão funciona  (0)
+
+### 6. Travas de entrada (cada uma numa cópia nova; deve recusar e não mudar nada)
+PASSOU  correção com texto de has_permission diferente: recusada  (3)
+        mensagem: ERROR:  has_permission mudou desde a leitura de produção. Nada foi alterado.
+PASSOU  correção com texto de has_permission diferente: nada mudou  (pol=9c8289deebc225d805b66399d5ce2ff7 acl={=X/postgres,anon=X/postgres,authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres} outras_funcoes=8e4b532ca9abc3729f9e0d5b1111e10d grants=e0d9ab89990e2ce65351e6964ea23492 dados=185b55e4a0393474b92b1adcf4264f95 hp=3ab0d7f01cf01c94c66d65befa4bd505/true/search_path=public)
+PASSOU  correção com aso_exames_select_v4 já em authenticated (estado parcial): recusada  (3)
+        mensagem: ERROR:  Políticas que usam has_permission diferentes das 7 lidas em produção: {public.aso_assinaturas.aso_assinaturas_select_v4|SELECT|authenticated|PERMISSIVE,public.aso_exames.aso_exames_select_v4|SELECT|authenticated|PERMISSIVE,public.aso_medicos.aso_medicos_select_v4|SELECT|authenticated|PERMISSIVE,public.aso_riscos.aso_riscos_select_v4|SELECT|public|PERMISSIVE,public.asos.asos_select_v4|SELECT|authenticated|PERMISSIVE,public.funcionarios.funcionarios_rh_select_v3|SELECT|authenticated|PERMISSIVE,public.locais_emissao_aso.locais_emissao_select_v4|SELECT|authenticated|PERMISSIVE}. Nada foi alterado.
+PASSOU  correção com aso_exames_select_v4 já em authenticated (estado parcial): nada mudou  (pol=6c0cda230a43a5d2c82cffcf8ee3a7e3 acl={=X/postgres,anon=X/postgres,authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres} outras_funcoes=8e4b532ca9abc3729f9e0d5b1111e10d grants=e0d9ab89990e2ce65351e6964ea23492 dados=185b55e4a0393474b92b1adcf4264f95 hp=fff5dd1e80db2cac04688067d285e2a2/true/search_path=public)
+PASSOU  correção com has_permission já sem anon, mas políticas em public (estado parcial): recusada  (3)
+        mensagem: ERROR:  Permissões de has_permission diferentes das lidas em produção: {authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres}. Nada foi alterado.
+PASSOU  correção com has_permission já sem anon, mas políticas em public (estado parcial): nada mudou  (pol=9c8289deebc225d805b66399d5ce2ff7 acl={authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres} outras_funcoes=8e4b532ca9abc3729f9e0d5b1111e10d grants=e0d9ab89990e2ce65351e6964ea23492 dados=185b55e4a0393474b92b1adcf4264f95 hp=fff5dd1e80db2cac04688067d285e2a2/true/search_path=public)
+PASSOU  correção com uma política nova em public que usa has_permission: recusada  (3)
+        mensagem: ERROR:  Políticas que usam has_permission diferentes das 7 lidas em produção: {public.aso_assinaturas.aso_assinaturas_select_v4|SELECT|authenticated|PERMISSIVE,public.aso_exames.aso_exames_select_v4|SELECT|public|PERMISSIVE,public.aso_medicos.aso_medicos_select_v4|SELECT|authenticated|PERMISSIVE,public.aso_medicos.extra_publica|SELECT|public|PERMISSIVE,public.aso_riscos.aso_riscos_select_v4|SELECT|public|PERMISSIVE,public.asos.asos_select_v4|SELECT|authenticated|PERMISSIVE,public.funcionarios.funcionarios_rh_select_v3|SELECT|authenticated|PERMISSIVE,public.locais_emissao_aso.locais_emissao_select_v4|SELECT|authenticated|PERMISSIVE}. Nada foi alterado.
+PASSOU  correção com uma política nova em public que usa has_permission: nada mudou  (pol=15dc1df4402feb7706ec57e34bd76bb6 acl={=X/postgres,anon=X/postgres,authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres} outras_funcoes=8e4b532ca9abc3729f9e0d5b1111e10d grants=e0d9ab89990e2ce65351e6964ea23492 dados=185b55e4a0393474b92b1adcf4264f95 hp=fff5dd1e80db2cac04688067d285e2a2/true/search_path=public)
+PASSOU  correção com o texto de aso_riscos_select_v4 diferente: recusada  (3)
+        mensagem: ERROR:  Texto das políticas de aso_exames/aso_riscos diferente do esperado (ou RLS desligada): {aso_exames.aso_exames_select_v4=b2eb654e75ccf788f25fcf635a6b27cb/wc=-/rls=true,aso_riscos.aso_riscos_select_v4=b326b5062b2f0e69046810717534cb09/wc=-/rls=true}. Nada foi alterado.
+PASSOU  correção com o texto de aso_riscos_select_v4 diferente: nada mudou  (pol=ff8bd9e8a6274f98c437c39e8f8e2076 acl={=X/postgres,anon=X/postgres,authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres} outras_funcoes=8e4b532ca9abc3729f9e0d5b1111e10d grants=e0d9ab89990e2ce65351e6964ea23492 dados=185b55e4a0393474b92b1adcf4264f95 hp=fff5dd1e80db2cac04688067d285e2a2/true/search_path=public)
+PASSOU  correção com RLS desligada em aso_exames: recusada  (3)
+        mensagem: ERROR:  Texto das políticas de aso_exames/aso_riscos diferente do esperado (ou RLS desligada): {aso_exames.aso_exames_select_v4=b2eb654e75ccf788f25fcf635a6b27cb/wc=-/rls=false,aso_riscos.aso_riscos_select_v4=f38d7ec5b198938fcbecd05982e458e4/wc=-/rls=true}. Nada foi alterado.
+PASSOU  correção com RLS desligada em aso_exames: nada mudou  (pol=9c8289deebc225d805b66399d5ce2ff7 acl={=X/postgres,anon=X/postgres,authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres} outras_funcoes=8e4b532ca9abc3729f9e0d5b1111e10d grants=e0d9ab89990e2ce65351e6964ea23492 dados=185b55e4a0393474b92b1adcf4264f95 hp=fff5dd1e80db2cac04688067d285e2a2/true/search_path=public)
+PASSOU  correção com permissão a mais em has_permission: recusada  (3)
+        mensagem: ERROR:  Permissões de has_permission diferentes das lidas em produção: {=X/postgres,anon=X/postgres,authenticated=X/postgres,outro_papel=X/postgres,postgres=X/postgres,service_role=X/postgres}. Nada foi alterado.
+PASSOU  correção com permissão a mais em has_permission: nada mudou  (pol=9c8289deebc225d805b66399d5ce2ff7 acl={=X/postgres,anon=X/postgres,authenticated=X/postgres,outro_papel=X/postgres,postgres=X/postgres,service_role=X/postgres} outras_funcoes=8e4b532ca9abc3729f9e0d5b1111e10d grants=e0d9ab89990e2ce65351e6964ea23492 dados=185b55e4a0393474b92b1adcf4264f95 hp=fff5dd1e80db2cac04688067d285e2a2/true/search_path=public)
+PASSOU  reversão com aso_riscos_select_v4 já de volta em public (estado parcial): recusada  (3)
+        mensagem: ERROR:  A correção não está aplicada por inteiro (políticas diferentes). Nada foi alterado.
+PASSOU  reversão com aso_riscos_select_v4 já de volta em public (estado parcial): nada mudou  (pol=6c0cda230a43a5d2c82cffcf8ee3a7e3 acl={authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres} outras_funcoes=8e4b532ca9abc3729f9e0d5b1111e10d grants=e0d9ab89990e2ce65351e6964ea23492 dados=185b55e4a0393474b92b1adcf4264f95 hp=fff5dd1e80db2cac04688067d285e2a2/true/search_path=public)
+PASSOU  reversão com anon de volta em has_permission (estado parcial): recusada  (3)
+        mensagem: ERROR:  A correção não está aplicada (permissões de has_permission diferentes). Nada foi alterado.
+PASSOU  reversão com anon de volta em has_permission (estado parcial): nada mudou  (pol=aa12c0d437bfa5590ea973a957d2acdb acl={anon=X/postgres,authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres} outras_funcoes=8e4b532ca9abc3729f9e0d5b1111e10d grants=e0d9ab89990e2ce65351e6964ea23492 dados=185b55e4a0393474b92b1adcf4264f95 hp=fff5dd1e80db2cac04688067d285e2a2/true/search_path=public)
+PASSOU  reversão no estado original (correção não aplicada): recusada  (3)
+        mensagem: ERROR:  A correção não está aplicada (permissões de has_permission diferentes). Nada foi alterado.
+PASSOU  reversão no estado original (correção não aplicada): nada mudou  (pol=9c8289deebc225d805b66399d5ce2ff7 acl={=X/postgres,anon=X/postgres,authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres} outras_funcoes=8e4b532ca9abc3729f9e0d5b1111e10d grants=e0d9ab89990e2ce65351e6964ea23492 dados=185b55e4a0393474b92b1adcf4264f95 hp=fff5dd1e80db2cac04688067d285e2a2/true/search_path=public)
+
+### 7. Tabela em uso: a correção espera no máximo 5 s e desiste sem mudar nada
+PASSOU  tabela em uso: correção recusada  (3)
+        mensagem: ERROR:  canceling statement due to lock timeout
+PASSOU  tabela em uso: nada mudou  (pol=9c8289deebc225d805b66399d5ce2ff7 acl={=X/postgres,anon=X/postgres,authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres} outras_funcoes=8e4b532ca9abc3729f9e0d5b1111e10d grants=e0d9ab89990e2ce65351e6964ea23492 dados=185b55e4a0393474b92b1adcf4264f95 hp=fff5dd1e80db2cac04688067d285e2a2/true/search_path=public)
+
+### 8. Cenário oposto (informativo): funções auxiliares SEM EXECUTE para anon
+    (não se sabe qual dos dois cenários é o de produção; ver a leitura 8.4 proposta)
+PASSOU  auxiliares sem anon, ANTES: anon lê aso_exames (já dá erro hoje)  (ERRO: permission denied for function i)
+PASSOU  auxiliares sem anon: correção aplicada  (0)
+PASSOU  auxiliares sem anon, DEPOIS: anon lê aso_exames (0 linhas, sem erro)  (0)
+PASSOU  auxiliares sem anon, DEPOIS: rh.m lê os exames do ASO liberado  (2)
+
+### 9. Leitura 8.4 (proposta) no ambiente local: roda sem erro e traz o md5 que a correção confere
+E_politica_alvo|aso_exames / aso_exames_select_v4|papeis=public; cmd=r; permissiva=true; qual_md5=b2eb654e75ccf788f25fcf635a6b27cb; with_check=-; rls=true; force_rls=false
+E_politica_alvo|aso_riscos / aso_riscos_select_v4|papeis=public; cmd=r; permissiva=true; qual_md5=f38d7ec5b198938fcbecd05982e458e4; with_check=-; rls=true; force_rls=false
+F_politica_mesma_tabela|aso_exames / aso_exames_delete_v4|cmd=DELETE; papeis=public; permissiva=PERMISSIVE
+F_politica_mesma_tabela|aso_exames / aso_exames_insert_v4|cmd=INSERT; papeis=public; permissiva=PERMISSIVE
+F_politica_mesma_tabela|aso_exames / aso_exames_select_v4|cmd=SELECT; papeis=public; permissiva=PERMISSIVE
+F_politica_mesma_tabela|aso_exames / aso_exames_update_v4|cmd=UPDATE; papeis=public; permissiva=PERMISSIVE
+F_politica_mesma_tabela|aso_riscos / aso_riscos_delete_v4|cmd=DELETE; papeis=public; permissiva=PERMISSIVE
+F_politica_mesma_tabela|aso_riscos / aso_riscos_insert_v4|cmd=INSERT; papeis=public; permissiva=PERMISSIVE
+F_politica_mesma_tabela|aso_riscos / aso_riscos_select_v4|cmd=SELECT; papeis=public; permissiva=PERMISSIVE
+F_politica_mesma_tabela|aso_riscos / aso_riscos_update_v4|cmd=UPDATE; papeis=public; permissiva=PERMISSIVE
+G_funcao_auxiliar|get_active_empresa_id(uuid)|security_definer=true; acl={=X/postgres,postgres=X/postgres,anon=X/postgres,authenticated=X/postgres,service_role=X/postgres}
+G_funcao_auxiliar|get_user_empresas(uuid)|security_definer=true; acl={=X/postgres,postgres=X/postgres,anon=X/postgres,authenticated=X/postgres,service_role=X/postgres}
+G_funcao_auxiliar|has_aso_full_access(uuid)|security_definer=true; acl={=X/postgres,postgres=X/postgres,anon=X/postgres,authenticated=X/postgres,service_role=X/postgres}
+G_funcao_auxiliar|is_active_empresa(uuid,uuid)|security_definer=true; acl={=X/postgres,postgres=X/postgres,anon=X/postgres,authenticated=X/postgres,service_role=X/postgres}
+G_funcao_auxiliar|is_empresa_authorized(uuid,uuid)|security_definer=true; acl={=X/postgres,postgres=X/postgres,anon=X/postgres,authenticated=X/postgres,service_role=X/postgres}
+G_funcao_auxiliar|is_principal(uuid)|security_definer=true; acl={postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres,anon=X/postgres}
+G_funcao_auxiliar|is_super_admin(uuid)|security_definer=true; acl={postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres,anon=X/postgres}
+H_privilegio_tabela|public.aso_exames|anon_select=true; authenticated_select=true
+H_privilegio_tabela|public.aso_riscos|anon_select=true; authenticated_select=true
+H_privilegio_tabela|public.asos|anon_select=true; authenticated_select=true
+K_versao|server_version|16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)
+PASSOU  leitura 8.4 roda sem erro  (0)
+PASSOU  leitura 8.4: md5 das duas políticas = o conferido pela correção  (qual_md5=b2eb654e75ccf788f25fcf635a6b27cb qual_md5=f38d7ec5b198938fcbecd05982e458e4 )
+PASSOU  leitura 8.4: o md5 não depende do search_path de quem roda  (f2ef9ff1f42ae300b47336b98294e10a  -)
+
+RESULTADO: 0 falha(s).

@@ -1,0 +1,12 @@
+# Resultado da leitura 8.1 em PRODUÇÃO (11/12/2026 14:54:58 UTC, execução única, só leitura),
+# no formato do psql -tA (bloco|objeto|detalhe). Fonte:
+# supabase/tests/resultados/2026-12-11_pendencia4_has_permission_dependencias_producao.txt
+# Blocos C e D: nenhuma linha.
+A_assinatura|has_permission(uuid,text)|security_definer=true; volatilidade=s; config=search_path=public; dono=postgres; acl={=X/postgres,postgres=X/postgres,anon=X/postgres,authenticated=X/postgres,service_role=X/postgres}; md5=fff5dd1e80db2cac04688067d285e2a2
+B_politica|public.aso_assinaturas / aso_assinaturas_select_v4|cmd=SELECT; papeis=authenticated; permissiva=PERMISSIVE
+B_politica|public.aso_exames / aso_exames_select_v4|cmd=SELECT; papeis=public; permissiva=PERMISSIVE
+B_politica|public.aso_medicos / aso_medicos_select_v4|cmd=SELECT; papeis=authenticated; permissiva=PERMISSIVE
+B_politica|public.aso_riscos / aso_riscos_select_v4|cmd=SELECT; papeis=public; permissiva=PERMISSIVE
+B_politica|public.asos / asos_select_v4|cmd=SELECT; papeis=authenticated; permissiva=PERMISSIVE
+B_politica|public.funcionarios / funcionarios_rh_select_v3|cmd=SELECT; papeis=authenticated; permissiva=PERMISSIVE
+B_politica|public.locais_emissao_aso / locais_emissao_select_v4|cmd=SELECT; papeis=authenticated; permissiva=PERMISSIVE

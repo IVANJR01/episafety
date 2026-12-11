@@ -1,16 +1,33 @@
 # `has_permission` — avaliação das permissões (pendência 4)
 
-**Situação:** só documento, para avaliação. Nenhum `GRANT`, `REVOKE`, função
-ou política foi alterado. As três SQLs abaixo **não foram executadas em
-produção**. Foram testadas só num Postgres local descartável (seção 9).
+**Situação (11/12/2026):** proposta **revisão 2**, só no repositório.
+Nenhum `GRANT`, `REVOKE`, função ou política foi alterado em produção. A
+correção e a reversão **não foram executadas em produção**. Foram testadas
+só num Postgres local descartável (seção 9).
+
+O que já aconteceu:
+- **Leitura 8.1 em produção:** feita uma vez, em 11/12/2026, só leitura.
+  Evidência: `supabase/tests/resultados/2026-12-11_pendencia4_has_permission_dependencias_producao.txt`.
+  Ela trouxe **duas políticas com papel `public`** (inclui `anon`):
+  `aso_exames_select_v4` e `aso_riscos_select_v4`.
+- **Revisão 1 da 8.2 (commit `ae90c94`): suspensa.** Ela só tirava EXECUTE
+  de `anon`. Com aquelas duas políticas, a leitura sem login dessas tabelas
+  passaria de "vazia" para "erro" (provado no teste local, seção 9.2).
+- **Revisão 2:** na mesma transação, as duas políticas passam para
+  `TO authenticated` e só depois `has_permission` perde EXECUTE de `PUBLIC`
+  e `anon`. Arquivos: `HAS_PERMISSION_CORRECAO.sql` e
+  `HAS_PERMISSION_REVERSAO.sql` (seção 8).
+- **Busca no código** de quem lê `aso_exames` e `aso_riscos`:
+  `HAS_PERMISSION_BUSCA_ASO.md`. Nenhum fluxo sem login encontrado.
 
 Fontes:
 - **Produção, lida em 10/12/2026**, com autorização (definição, assinatura e
   permissões): `supabase/tests/resultados/2026-12-10_funcoes_estorno_permissao_producao.txt`.
+- **Produção, leitura 8.1 de 11/12/2026** (quem depende dela): arquivo acima.
 - **Repositório:** migrations em `supabase/migrations/`, código em `src/` e
   `supabase/functions/`.
-- **O que ainda não se sabe de produção** (políticas, funções e visões que
-  dependem dela) precisa da leitura da seção 8.1, que só roda com autorização.
+- **O que ainda não se sabe de produção** está na leitura 8.4 (seção 8.4),
+  que só roda com autorização.
 
 ---
 
@@ -80,72 +97,111 @@ um problema (seção 6).
 
 ## 5. Quem depende dela
 
-### 5.1 Políticas RLS (repositório)
+### 5.1 Políticas RLS
 
-Todas as políticas encontradas nas migrations são **`TO authenticated`**:
+**Produção (leitura 8.1, 11/12/2026):** 7 políticas, todas de leitura (`SELECT`):
 
-| Migration | Tabelas e políticas |
-|---|---|
-| `20260623235300_…` | `asos`, `funcionarios`, `aso_medicos`, `locais_emissao_aso`, `aso_exames`, `aso_assinaturas` ("RH read …") |
-| `20260624003057_…` | `*_v3` de `asos`, `aso_exames`, `aso_assinaturas`, `aso_medicos`, `locais_emissao_aso`, `funcionarios` (`funcionarios_rh_select_v3`) |
-| `20260705122801_…` | `asos_select_v4`, `aso_medicos_select_v4`, `aso_assinaturas_select_v4`, `locais_emissao_select_v4` |
-| `20260705123917_…` | `aso_exames_select_v4`, `aso_riscos_select_v4` |
+| Tabela | Política | Papel |
+|---|---|---|
+| `aso_assinaturas` | `aso_assinaturas_select_v4` | authenticated |
+| `aso_exames` | `aso_exames_select_v4` | **public (inclui anon)** |
+| `aso_medicos` | `aso_medicos_select_v4` | authenticated |
+| `aso_riscos` | `aso_riscos_select_v4` | **public (inclui anon)** |
+| `asos` | `asos_select_v4` | authenticated |
+| `funcionarios` | `funcionarios_rh_select_v3` | authenticated |
+| `locais_emissao_aso` | `locais_emissao_select_v4` | authenticated |
 
-Todas são de leitura (`SELECT`) e citam `portal_rh:aso:visualizar` ou `portal_rh:funcionarios:visualizar`.
-
-**Produção:** na leitura de 10/12 só foi confirmada a política
-`funcionarios_rh_select_v3` (revisão 4). As migrations podem ter sido
-substituídas depois, por isso a lista real de produção vem da leitura 8.1 (bloco B).
+**Repositório:** as duas com papel `public` vêm da migration
+`20260705123917_54eaae51-…sql`, que as criou sem `TO authenticated`.
+(A versão anterior deste documento dizia que todas eram `TO authenticated`.
+Estava errado para essas duas.) As outras cinco vêm de
+`20260705122801_9a1ba0f7-…sql` (`asos`, `aso_medicos`, `aso_assinaturas`,
+`locais_emissao_aso`) e `20260624003057_08e12cde-…sql` (`funcionarios`).
 
 ### 5.2 Funções que a chamam
 - **Repositório:** nenhuma função de banco chama `has_permission`.
-- **Produção:** a confirmar pela leitura 8.1 (bloco C).
-  - Uma função **SECURITY DEFINER** que a chame não é afetada, porque roda como o dono.
-  - Uma **SECURITY INVOKER** chamada por `anon` passaria a falhar.
+- **Produção (leitura 8.1, bloco C):** nenhuma encontrada, nem SECURITY
+  DEFINER nem INVOKER.
 
-### 5.3 Telas e servidor
-- **Tela (`src/`):** nenhuma chamada a `has_permission`. Só aparece no tipo
-  gerado (`src/integrations/supabase/types.ts`). As telas do Portal RH
-  dependem dela **indiretamente**, pelas políticas RLS, sempre como `authenticated`.
+### 5.3 Visões
+- **Produção (leitura 8.1, bloco D):** nenhuma.
+- A 8.1 não examinava visões materializadas. A leitura 8.4 examina.
+
+### 5.4 Telas e servidor
+- **Tela (`src/`):** nenhuma chamada direta a `has_permission`. Só aparece
+  no tipo gerado (`src/integrations/supabase/types.ts`). As telas dependem
+  dela **indiretamente**, pelas políticas RLS, sempre com usuário logado.
+- **Quem lê `aso_exames` e `aso_riscos`:** só telas com login e funções de
+  servidor com `service_role`. Nenhuma rota pública, nem `/aprovacao-publica`.
+  Detalhes e limites: `HAS_PERMISSION_BUSCA_ASO.md`.
 - **Função de servidor:** `supabase/functions/portal-rh-aso-download/index.ts`
   (~l. 79) chama `admin.rpc("has_permission", …)` com o cliente
   **`service_role`**. Não é afetada.
 
+### 5.5 Ressalva sobre a busca no catálogo
+A busca por texto em `pg_proc.prosrc` e nas definições das visões é um
+levantamento. Ela não prova que todas as dependências foram encontradas.
+Chamadas dinâmicas (`EXECUTE format(...)`) ou dependências montadas de forma
+indireta podem não aparecer. Blocos vazios são evidência favorável, não
+garantia.
+
 ## 6. Impacto de retirar EXECUTE de PUBLIC e anon
 
 **O que fecha:** hoje qualquer pessoa sem login pode chamar
-`POST /rest/v1/rpc/has_permission` com o id de um usuário e saber se ele é
-super admin, principal ou se tem um módulo liberado. Isso foi confirmado no
-teste local (seção 9: `anon` recebeu `t`). É vazamento de informação de
-permissão. Não expõe e-mail nem dados, mas ajuda a escolher contas-alvo.
+`POST /rest/v1/rpc/has_permission` com o id de um usuário. Ela descobre se
+ele é super admin, principal ou tem um módulo liberado. Isso foi confirmado
+no teste local (`anon` recebeu `t`). É vazamento de informação de permissão.
+Não expõe e-mail nem dados, mas ajuda a escolher contas-alvo.
 
-**O que pode quebrar:**
-- **Usuário logado:** nada. Ele usa o papel `authenticated`, que continua com
-  EXECUTE (teste local: a mesma política devolveu o mesmo número de linhas
-  antes e depois).
-- **Servidor (`service_role`):** nada.
-- **Acesso sem login:** só quebra se houver, em produção, **política RLS
-  aplicada a `anon` ou `public`** que chame `has_permission`, ou função
-  **SECURITY INVOKER** chamada sem login que a chame. Nesse caso, a consulta
-  sem login passaria a dar erro ("permission denied for function
-  has_permission") em vez de voltar vazia. As migrations não têm nenhum caso
-  assim. **A leitura 8.1 confirma em produção** antes de qualquer decisão.
+**O que quebraria só com o REVOKE (revisão 1):** a leitura sem login de
+`aso_exames` e `aso_riscos`. As duas políticas valem para `anon` e chamam
+`has_permission`. Sem EXECUTE, a consulta dá erro
+("permission denied for function has_permission") em vez de voltar vazia.
+O teste local provou isso (seção 9.2, parte 2).
+
+**Com a revisão 2:**
+- **Sem login (`anon`):** as duas políticas deixam de valer para `anon`.
+  A leitura dessas tabelas continua voltando **vazia, sem erro**, como hoje.
+  Nenhum fluxo legítimo sem login lê essas tabelas (seção 5.4).
+- **Usuário logado:** nada muda. As políticas continuam valendo para
+  `authenticated`, com o mesmo texto. No teste local, 8 perfis fictícios
+  leram o mesmo número de linhas nas 7 tabelas, antes e depois.
+- **Servidor (`service_role`):** nada muda.
+- **Escrita:** nada muda. As políticas de escrita não são tocadas.
+
+**O que ainda não se sabe de produção (leitura 8.4):**
+- **Se `anon` hoje recebe "vazio" ou "erro" nessas duas tabelas.**
+  Depende de `anon` ter EXECUTE nas funções auxiliares (`is_active_empresa`,
+  `is_principal`, `has_aso_full_access`…) e SELECT nas tabelas. O
+  repositório tira `has_aso_full_access` de `PUBLIC`, mas o padrão do
+  Supabase costuma dar EXECUTE a `anon` diretamente. Nos dois casos, a
+  revisão 2 deixa a leitura sem login vazia e sem erro (seção 9.2, partes 4 e 8).
+- **Se o texto das duas políticas em produção é o das migrations.** A
+  correção confere isso e para se for diferente.
 
 ## 7. Como preservar os usuários e processos legítimos
 
-1. Retirar **só** de `PUBLIC` e `anon`, e reafirmar o `GRANT` para
-   `authenticated` e `service_role` na mesma transação.
-2. Não mudar o texto da função: md5 igual, sem efeito na migration da
-   movimentação de EPI nem na homologação.
-3. Condição prévia: a leitura 8.1 sem nenhuma política com papel
-   `anon`/`public` e nenhuma função INVOKER que dependa dela. Se aparecer
-   alguma, a proposta é revista antes.
-4. Trava de entrada: a correção só roda se o texto e as permissões forem
-   **exatamente** os lidos em 10/12. Se não forem, para sem mudar nada.
+1. **Mudar só os papéis** das duas políticas (`ALTER POLICY … TO
+   authenticated`). O texto da regra (`USING`) não muda, e a correção confere isso.
+2. **Só depois**, retirar EXECUTE de `PUBLIC` e `anon` e reafirmar o `GRANT`
+   para `authenticated` e `service_role`. Tudo na mesma transação.
+3. **Não mudar o texto da função.** O md5 fica igual, sem efeito na
+   migration da movimentação de EPI nem na homologação.
+4. **Trava de entrada:** a correção só roda se encontrar exatamente o estado
+   lido em produção. Isso inclui o texto e as permissões de `has_permission`,
+   as 7 políticas com os mesmos papéis e o texto das duas políticas. Se algo
+   for diferente, ela para sem mudar nada.
+5. **Antes de aplicar**, a leitura 8.4 precisa confirmar o md5 do texto das
+   duas políticas em produção.
+6. **Separada** da migration da movimentação de EPI, em outro momento, com
+   validação própria.
 
 ## 8. Propostas de SQL (para análise — NÃO EXECUTAR)
 
-### 8.1 Leitura prévia em produção (somente catálogo)
+### 8.1 Leitura prévia em produção (somente catálogo) — EXECUTADA em 11/12/2026
+
+Executada uma vez, com autorização, sem alterações no SQL abaixo.
+Resultado: `supabase/tests/resultados/2026-12-11_pendencia4_has_permission_dependencias_producao.txt`.
 
 Lê só o catálogo do banco (`pg_proc`, `pg_policies`, `pg_views`): nomes de
 objetos, papéis e propriedades. Não lê nenhuma tabela de dados. Execução só
@@ -195,104 +251,108 @@ Resultado esperado:
 
 Qualquer `anon`, `public` ou INVOKER no B ou no C muda a proposta.
 
-### 8.2 Correção
+**Resultado real:** o bloco B trouxe duas políticas com `papeis=public`.
+Por isso existe a revisão 2.
 
+### 8.2 Correção — revisão 2
+
+**Arquivo:** `supabase/pendentes/HAS_PERMISSION_CORRECAO.sql`. Ele é a
+proposta, não uma decisão de aplicação.
+
+A **revisão 1** (texto que estava aqui no commit `ae90c94`) fica
+**suspensa**. Ela quebraria a leitura sem login de `aso_exames` e `aso_riscos`.
+
+O que a revisão 2 faz, numa transação só (`lock_timeout` 5 s,
+`statement_timeout` 30 s):
+
+**1. Conferências de entrada** (qualquer diferença: para e não muda nada)
+- `has_permission`: uma só, md5 `fff5dd1e…`, SECURITY DEFINER,
+  `search_path=public`.
+- As políticas que citam `has_permission`, em qualquer tabela, são
+  **exatamente as 7** lidas em produção, com os mesmos papéis.
+- O texto das duas políticas confere: md5 sem o prefixo `public.`, para não
+  depender do `search_path` de quem roda. O RLS das duas tabelas está ligado.
+- **Estado:**
+  - original: segue;
+  - já aplicado: "Correção já aplicada. Nada foi alterado.";
+  - parcial ou diferente: para.
+
+**2. Mudanças**
 ```sql
--- PROPOSTA (NÃO EXECUTAR SEM AUTORIZAÇÃO): has_permission sem EXECUTE para PUBLIC e anon.
--- Não muda o texto da função, nem dados, nem políticas. Uma transação só.
-BEGIN;
-SET LOCAL lock_timeout = '5s';
-SET LOCAL statement_timeout = '30s';
-
-DO $$
-DECLARE
-  _f regprocedure := to_regprocedure('public.has_permission(uuid,text)');
-  _acl text[];
-BEGIN
-  IF _f IS NULL THEN
-    RAISE EXCEPTION 'has_permission(uuid,text) não existe. Nada foi alterado.';
-  END IF;
-  IF (SELECT count(*) FROM pg_proc WHERE proname = 'has_permission') <> 1 THEN
-    RAISE EXCEPTION 'Existe mais de uma has_permission. Nada foi alterado.';
-  END IF;
-  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid = _f) IS DISTINCT FROM 'fff5dd1e80db2cac04688067d285e2a2'
-  OR NOT (SELECT prosecdef FROM pg_proc WHERE oid = _f)
-  OR (SELECT proconfig FROM pg_proc WHERE oid = _f) IS DISTINCT FROM ARRAY['search_path=public'] THEN
-    RAISE EXCEPTION 'has_permission mudou desde a leitura de 10/12/2026. Nada foi alterado.';
-  END IF;
-  SELECT array_agg(a::text ORDER BY a::text COLLATE "C") INTO _acl FROM pg_proc p, unnest(p.proacl) a WHERE p.oid = _f;
-  IF _acl = ARRAY['authenticated=X/postgres','postgres=X/postgres','service_role=X/postgres'] THEN
-    RAISE EXCEPTION 'Correção já aplicada. Nada foi alterado.';
-  END IF;
-  IF _acl IS DISTINCT FROM ARRAY['=X/postgres','anon=X/postgres','authenticated=X/postgres','postgres=X/postgres','service_role=X/postgres'] THEN
-    RAISE EXCEPTION 'Permissões de has_permission diferentes das lidas em 10/12/2026. Nada foi alterado.';
-  END IF;
-END $$;
-
+ALTER POLICY aso_exames_select_v4 ON public.aso_exames TO authenticated;
+ALTER POLICY aso_riscos_select_v4 ON public.aso_riscos TO authenticated;
 REVOKE EXECUTE ON FUNCTION public.has_permission(uuid, text) FROM PUBLIC, anon;
 GRANT  EXECUTE ON FUNCTION public.has_permission(uuid, text) TO authenticated, service_role;
-
-DO $$
-DECLARE
-  _f regprocedure := 'public.has_permission(uuid,text)'::regprocedure;
-BEGIN
-  IF (SELECT array_agg(a::text ORDER BY a::text COLLATE "C") FROM pg_proc p, unnest(p.proacl) a WHERE p.oid = _f)
-       IS DISTINCT FROM ARRAY['authenticated=X/postgres','postgres=X/postgres','service_role=X/postgres']
-  OR has_function_privilege('anon', _f, 'EXECUTE')
-  OR NOT has_function_privilege('authenticated', _f, 'EXECUTE')
-  OR NOT has_function_privilege('service_role', _f, 'EXECUTE')
-  OR (SELECT md5(prosrc) FROM pg_proc WHERE oid = _f) IS DISTINCT FROM 'fff5dd1e80db2cac04688067d285e2a2' THEN
-    RAISE EXCEPTION 'Conferência final falhou. Tudo desfeito.';
-  END IF;
-END $$;
-
-COMMIT;
 ```
 
-### 8.3 Reversão
+**3. Conferência final** (qualquer diferença: desfaz tudo)
+- Permissões de `has_permission` = `{authenticated, postgres, service_role}`.
+- `anon` sem EXECUTE; `authenticated` e `service_role` com EXECUTE.
+- As 7 políticas com papel `authenticated`.
+- Texto das duas políticas igual ao de antes.
+- Texto da função igual.
 
-```sql
--- REVERSÃO DA PROPOSTA (NÃO EXECUTAR SEM AUTORIZAÇÃO): devolve EXECUTE a PUBLIC e anon,
--- exatamente como lido em produção em 10/12/2026.
-BEGIN;
-SET LOCAL lock_timeout = '5s';
-SET LOCAL statement_timeout = '30s';
+**md5 esperados do texto das duas políticas:**
+- `aso_exames_select_v4`: `b2eb654e75ccf788f25fcf635a6b27cb`
+- `aso_riscos_select_v4`: `f38d7ec5b198938fcbecd05982e458e4`
 
-DO $$
-DECLARE
-  _f regprocedure := to_regprocedure('public.has_permission(uuid,text)');
-BEGIN
-  IF _f IS NULL
-  OR (SELECT md5(prosrc) FROM pg_proc WHERE oid = _f) IS DISTINCT FROM 'fff5dd1e80db2cac04688067d285e2a2' THEN
-    RAISE EXCEPTION 'has_permission ausente ou com outro texto. Nada foi alterado.';
-  END IF;
-  IF (SELECT array_agg(a::text ORDER BY a::text COLLATE "C") FROM pg_proc p, unnest(p.proacl) a WHERE p.oid = _f)
-       IS DISTINCT FROM ARRAY['authenticated=X/postgres','postgres=X/postgres','service_role=X/postgres'] THEN
-    RAISE EXCEPTION 'A correção não está aplicada (permissões diferentes). Nada foi alterado.';
-  END IF;
-END $$;
+Eles vêm do texto das migrations no Postgres 16 local. **Precisam ser
+confirmados em produção pela leitura 8.4.** Se forem diferentes, a correção
+recusa. Aí é preciso entender a diferença antes de qualquer ajuste.
 
-GRANT EXECUTE ON FUNCTION public.has_permission(uuid, text) TO PUBLIC, anon;
+**Bloqueio rápido da tabela:** `ALTER POLICY` precisa de bloqueio exclusivo
+de `aso_exames` e `aso_riscos` por um instante.
+- Se a tabela estiver em uso, a correção espera no máximo 5 s e desiste
+  sem mudar nada (testado).
+- Enquanto ela espera, leituras novas dessas duas tabelas também esperam.
+  Por isso, aplicar fora do horário de uso.
 
-DO $$
-BEGIN
-  IF (SELECT array_agg(a::text ORDER BY a::text COLLATE "C") FROM pg_proc p, unnest(p.proacl) a
-       WHERE p.oid = 'public.has_permission(uuid,text)'::regprocedure)
-       IS DISTINCT FROM ARRAY['=X/postgres','anon=X/postgres','authenticated=X/postgres','postgres=X/postgres','service_role=X/postgres'] THEN
-    RAISE EXCEPTION 'Conferência final falhou. Tudo desfeito.';
-  END IF;
-END $$;
+### 8.3 Reversão — revisão 2
 
-COMMIT;
-```
+**Arquivo:** `supabase/pendentes/HAS_PERMISSION_REVERSAO.sql`.
 
-Ordem das permissões: o texto do `proacl` pode sair em outra ordem depois
-de `GRANT`/`REVOKE`. Por isso as conferências comparam a **lista ordenada**
+- Só roda se a correção estiver aplicada **por inteiro**: permissões novas,
+  as 7 políticas em `authenticated` e o texto das duas igual.
+- **Ordem inversa:**
+  ```sql
+  GRANT EXECUTE ON FUNCTION public.has_permission(uuid, text) TO PUBLIC, anon;
+  ALTER POLICY aso_exames_select_v4 ON public.aso_exames TO public;
+  ALTER POLICY aso_riscos_select_v4 ON public.aso_riscos TO public;
+  ```
+- **Conferência final:** permissões, papéis e texto exatamente como lidos em
+  produção.
+
+Ordem das permissões: o texto do `proacl` pode sair em outra ordem depois de
+`GRANT`/`REVOKE`. Por isso as conferências comparam a **lista ordenada**
 (`ORDER BY … COLLATE "C"`).
+
+### 8.4 Leitura prévia em produção — proposta (só catálogo; NÃO EXECUTADA)
+
+**Arquivo:** `supabase/tests/has_permission/leitura_8_4.sql`. Testada só no
+ambiente local (seção 9.2, parte 9). Um único `SELECT` no catálogo:
+- não lê tabelas de dados;
+- não chama `has_permission` nem outra função de negócio;
+- usa só funções de catálogo do Postgres (`pg_get_expr`, `has_table_privilege`).
+
+| Bloco | O que traz | Para quê |
+|---|---|---|
+| E | Papéis e md5 do texto das duas políticas, RLS ligado | Confirmar os valores que a correção confere |
+| F | Todas as políticas de `aso_exames` e `aso_riscos` | Ver as de escrita, que também estão sem `TO` no repositório |
+| G | Permissões das funções auxiliares das políticas | Saber se `anon` hoje recebe "vazio" ou "erro" |
+| H | SELECT de `anon` e `authenticated` em `aso_exames`, `aso_riscos`, `asos` | Idem |
+| I | Funções de banco que citam `aso_exames`/`aso_riscos` | Achar alguma INVOKER que `anon` chame |
+| J | Visões **e visões materializadas** que citam as tabelas ou `has_permission` | Fechar a lacuna da 8.1 |
+| K | Versão do Postgres | O texto das políticas é gerado por ela |
+
+Mesma ressalva da 5.5: blocos I e J vazios são evidência favorável, não garantia.
+
 
 ## 9. Testes
 
-### 9.1 Já feitos (Postgres 16 local, descartável)
+### 9.1 Revisão 1 (Postgres 16 local, descartável — 10/12/2026)
+
+Esses testes não tinham as tabelas de ASO. Por isso não pegaram o problema
+que a leitura 8.1 de produção mostrou.
 
 Ambiente: `supabase/tests/homologacao/movimentacao_epi_ambiente.sql`, que
 instala o texto e as permissões de produção de `has_permission`. Usuário
@@ -316,22 +376,67 @@ Na primeira tentativa, a leitura 8.1 deu erro de tipo
 (`text || "char"`, na coluna de volatilidade). Ela foi corrigida com
 `::text` antes de ser incluída aqui. Essa é a versão testada.
 
-### 9.2 Exigidos antes de liberar (com autorização)
-1. Leitura 8.1 em produção, com o resultado registrado em `supabase/tests/resultados/`.
-2. Testes 9.1 repetidos na homologação, com as políticas que a leitura 8.1
-   trouxer (as que forem `TO authenticated` e, se houver, as de `anon`/`public`).
-3. Teste do Portal RH como usuário logado: listar funcionários e ASOs
-   liberados e baixar um ASO pela função de servidor. Na homologação, sem
-   dados reais de empresa em produção.
-4. Depois da correção em produção (se autorizada): conferência só de leitura
-   do `proacl` e de `has_function_privilege` para `anon` = falso e
-   `authenticated` = verdadeiro. **Nenhum teste de escrita em produção.**
+### 9.2 Revisão 2 (Postgres 16 local, descartável — 11/12/2026)
+
+**Roteiro:** `supabase/tests/has_permission/rodar_testes.sh`.
+
+**Log:** `supabase/tests/resultados/2026-12-11_has_permission_revisao2_testes_log.txt`.
+Resultado: **76 casos, 0 falhas.**
+
+**Ambiente:**
+- `movimentacao_epi_ambiente.sql` mais `supabase/tests/has_permission/ambiente_aso.sql`;
+- tabelas e políticas de ASO com o texto das migrations e os papéis de produção;
+- só dados fictícios;
+- a leitura 8.1 local dá **o mesmo resultado** que a de produção (blocos A e B).
+
+**Suposições do ambiente (o pior caso):** `anon` tem SELECT nas tabelas e
+EXECUTE nas funções auxiliares, como no padrão do Supabase. O cenário
+oposto é a parte 8.
+
+| Parte | O que prova | Resultado |
+|---|---|---|
+| 1. Antes | `anon` e um papel novo sem GRANT (via `PUBLIC`) chamam `has_permission` e recebem `t`; `anon` lê `aso_exames`/`aso_riscos` = 0 linhas, sem erro | passou |
+| 2. Revisão 1 (`ae90c94`) | `anon` lendo `aso_exames` e `aso_riscos` passa a dar **"permission denied for function has_permission"** | passou (o problema é real) |
+| 3. Aplica a revisão 2 | Permissões novas; só o papel das duas políticas mudou (texto igual); outras 83 políticas do ambiente, outras funções, GRANTs de tabela e dados iguais | passou |
+| 4. Depois | `anon` e o papel novo **sem** EXECUTE; `authenticated` e `service_role` com; `anon` lê as 7 tabelas = 0 linhas, **sem erro**; 8 perfis logados e `service_role` leem **o mesmo número de linhas** que antes, sem erro; Portal RH continua vendo só o ASO liberado; `anon` continua sem gravar | passou |
+| 5. De novo e reversão | Reaplicar: recusada sem mudar nada. Reversão: volta **tudo** ao retrato de antes. Reverter de novo: recusada. Corrigir de novo depois da reversão: funciona | passou |
+| 6. Travas (10 casos) | Recusa sem mudar nada com: texto da função diferente; política já em `authenticated` (parcial); função já sem `anon` (parcial); política nova `public` com `has_permission`; texto de política diferente; RLS desligada; permissão a mais na função; reversão com estado parcial (2 casos); reversão sem correção | passou |
+| 7. Tabela em uso | Com `aso_exames` em uso por outra sessão, a correção desiste em 5 s ("lock timeout") sem mudar nada | passou |
+| 8. Cenário oposto | Auxiliares **sem** EXECUTE para `anon`: hoje `anon` já recebe erro ("permission denied for function is_active_empresa"); depois da revisão 2, recebe vazio, sem erro; Portal RH igual | passou (informativo) |
+| 9. Leitura 8.4 | Roda sem erro; o md5 das duas políticas é o que a correção confere e não depende do `search_path` | passou |
+
+**Não testado** (pendente):
+- falha na conferência final no meio da transação (as travas de entrada e a
+  idempotência foram testadas);
+- comportamento pela API REST real do Supabase (o teste usa os papéis
+  direto no Postgres);
+- versão do Postgres de produção diferente da 16.
+
+### 9.3 Exigidos antes de liberar (cada um com autorização própria)
+1. ~~Leitura 8.1 em produção~~ — feita em 11/12/2026.
+2. Leitura 8.4 em produção, com o resultado registrado em
+   `supabase/tests/resultados/`. Ela precisa confirmar o md5 das duas políticas.
+   Se G/H/I/J trouxerem algo novo, a proposta é revista.
+3. Teste do Portal RH como usuário logado: listar funcionários, ASOs
+   liberados, exames e riscos, e baixar um ASO pela função de servidor.
+   Em homologação, sem dados reais de empresa em produção.
+4. Se possível, os testes da 9.2 também pela API REST de um projeto
+   Supabase de homologação (não produção).
+5. Depois da correção em produção (se autorizada): conferência só de leitura
+   - do `proacl` de `has_permission`;
+   - dos papéis das 7 políticas;
+   - de `has_function_privilege` para `anon` = falso e `authenticated` = verdadeiro.
+   **Nenhum teste de escrita em produção.**
 
 ## 10. Fora do escopo (para registro)
 - Outras funções do esquema `public` provavelmente também têm EXECUTE para
   `anon`, pelo mesmo motivo da seção 2. Avaliar isso é uma leitura de catálogo
   à parte, com autorização própria.
 - O endurecimento `search_path = ''` (seção 4).
+- `/verificar-aso/:hash` lê `asos` sem login, mas a política de `asos` é só
+  para `authenticated` (`HAS_PERMISSION_BUSCA_ASO.md`, 6.1).
+- Políticas de escrita de `aso_exames` e `aso_riscos` sem `TO`
+  (`HAS_PERMISSION_BUSCA_ASO.md`, 6.2; leitura 8.4, bloco F).
 - A ordem de aplicação em relação à migration da movimentação de EPI.
   - As duas são independentes: a correção não muda o texto, e a migration
     da movimentação não confere o `proacl` de `has_permission`.
