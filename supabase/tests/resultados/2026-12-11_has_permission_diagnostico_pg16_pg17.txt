@@ -1,0 +1,76 @@
+DIAGNÓSTICO LOCAL — diferença entre Postgres 16 e 17 na leitura sem login (anon) de aso_exames
+Data: 11/12/2026 15:19 UTC. Postgres local descartável, só dados fictícios. Nenhuma ligação com produção.
+Ambiente: movimentacao_epi_ambiente.sql + ambiente_aso.sql + cenario_misto_producao.sql (permissões da leitura 8.4).
+Postgres 17.6: binários do pacote npm @embedded-postgres/linux-x64@17.6.0-beta.15
+  (tgz sha256 8d14394e1092b8bc659943966a5d1cd19b1bcc34ab02e135ed7c51fe60ba9d12). Cliente psql 16.15.
+=== Postgres 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1) — cenário misto de produção
+--- a) anon, estado atual: EXPLAIN e leitura de aso_exames
+ERROR:  permission denied for function is_principal
+ERROR:  current transaction is aborted, commands ignored until end of transaction block
+--- b) anon, com has_permission sem EXECUTE para anon (revisão 1):
+ERROR:  permission denied for function is_principal
+--- c) usuário logado (rh.m), o mesmo EXPLAIN, para comparação:
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            QUERY PLAN                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Aggregate
+   ->  Seq Scan on aso_exames
+         Filter: (hashed SubPlan 2)
+         SubPlan 2
+           ->  Seq Scan on asos a
+                 Filter: (is_active_empresa((NULLIF(((current_setting('request.jwt.claims'::text, true))::jsonb ->> 'sub'::text), ''::text))::uuid, empresa_id) AND (is_super_admin((NULLIF(((current_setting('request.jwt.claims'::text, true))::jsonb ->> 'sub'::text), ''::text))::uuid) OR is_principal((NULLIF(((current_setting('request.jwt.claims'::text, true))::jsonb ->> 'sub'::text), ''::text))::uuid) OR has_aso_full_access((NULLIF(((current_setting('request.jwt.claims'::text, true))::jsonb ->> 'sub'::text), ''::text))::uuid) OR (has_permission((NULLIF(((current_setting('request.jwt.claims'::text, true))::jsonb ->> 'sub'::text), ''::text))::uuid, 'portal_rh:aso:visualizar'::text) AND liberado_portal_rh)) AND is_active_empresa((NULLIF(((current_setting('request.jwt.claims'::text, true))::jsonb ->> 'sub'::text), ''::text))::uuid, empresa_id) AND (is_principal((NULLIF(((current_setting('request.jwt.claims'::text, true))::jsonb ->> 'sub'::text), ''::text))::uuid) OR has_aso_full_access((NULLIF(((current_setting('request.jwt.claims'::text, true))::jsonb ->> 'sub'::text), ''::text))::uuid) OR (has_permission((NULLIF(((current_setting('request.jwt.claims'::text, true))::jsonb ->> 'sub'::text), ''::text))::uuid, 'portal_rh:aso:visualizar'::text) AND liberado_portal_rh)))
+(6 rows)
+
+
+=== Postgres 17.6 — cenário misto de produção
+--- a) anon, estado atual: EXPLAIN e leitura de aso_exames
+                               QUERY PLAN                                
+-------------------------------------------------------------------------
+ Aggregate
+   Output: count(*)
+   ->  Seq Scan on public.aso_exames
+         Output: aso_exames.id, aso_exames.aso_id, aso_exames.nome_exame
+         Filter: EXISTS(SubPlan 1)
+         SubPlan 1
+           ->  Result
+                 One-Time Filter: false
+(8 rows)
+
+ count 
+-------
+     0
+(1 row)
+
+--- b) anon, com has_permission sem EXECUTE para anon (revisão 1):
+ count 
+-------
+     0
+(1 row)
+
+--- c) usuário logado (rh.m), o mesmo EXPLAIN, para comparação:
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            QUERY PLAN                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Aggregate
+   ->  Seq Scan on aso_exames
+         Filter: (ANY (aso_id = (hashed SubPlan 2).col1))
+         SubPlan 2
+           ->  Seq Scan on asos a
+                 Filter: (is_active_empresa((NULLIF(((current_setting('request.jwt.claims'::text, true))::jsonb ->> 'sub'::text), ''::text))::uuid, empresa_id) AND (is_super_admin((NULLIF(((current_setting('request.jwt.claims'::text, true))::jsonb ->> 'sub'::text), ''::text))::uuid) OR is_principal((NULLIF(((current_setting('request.jwt.claims'::text, true))::jsonb ->> 'sub'::text), ''::text))::uuid) OR has_aso_full_access((NULLIF(((current_setting('request.jwt.claims'::text, true))::jsonb ->> 'sub'::text), ''::text))::uuid) OR (has_permission((NULLIF(((current_setting('request.jwt.claims'::text, true))::jsonb ->> 'sub'::text), ''::text))::uuid, 'portal_rh:aso:visualizar'::text) AND liberado_portal_rh)) AND is_active_empresa((NULLIF(((current_setting('request.jwt.claims'::text, true))::jsonb ->> 'sub'::text), ''::text))::uuid, empresa_id) AND (is_principal((NULLIF(((current_setting('request.jwt.claims'::text, true))::jsonb ->> 'sub'::text), ''::text))::uuid) OR has_aso_full_access((NULLIF(((current_setting('request.jwt.claims'::text, true))::jsonb ->> 'sub'::text), ''::text))::uuid) OR (has_permission((NULLIF(((current_setting('request.jwt.claims'::text, true))::jsonb ->> 'sub'::text), ''::text))::uuid, 'portal_rh:aso:visualizar'::text) AND liberado_portal_rh)))
+(6 rows)
+
+
+LEITURA
+- PG 16: o EXPLAIN já falha (o Postgres confere a permissão de EXECUTE de todas as
+  funções da regra ao preparar a consulta). anon recebe "permission denied for
+  function is_principal" hoje, e continuaria recebendo erro com a revisão 1.
+- PG 17.6: para anon, a regra de asos (asos_select_v4) não vale (é só
+  authenticated), então o RLS de asos vira "falso". O PG 17 simplifica o EXISTS
+  para "Result / One-Time Filter: false" e as funções somem do plano. Sem as
+  funções no plano, não há conferência de EXECUTE: anon recebe 0 linhas, sem erro,
+  hoje e também com a revisão 1.
+- Para o usuário logado, as funções continuam no plano nas duas versões.
+- Consequência: a previsão escrita na evidência da leitura 8.4 ("anon provavelmente
+  JÁ dá erro hoje") vale para PG 16, mas NÃO se confirmou no PG 17.6 local. A
+  evidência de produção não foi alterada.
+- O comportamento "sem erro" no PG 17 depende de uma otimização do planejador e
+  de asos não ter regra para anon. Não é garantido para todo formato de consulta
+  (ex.: as consultas geradas pela API REST) nem para versões futuras.

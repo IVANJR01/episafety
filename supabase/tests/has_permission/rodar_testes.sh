@@ -3,18 +3,23 @@
 # Postgres 16 local, descartável, sem ligação com o Supabase, só dados fictícios.
 # Uso (como root, na raiz do repositório):
 #   D=/caminho/vazio_com_homolog_no_nome bash supabase/tests/has_permission/rodar_testes.sh
+# Outra versão do Postgres (ex.: 17.6, a de produção): PGBIN=/caminho/bin
+#   (precisa de initdb, pg_ctl e postgres; o cliente psql do sistema é usado).
 # Sai com código 0 só se TODOS os casos passarem.
 export D=${D:-/tmp/homolog_has_permission}
 case "$D" in *homolog*) ;; *) echo "D precisa conter 'homolog' no nome (é apagado a cada execução)." >&2; exit 2;; esac
-PORTA=55443
+PORTA=${PORTA:-55443}
+PGBIN=${PGBIN:-/usr/lib/postgresql/16/bin}
 chmod 711 /tmp/claude-0 2>/dev/null
-[ -f $D/data/postmaster.pid ] && su postgres -s /bin/bash -c "/usr/lib/postgresql/16/bin/pg_ctl -D $D/data stop -m fast >/dev/null"
+[ -f $D/data/postmaster.pid ] && su postgres -s /bin/bash -c "$PGBIN/pg_ctl -D $D/data stop -m fast >/dev/null"
 rm -rf "$D"; mkdir -p $D && chown postgres $D
-su postgres -s /bin/bash -c "/usr/lib/postgresql/16/bin/initdb -D $D/data -A trust -U postgres >/dev/null && /usr/lib/postgresql/16/bin/pg_ctl -D $D/data -o '-p $PORTA -k $D -c listen_addresses=' -l $D/log start >/dev/null" && sleep 2
+su postgres -s /bin/bash -c "$PGBIN/initdb -D $D/data -A trust -U postgres >/dev/null && $PGBIN/pg_ctl -D $D/data -o '-p $PORTA -k $D -c listen_addresses=' -l $D/log start >/dev/null" && sleep 2
 cd "$(dirname "$0")/../../.."
 PB="psql -h $D -p $PORTA -U postgres -X -q"
 $PB -d postgres -c "select 1" >/dev/null 2>&1 || { echo "Postgres descartável não subiu em $D; nada foi testado." >&2; exit 1; }
-LOG=supabase/tests/resultados/$(date -u +%Y-%m-%d)_has_permission_revisao2_testes_log.txt
+VMAIOR=$($PB -d postgres -tA -c "show server_version_num" | cut -c1-2)
+# Um log por versão (o de 11/12/2026 sem sufixo é o da primeira execução, em PG 16).
+LOG=supabase/tests/resultados/$(date -u +%Y-%m-%d)_has_permission_revisao2_testes_log_pg$VMAIOR.txt
 CORR=supabase/pendentes/HAS_PERMISSION_CORRECAO.sql
 REV=supabase/pendentes/HAS_PERMISSION_REVERSAO.sql
 # Revisão 1 da 8.2 (commit ae90c94), só para demonstrar o problema que a revisão 2 resolve.
@@ -63,7 +68,7 @@ priv(){ $P -tA -c "select 'anon='||has_function_privilege('anon','public.has_per
 
 {
 echo "TESTES LOCAIS — PROPOSTA 8.2 REVISÃO 2 (has_permission + políticas de ASO) — $(date -u '+%d/%m/%Y %H:%M UTC')"
-echo "Postgres $($PB -d postgres -tA -c 'show server_version') descartável. Só dados fictícios. Nenhuma ligação com produção."
+echo "Postgres $($PB -d postgres -tA -c 'show server_version') descartável (binários: $PGBIN; cliente: $(psql --version)). Só dados fictícios. Nenhuma ligação com produção."
 echo "Arquivos: $CORR sha256 $(sha256sum $CORR | cut -c1-64)"
 echo "          $REV sha256 $(sha256sum $REV | cut -c1-64)"
 echo "          revisão 1 (extraída de ae90c94, só para demonstração) sha256 $(sha256sum $D/correcao_revisao1.sql | cut -c1-64)"
@@ -192,9 +197,50 @@ confere "leitura 8.4: o md5 não depende do search_path de quem roda" \
   "$(printf '%s\n' 'set search_path = pg_catalog;' "\\i supabase/tests/has_permission/leitura_8_4.sql" | $P -tA | grep '^E_politica_alvo' | md5sum)" \
   "$(echo "$L84" | grep '^E_politica_alvo' | md5sum)"
 
+echo; echo "### 10. CENÁRIO MISTO DE PRODUÇÃO (leitura 8.4): is_principal e is_super_admin sem anon; as outras auxiliares com anon"
+novo
+apl supabase/tests/has_permission/cenario_misto_producao.sql >/dev/null; echo "cenario_misto_producao.sql: código $?"
+L84M=$($P -tA -f supabase/tests/has_permission/leitura_8_4.sql 2>&1)
+confere "MISTO: leitura 8.4 local = produção (blocos E, F, G, H; I e J vazios)" \
+  "$(echo "$L84M" | grep -v '^K_versao' | md5sum | cut -c1-32)" \
+  "$(grep -E '^(E_|F_|G_|H_)' supabase/tests/has_permission/leitura_8_4_producao_esperada.txt | md5sum | cut -c1-32)"
+echo "        versão local: $(echo "$L84M" | grep '^K_versao' | cut -d'|' -f3) (produção: 17.6)"
+confere "MISTO: leitura 8.1 local = produção" \
+  "$($P -tA -f supabase/tests/has_permission/leitura_8_1.sql | md5sum | cut -c1-32)" \
+  "$(grep -E '^(A_assinatura|B_politica)\|' supabase/tests/has_permission/leitura_8_1_producao_esperada.txt | md5sum | cut -c1-32)"
+RM0=$(retrato); MM0=$(matriz); echo "$MM0" > $D/matriz_misto_antes.txt
+echo "-- matriz ANTES (misto):"; echo "$MM0"
+confere "MISTO ANTES: anon lê aso_exames (erro por is_principal, como previsto)" "$(echo "$MM0" | grep '^anon aso_exames ')" "anon aso_exames = ERRO: permission denied for function is_principal"
+confere "MISTO ANTES: anon lê aso_riscos (erro por is_principal, como previsto)" "$(echo "$MM0" | grep '^anon aso_riscos ')" "anon aso_riscos = ERRO: permission denied for function is_principal"
+for t in asos aso_assinaturas aso_medicos locais_emissao_aso funcionarios; do confere "MISTO ANTES: anon lê $t (0 linhas, sem erro)" "$(echo "$MM0" | grep "^anon $t ")" "anon $t = 0"; done
+confere "MISTO ANTES: anon chama has_permission (vazamento)" "$(chama anon)" "t"
+confere "MISTO ANTES: pessoas logadas e service_role leem o mesmo que no pior caso (parte 1)" \
+  "$(echo "$MM0" | grep -v '^anon ' | md5sum | cut -c1-32)" "$(echo "$M0" | grep -v '^anon ' | md5sum | cut -c1-32)"
+confere "MISTO ANTES: nenhuma leitura de pessoa logada deu erro" "$(echo "$MM0" | grep -v '^anon ' | grep -c 'ERRO')" "0"
+# Revisão 1, só como demonstração, numa transação desfeita.
+R1A=$(printf '%s\n' "begin;" "revoke execute on function public.has_permission(uuid,text) from public, anon;" "set local role anon;" "select count(*) from public.aso_exames;" "rollback;" | $P -tA 2>&1 | grep -o 'ERROR: .*' | sed 's/^ERROR:  *//')
+echo "        (demonstração) MISTO com a revisão 1: anon lê aso_exames -> ERRO: $R1A"
+apl $CORR; confere "MISTO: revisão 2 aplicada sem erro" "$?" "0"
+MM1=$(matriz); echo "$MM1" > $D/matriz_misto_depois.txt
+echo "-- matriz DEPOIS (misto):"; echo "$MM1"
+for t in $TABELAS; do confere "MISTO DEPOIS: anon lê $t (0 linhas, sem erro)" "$(echo "$MM1" | grep "^anon $t ")" "anon $t = 0"; done
+confere "MISTO DEPOIS: anon chama has_permission" "$(chama anon)" "ERRO: permission denied for function has_permission"
+confere "MISTO DEPOIS: papel novo chama has_permission" "$(chama papel_novo)" "ERRO: permission denied for function has_permission"
+confere "MISTO DEPOIS: rh.m chama has_permission" "$(chama $RH)" "t"
+confere "MISTO DEPOIS: service_role chama has_permission" "$(chama service_role)" "t"
+confere "MISTO DEPOIS: pessoas logadas e service_role leem o MESMO que antes, nas 7 tabelas" \
+  "$(echo "$MM1" | grep -v '^anon ' | md5sum | cut -c1-32)" "$(echo "$MM0" | grep -v '^anon ' | md5sum | cut -c1-32)"
+confere "MISTO DEPOIS: nenhuma leitura de pessoa logada deu erro" "$(echo "$MM1" | grep -v '^anon ' | grep -c 'ERRO')" "0"
+confere "MISTO DEPOIS: permissões das auxiliares não mudaram" "$(echo "$(retrato)" | grep -o 'outras_funcoes=[^ ]*')" "$(echo "$RM0" | grep -o 'outras_funcoes=[^ ]*')"
+confere "MISTO DEPOIS: GRANTs de tabela e dados iguais" "$(echo "$(retrato)" | grep -o 'grants=[^ ]* dados=[^ ]*')" "$(echo "$RM0" | grep -o 'grants=[^ ]* dados=[^ ]*')"
+confere "MISTO DEPOIS: escrita de anon em aso_exames continua barrada" "$(como anon "insert into public.aso_exames (aso_id, nome_exame) values ('44444444-0000-0000-0000-0000000000a1','x');")" "ERRO: permission denied for function is_principal"
+apl $REV; confere "MISTO: reversão aplicada sem erro" "$?" "0"
+confere "MISTO: reversão volta tudo ao retrato de antes" "$(retrato)" "$RM0"
+confere "MISTO: reversão volta a mesma matriz de antes (inclusive o erro de anon)" "$(matriz | md5sum | cut -c1-32)" "$(echo "$MM0" | md5sum | cut -c1-32)"
+
 echo; echo "RESULTADO: $FALHAS falha(s)."
 } 2>&1 | tee "$LOG"
 FALHAS_LOG=$(grep -c '^FALHOU' "$LOG")
-su postgres -s /bin/bash -c "/usr/lib/postgresql/16/bin/pg_ctl -D $D/data stop -m fast >/dev/null"
+su postgres -s /bin/bash -c "$PGBIN/pg_ctl -D $D/data stop -m fast >/dev/null"
 echo "Log: $LOG"
 [ "$FALHAS_LOG" = "0" ] && grep -q '^RESULTADO: 0 falha' "$LOG"

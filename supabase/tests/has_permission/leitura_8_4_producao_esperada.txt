@@ -1,0 +1,24 @@
+# Resultado da leitura 8.4 em PRODUÇÃO (11/12/2026 15:09:55 UTC, execução única, só catálogo),
+# no formato do psql -tA (bloco|objeto|detalhe). Fonte:
+# supabase/tests/resultados/2026-12-11_pendencia4_leitura_8_4_producao.txt
+# Blocos I e J: nenhuma linha. Bloco K: server_version = 17.6.
+E_politica_alvo|aso_exames / aso_exames_select_v4|papeis=public; cmd=r; permissiva=true; qual_md5=b2eb654e75ccf788f25fcf635a6b27cb; with_check=-; rls=true; force_rls=false
+E_politica_alvo|aso_riscos / aso_riscos_select_v4|papeis=public; cmd=r; permissiva=true; qual_md5=f38d7ec5b198938fcbecd05982e458e4; with_check=-; rls=true; force_rls=false
+F_politica_mesma_tabela|aso_exames / aso_exames_delete_v4|cmd=DELETE; papeis=public; permissiva=PERMISSIVE
+F_politica_mesma_tabela|aso_exames / aso_exames_insert_v4|cmd=INSERT; papeis=public; permissiva=PERMISSIVE
+F_politica_mesma_tabela|aso_exames / aso_exames_select_v4|cmd=SELECT; papeis=public; permissiva=PERMISSIVE
+F_politica_mesma_tabela|aso_exames / aso_exames_update_v4|cmd=UPDATE; papeis=public; permissiva=PERMISSIVE
+F_politica_mesma_tabela|aso_riscos / aso_riscos_delete_v4|cmd=DELETE; papeis=public; permissiva=PERMISSIVE
+F_politica_mesma_tabela|aso_riscos / aso_riscos_insert_v4|cmd=INSERT; papeis=public; permissiva=PERMISSIVE
+F_politica_mesma_tabela|aso_riscos / aso_riscos_select_v4|cmd=SELECT; papeis=public; permissiva=PERMISSIVE
+F_politica_mesma_tabela|aso_riscos / aso_riscos_update_v4|cmd=UPDATE; papeis=public; permissiva=PERMISSIVE
+G_funcao_auxiliar|get_active_empresa_id(uuid)|security_definer=true; acl={=X/postgres,postgres=X/postgres,anon=X/postgres,authenticated=X/postgres,service_role=X/postgres}
+G_funcao_auxiliar|get_user_empresas(uuid)|security_definer=true; acl={=X/postgres,postgres=X/postgres,anon=X/postgres,authenticated=X/postgres,service_role=X/postgres}
+G_funcao_auxiliar|has_aso_full_access(uuid)|security_definer=true; acl={postgres=X/postgres,anon=X/postgres,authenticated=X/postgres,service_role=X/postgres}
+G_funcao_auxiliar|is_active_empresa(uuid,uuid)|security_definer=true; acl={=X/postgres,postgres=X/postgres,anon=X/postgres,authenticated=X/postgres,service_role=X/postgres}
+G_funcao_auxiliar|is_empresa_authorized(uuid,uuid)|security_definer=true; acl={=X/postgres,postgres=X/postgres,anon=X/postgres,authenticated=X/postgres,service_role=X/postgres}
+G_funcao_auxiliar|is_principal(uuid)|security_definer=true; acl={postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}
+G_funcao_auxiliar|is_super_admin(uuid)|security_definer=true; acl={postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}
+H_privilegio_tabela|public.aso_exames|anon_select=true; authenticated_select=true
+H_privilegio_tabela|public.aso_riscos|anon_select=true; authenticated_select=true
+H_privilegio_tabela|public.asos|anon_select=true; authenticated_select=true
