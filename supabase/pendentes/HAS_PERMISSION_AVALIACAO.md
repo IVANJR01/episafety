@@ -11,8 +11,16 @@ O que já aconteceu:
   Ela trouxe **duas políticas com papel `public`** (inclui `anon`):
   `aso_exames_select_v4` e `aso_riscos_select_v4`.
 - **Revisão 1 da 8.2 (commit `ae90c94`): suspensa.** Ela só tirava EXECUTE
-  de `anon`. Com aquelas duas políticas, a leitura sem login dessas tabelas
-  passaria de "vazia" para "erro" (provado no teste local, seção 9.2).
+  de `anon`. As duas políticas continuariam valendo para `anon` e chamando
+  `has_permission`. O efeito depende da versão do Postgres (seção 6.1):
+  - no PG 16, a leitura sem login passaria a dar erro;
+  - no PG 17.6, a versão de produção, no cenário testado, continuaria vazia,
+    sem erro, mas só por uma otimização do planejador.
+- **Leitura 8.4 em produção:** feita uma vez, em 11/12/2026, só catálogo.
+  Evidência: `supabase/tests/resultados/2026-12-11_pendencia4_leitura_8_4_producao.txt`.
+  - Os md5 das duas políticas conferem.
+  - Postgres 17.6.
+  - `is_principal` e `is_super_admin` sem EXECUTE para `anon`.
 - **Revisão 2:** na mesma transação, as duas políticas passam para
   `TO authenticated` e só depois `has_permission` perde EXECUTE de `PUBLIC`
   e `anon`. Arquivos: `HAS_PERMISSION_CORRECAO.sql` e
@@ -26,8 +34,10 @@ Fontes:
 - **Produção, leitura 8.1 de 11/12/2026** (quem depende dela): arquivo acima.
 - **Repositório:** migrations em `supabase/migrations/`, código em `src/` e
   `supabase/functions/`.
-- **O que ainda não se sabe de produção** está na leitura 8.4 (seção 8.4),
-  que só roda com autorização.
+- **Produção, leitura 8.4 de 11/12/2026** (texto e papéis das políticas,
+  permissões das funções auxiliares e das tabelas, versão): arquivo acima.
+- **Diagnóstico PG 16 x PG 17.6 (local):**
+  `supabase/tests/resultados/2026-12-11_has_permission_diagnostico_pg16_pg17.txt`.
 
 ---
 
@@ -153,11 +163,13 @@ ele é super admin, principal ou tem um módulo liberado. Isso foi confirmado
 no teste local (`anon` recebeu `t`). É vazamento de informação de permissão.
 Não expõe e-mail nem dados, mas ajuda a escolher contas-alvo.
 
-**O que quebraria só com o REVOKE (revisão 1):** a leitura sem login de
-`aso_exames` e `aso_riscos`. As duas políticas valem para `anon` e chamam
-`has_permission`. Sem EXECUTE, a consulta dá erro
-("permission denied for function has_permission") em vez de voltar vazia.
-O teste local provou isso (seção 9.2, parte 2).
+**O que aconteceria só com o REVOKE (revisão 1):** as duas políticas
+continuariam valendo para `anon` e chamando `has_permission`. O resultado
+depende da versão do Postgres e do formato da consulta (seção 6.1):
+- **PG 16:** a consulta dá erro ("permission denied for function
+  has_permission") em vez de voltar vazia (seção 9.2, parte 2).
+- **PG 17.6, no cenário testado:** continua vazia, sem erro, mas por uma
+  otimização do planejador, não por uma regra.
 
 **Com a revisão 2:**
 - **Sem login (`anon`):** as duas políticas deixam de valer para `anon`.
@@ -169,15 +181,58 @@ O teste local provou isso (seção 9.2, parte 2).
 - **Servidor (`service_role`):** nada muda.
 - **Escrita:** nada muda. As políticas de escrita não são tocadas.
 
-**O que ainda não se sabe de produção (leitura 8.4):**
-- **Se `anon` hoje recebe "vazio" ou "erro" nessas duas tabelas.**
-  Depende de `anon` ter EXECUTE nas funções auxiliares (`is_active_empresa`,
-  `is_principal`, `has_aso_full_access`…) e SELECT nas tabelas. O
-  repositório tira `has_aso_full_access` de `PUBLIC`, mas o padrão do
-  Supabase costuma dar EXECUTE a `anon` diretamente. Nos dois casos, a
-  revisão 2 deixa a leitura sem login vazia e sem erro (seção 9.2, partes 4 e 8).
-- **Se o texto das duas políticas em produção é o das migrations.** A
-  correção confere isso e para se for diferente.
+**O que a leitura 8.4 mostrou de produção:**
+- O texto das duas políticas é o das migrations: os md5 conferem.
+- `anon` tem SELECT em `aso_exames`, `aso_riscos` e `asos`.
+- `anon` **não** tem EXECUTE em `is_principal` nem em `is_super_admin`, mas
+  tem nas outras cinco funções auxiliares.
+- O Postgres é o 17.6.
+
+### 6.1 PostgreSQL 16 x 17.6: três resultados que não podem ser confundidos
+
+Os testes separam três resultados diferentes para `anon`:
+
+| Marca | O que é | Mensagem |
+|---|---|---|
+| **[VAZIO-RLS]** | a RLS não deixou ver nada | 0 linhas, sem erro |
+| **[ERRO-EXECUTE]** | falta EXECUTE numa função da regra | "permission denied for function …" |
+| **[BLOQUEIO-GRAVACAO]** | a regra de gravação barrou | "new row violates row-level security policy …" |
+
+**Comportamento observado** com as permissões de produção, só nos testes
+locais, nas duas versões:
+
+| Situação (`anon`, antes da correção) | PG 16.15 | PG 17.6 |
+|---|---|---|
+| Lê `aso_exames` / `aso_riscos` | [ERRO-EXECUTE] `is_principal` | [VAZIO-RLS] |
+| Lê com filtro, com junção a `asos` ou a partir de `asos` | [ERRO-EXECUTE] | [VAZIO-RLS] |
+| Com a revisão 1 (só REVOKE) | [ERRO-EXECUTE] `is_principal` | [VAZIO-RLS] |
+| Tenta gravar em `aso_exames` (as políticas de gravação não mudam) | [ERRO-EXECUTE] `is_principal` | [BLOQUEIO-GRAVACAO] |
+| **Se `asos` tivesse uma regra de leitura para `anon`** (hipótese criada só no banco de teste) | [ERRO-EXECUTE] | **[ERRO-EXECUTE]** |
+| **Depois da revisão 2**, em todos os casos acima | [VAZIO-RLS] | [VAZIO-RLS] |
+
+**Explicação, pelos planos de execução** (diagnóstico registrado):
+- **PG 16:** ao preparar a consulta, o Postgres confere o EXECUTE de todas
+  as funções da regra. Sem EXECUTE em `is_principal`, até o `EXPLAIN` falha.
+- **PG 17.6:** para `anon`, a regra de `asos` (`asos_select_v4`, só
+  `authenticated`) não vale, então a RLS de `asos` vira "falso".
+  - O planejador troca a subconsulta da regra por `Result / One-Time Filter:
+    false` e tira as funções do plano.
+  - Sem as funções no plano, não há conferência de EXECUTE, e o resultado é
+    0 linhas, sem erro.
+  - Para o usuário logado, as funções continuam no plano nas duas versões.
+
+**Limites: isto não é garantia.**
+- O "vazio" do PG 17.6 foi observado **só** em consultas diretas no Postgres
+  local, com as permissões de produção, e com `asos` sem regra para `anon`.
+- Basta `asos` ganhar uma regra de leitura para `anon` e o erro volta,
+  inclusive no PG 17.6 (testado).
+- Não foi testado:
+  - pela API REST do Supabase;
+  - em outros formatos de consulta além dos testados;
+  - em versões futuras do Postgres.
+- A revisão 2 não depende dessa otimização. Ela tira as duas regras de
+  `anon`, então o resultado é [VAZIO-RLS] nas duas versões e também com a
+  regra hipotética em `asos`.
 
 ## 7. Como preservar os usuários e processos legítimos
 
@@ -376,12 +431,25 @@ Na primeira tentativa, a leitura 8.1 deu erro de tipo
 (`text || "char"`, na coluna de volatilidade). Ela foi corrigida com
 `::text` antes de ser incluída aqui. Essa é a versão testada.
 
-### 9.2 Revisão 2 (Postgres 16 local, descartável — 11/12/2026)
+### 9.2 Revisão 2 (Postgres 16.15 e 17.6 locais, descartáveis — 11/12/2026)
 
 **Roteiro:** `supabase/tests/has_permission/rodar_testes.sh`.
 
-**Log:** `supabase/tests/resultados/2026-12-11_has_permission_revisao2_testes_log.txt`.
-Resultado: **76 casos, 0 falhas.**
+**Logs:**
+- **Primeira execução** (PG 16.15, partes 1 a 9):
+  `supabase/tests/resultados/2026-12-11_has_permission_revisao2_testes_log.txt`.
+  76 casos, 0 falhas.
+- **Execução atual** (partes 1 a 11, com expectativas por versão):
+
+| Versão | Log | Resultado |
+|---|---|---|
+| PG 16.15 | `…_revisao2_testes_log_pg16.txt` | **120 casos, 0 falhas** |
+| PG 17.6 (pacote npm `@embedded-postgres/linux-x64@17.6.0-beta.15`) | `…_revisao2_testes_log_pg17.txt` | **120 casos, 0 falhas** |
+
+Na execução anterior (commit `67a76cc`), o PG 17.6 teve 6 falhas. Elas eram
+expectativas antigas que só valiam para o PG 16. Elas passaram a ter
+expectativa por versão; nenhuma conferência foi removida. A lista está no
+diagnóstico.
 
 **Ambiente:**
 - `movimentacao_epi_ambiente.sql` mais `supabase/tests/has_permission/ambiente_aso.sql`;
@@ -391,32 +459,35 @@ Resultado: **76 casos, 0 falhas.**
 
 **Suposições do ambiente (o pior caso):** `anon` tem SELECT nas tabelas e
 EXECUTE nas funções auxiliares, como no padrão do Supabase. O cenário
-oposto é a parte 8.
+oposto é a parte 8. As partes 10 e 11 usam as permissões exatas de produção
+(`cenario_misto_producao.sql`, leitura 8.4).
 
 | Parte | O que prova | Resultado |
 |---|---|---|
 | 1. Antes | `anon` e um papel novo sem GRANT (via `PUBLIC`) chamam `has_permission` e recebem `t`; `anon` lê `aso_exames`/`aso_riscos` = 0 linhas, sem erro | passou |
-| 2. Revisão 1 (`ae90c94`) | `anon` lendo `aso_exames` e `aso_riscos` passa a dar **"permission denied for function has_permission"** | passou (o problema é real) |
+| 2. Revisão 1 (`ae90c94`) | `anon` lendo `aso_exames` e `aso_riscos`: PG 16 [ERRO-EXECUTE] `has_permission`; PG 17.6 [VAZIO-RLS] por otimização | passou nas 2 versões |
 | 3. Aplica a revisão 2 | Permissões novas; só o papel das duas políticas mudou (texto igual); outras 83 políticas do ambiente, outras funções, GRANTs de tabela e dados iguais | passou |
 | 4. Depois | `anon` e o papel novo **sem** EXECUTE; `authenticated` e `service_role` com; `anon` lê as 7 tabelas = 0 linhas, **sem erro**; 8 perfis logados e `service_role` leem **o mesmo número de linhas** que antes, sem erro; Portal RH continua vendo só o ASO liberado; `anon` continua sem gravar | passou |
 | 5. De novo e reversão | Reaplicar: recusada sem mudar nada. Reversão: volta **tudo** ao retrato de antes. Reverter de novo: recusada. Corrigir de novo depois da reversão: funciona | passou |
 | 6. Travas (10 casos) | Recusa sem mudar nada com: texto da função diferente; política já em `authenticated` (parcial); função já sem `anon` (parcial); política nova `public` com `has_permission`; texto de política diferente; RLS desligada; permissão a mais na função; reversão com estado parcial (2 casos); reversão sem correção | passou |
 | 7. Tabela em uso | Com `aso_exames` em uso por outra sessão, a correção desiste em 5 s ("lock timeout") sem mudar nada | passou |
-| 8. Cenário oposto | Auxiliares **sem** EXECUTE para `anon`: hoje `anon` já recebe erro ("permission denied for function is_active_empresa"); depois da revisão 2, recebe vazio, sem erro; Portal RH igual | passou (informativo) |
+| 8. Cenário oposto | Auxiliares **sem** EXECUTE para `anon`: antes, PG 16 [ERRO-EXECUTE], PG 17.6 [VAZIO-RLS]; depois da revisão 2, [VAZIO-RLS]; Portal RH igual | passou nas 2 versões (informativo) |
 | 9. Leitura 8.4 | Roda sem erro; o md5 das duas políticas é o que a correção confere e não depende do `search_path` | passou |
+| 10. Cenário misto de produção | Permissões exatamente como na leitura 8.4: a leitura 8.4 e a 8.1 locais dão o mesmo resultado que produção. Antes: `anon` conforme a tabela da 6.1. Depois da revisão 2: `anon` [VAZIO-RLS] nas 7 tabelas, sem EXECUTE em `has_permission`; logados e `service_role` iguais a antes; gravação de `anon` barrada (marca conforme a versão, sem gravar nada). A reversão volta tudo | passou nas 2 versões |
+| 11. Contexto da otimização | Plano de `anon` (PG 17.6: `One-Time Filter: false`, sem funções); plano do logado com as funções; 4 outros formatos de consulta; regra hipotética de `anon` em `asos` traz o erro de volta no PG 17.6; com a revisão 2, [VAZIO-RLS] mesmo assim | passou nas 2 versões |
 
 **Não testado** (pendente):
 - falha na conferência final no meio da transação (as travas de entrada e a
   idempotência foram testadas);
 - comportamento pela API REST real do Supabase (o teste usa os papéis
   direto no Postgres);
-- versão do Postgres de produção diferente da 16.
+- os formatos de consulta da API REST (os testes usam SQL direto);
+- versões do Postgres além da 16.15 e da 17.6.
 
 ### 9.3 Exigidos antes de liberar (cada um com autorização própria)
 1. ~~Leitura 8.1 em produção~~ — feita em 11/12/2026.
-2. Leitura 8.4 em produção, com o resultado registrado em
-   `supabase/tests/resultados/`. Ela precisa confirmar o md5 das duas políticas.
-   Se G/H/I/J trouxerem algo novo, a proposta é revista.
+2. ~~Leitura 8.4 em produção~~ — feita em 11/12/2026; md5 conferem
+   (seção 6). Testes locais do cenário misto: seção 9.2, partes 10 e 11.
 3. Teste do Portal RH como usuário logado: listar funcionários, ASOs
    liberados, exames e riscos, e baixar um ASO pela função de servidor.
    Em homologação, sem dados reais de empresa em produção.

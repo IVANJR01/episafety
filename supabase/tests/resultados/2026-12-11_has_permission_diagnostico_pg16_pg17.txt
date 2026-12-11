@@ -74,3 +74,43 @@ LEITURA
 - O comportamento "sem erro" no PG 17 depende de uma otimização do planejador e
   de asos não ter regra para anon. Não é garantido para todo formato de consulta
   (ex.: as consultas geradas pela API REST) nem para versões futuras.
+
+-----------------------------------------------------------------------------------------
+ATUALIZAÇÃO (11/12/2026, depois da revisão do responsável): EXPECTATIVAS CORRIGIDAS
+-----------------------------------------------------------------------------------------
+As 6 falhas do PG 17.6 na execução do commit 67a76cc (log _pg17 daquele commit) eram
+expectativas escritas com base no PG 16. Nenhuma conferência foi removida: cada uma
+passou a ter expectativa por versão (função por_versao no roteiro). Uma versão sem
+expectativa registrada falha de propósito.
+
+Marcas usadas no roteiro (não confundir):
+  [VAZIO-RLS]          0 linhas, sem erro: a RLS não deixou ver nada;
+  [ERRO-EXECUTE]       "permission denied for function ...": falta EXECUTE numa função;
+  [BLOQUEIO-GRAVACAO]  "new row violates row-level security policy": a regra de gravação barrou.
+
+| # | Teste | Antes (só PG 16) | PG 16.15 | PG 17.6 |
+| 1 | REV1: anon lê aso_exames (pior caso) | ERRO-EXECUTE has_permission | ERRO-EXECUTE has_permission | VAZIO-RLS |
+| 2 | REV1: anon lê aso_riscos (pior caso) | ERRO-EXECUTE has_permission | ERRO-EXECUTE has_permission | VAZIO-RLS |
+| 3 | auxiliares sem anon, ANTES: anon lê aso_exames | ERRO-EXECUTE | ERRO-EXECUTE is_active_empresa | VAZIO-RLS |
+| 4 | MISTO ANTES: anon lê aso_exames | ERRO-EXECUTE is_principal | ERRO-EXECUTE is_principal | VAZIO-RLS |
+| 5 | MISTO ANTES: anon lê aso_riscos | ERRO-EXECUTE is_principal | ERRO-EXECUTE is_principal | VAZIO-RLS |
+| 6 | MISTO DEPOIS: anon tenta gravar em aso_exames | ERRO-EXECUTE is_principal | ERRO-EXECUTE is_principal | BLOQUEIO-GRAVACAO |
+
+Testes novos nesta atualização:
+  * a demonstração da revisão 1 no cenário misto virou conferência (por versão);
+  * "MISTO DEPOIS: escrita de anon não grava nada" (as 2 versões);
+  * parte 11 (contexto da otimização): plano de anon (PG 17.6: One-Time Filter: false,
+    nenhuma função da regra no plano); plano do usuário logado (funções no plano nas 2
+    versões); 4 outros formatos de consulta (filtro, junção com asos, subconsulta a
+    partir de asos, aso_riscos com filtro); regra hipotética de leitura para anon em asos
+    (criada só no banco de teste, numa transação desfeita): ERRO-EXECUTE nas 2 versões,
+    inclusive no 17.6; com a revisão 2 aplicada, VAZIO-RLS nas 2 versões.
+
+Resultados da nova execução (logs _pg16 e _pg17 deste commit):
+  PG 16.15 ............................................. 120 casos, 0 falhas
+  PG 17.6 (pacote npm @embedded-postgres/linux-x64@17.6.0-beta.15) .. 120 casos, 0 falhas
+
+Contexto em que o VAZIO-RLS do PG 17.6 foi observado (e nada além disso):
+  SQL direto no Postgres local; permissões iguais às da leitura 8.4 de produção; asos
+  sem nenhuma regra de leitura para anon. Não testado pela API REST do Supabase, em
+  outros formatos de consulta nem em versões futuras. Não é garantia.

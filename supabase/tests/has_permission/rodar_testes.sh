@@ -34,6 +34,17 @@ limpa(){ sed 's/^psql:[^:]*:[0-9]*: //' | grep -v "^CONTEXT\|^PL/pgSQL\|^SQL sta
 apl(){ $P -v ON_ERROR_STOP=1 -f "$1" 2>&1 | limpa; return ${PIPESTATUS[0]}; }
 FALHAS=0
 confere(){ if [ "$2" = "$3" ]; then echo "PASSOU  $1  ($2)"; else echo "FALHOU  $1  (obtido: $2; esperado: $3)"; FALHAS=$((FALHAS+1)); fi; }
+# Expectativa por versão. Só onde o PostgreSQL 16 e o 17 se comportam diferente
+# (diagnóstico: supabase/tests/resultados/2026-12-11_has_permission_diagnostico_pg16_pg17.txt).
+# Três resultados diferentes, que NÃO podem ser confundidos:
+#   [VAZIO-RLS]          0 linhas, sem erro: a RLS não deixou ver nada;
+#   [ERRO-EXECUTE]       "permission denied for function …": falta EXECUTE numa função da regra;
+#   [BLOQUEIO-GRAVACAO]  "new row violates row-level security policy": a regra de gravação barrou.
+# O [VAZIO-RLS] do PG 17 nesses casos vem de uma otimização do planejador: com a regra
+# de asos falsa para anon, ele troca a subconsulta por "One-Time Filter: false" e tira as
+# funções do plano. Vale só nesse contexto (parte 11 mostra onde deixa de valer).
+# Versão sem expectativa registrada: o teste falha de propósito.
+por_versao(){ case "$VMAIOR" in 16) echo "$1";; 17) echo "$2";; *) echo "SEM-EXPECTATIVA-PARA-PG$VMAIOR";; esac; }
 # Roda uma consulta como um papel; devolve o resultado ou "ERRO: <mensagem>".
 # $1 = anon | service_role | papel_novo | <uuid de usuário fictício>; $2 = SQL
 como(){
@@ -53,6 +64,11 @@ QUEM="anon:anon rh.m:$RH principal.m:$PM aso.m:$ASO tecnico.m:$TM principal.y:$P
 TABELAS="aso_exames aso_riscos asos aso_assinaturas aso_medicos locais_emissao_aso funcionarios"
 # Matriz: quantas linhas cada pessoa lê em cada tabela (ou o erro).
 matriz(){ for q in $QUEM; do n=${q%%:*}; id=${q#*:}; for t in $TABELAS; do echo "$n $t = $(como $id "select count(*) from public.$t;")"; done; done; }
+# Plano de execução (EXPLAIN) da leitura de aso_exames por um papel; erro vira "ERRO: …".
+como_plano(){
+  local pre; case "$1" in anon) pre="set local role anon;";; *) pre="select set_config('request.jwt.claims', '{\"sub\":\"$1\"}', true); set local role authenticated;";; esac
+  local saida; saida=$(printf '%s\n' "\\o /dev/null" "begin;" "$pre" "\\o" "explain (costs off) select count(*) from public.aso_exames;" "rollback;" | $P -tA 2>&1)
+  if echo "$saida" | grep -q ERROR; then echo "ERRO: $(echo "$saida" | grep -o 'ERROR: .*' | head -1 | sed 's/^ERROR:  *//')"; else echo "$saida"; fi; }
 chama(){ como "$1" "select public.has_permission('$RH','portal_rh:aso:visualizar');"; }
 # Retrato do que a correção NÃO pode mexer e do que ela muda.
 pol_todas(){ $P -tA -c "select md5(string_agg(tablename||'.'||policyname||'|'||cmd||'|'||array_to_string(roles,',')||'|'||coalesce(qual,'')||'|'||coalesce(with_check,''),E'\n' order by tablename,policyname)) from pg_policies"; }
@@ -99,8 +115,10 @@ confere "ANTES: service_role lê tudo" "$(echo "$M0" | grep '^service_role aso_e
 
 echo; echo "### 2. Demonstração: a REVISÃO 1 (ae90c94) quebraria a leitura sem login"
 apl $D/correcao_revisao1.sql; echo "revisão 1: código $?"
-confere "REV1: anon lê aso_exames" "$(como anon 'select count(*) from public.aso_exames;')" "ERRO: permission denied for function has_permission"
-confere "REV1: anon lê aso_riscos" "$(como anon 'select count(*) from public.aso_riscos;')" "ERRO: permission denied for function has_permission"
+confere "REV1: anon lê aso_exames — PG16 [ERRO-EXECUTE] has_permission; PG17 [VAZIO-RLS] por otimização" "$(como anon 'select count(*) from public.aso_exames;')" \
+  "$(por_versao "ERRO: permission denied for function has_permission" "0")"
+confere "REV1: anon lê aso_riscos — PG16 [ERRO-EXECUTE] has_permission; PG17 [VAZIO-RLS] por otimização" "$(como anon 'select count(*) from public.aso_riscos;')" \
+  "$(por_versao "ERRO: permission denied for function has_permission" "0")"
 novo
 
 echo; echo "### 3. Aplica a REVISÃO 2"
@@ -127,7 +145,7 @@ confere "DEPOIS: toda pessoa logada e service_role leem o MESMO número de linha
   "$(echo "$M1" | grep -v '^anon ' | md5sum | cut -c1-32)" "$(echo "$M0" | grep -v '^anon ' | md5sum | cut -c1-32)"
 confere "DEPOIS: nenhuma leitura de pessoa logada deu erro" "$(echo "$M1" | grep -v '^anon ' | grep -c 'ERRO')" "0"
 confere "DEPOIS: rh.m continua lendo só o ASO liberado" "$(echo "$M1" | grep -E '^rh.m (aso_exames|aso_riscos) ' | tr '\n' ' ')" "rh.m aso_exames = 2 rh.m aso_riscos = 1 "
-confere "DEPOIS: escrita de anon em aso_exames continua barrada" "$(como anon "insert into public.aso_exames (aso_id, nome_exame) values ('44444444-0000-0000-0000-0000000000a1','x');")" \
+confere "DEPOIS: escrita de anon em aso_exames continua barrada [BLOQUEIO-GRAVACAO] (pior caso, as 2 versões)" "$(como anon "insert into public.aso_exames (aso_id, nome_exame) values ('44444444-0000-0000-0000-0000000000a1','x');")" \
   "ERRO: new row violates row-level security policy for table \"aso_exames\""
 
 echo; echo "### 5. Aplicar de novo e reverter"
@@ -181,7 +199,8 @@ echo; echo "### 8. Cenário oposto (informativo): funções auxiliares SEM EXECU
 echo "    (não se sabe qual dos dois cenários é o de produção; ver a leitura 8.4 proposta)"
 novo
 $P -c "revoke execute on function public.is_active_empresa(uuid,uuid), public.is_principal(uuid), public.has_aso_full_access(uuid), public.is_super_admin(uuid), public.get_active_empresa_id(uuid), public.is_empresa_authorized(uuid,uuid), public.get_user_empresas(uuid) from public, anon" >/dev/null
-confere "auxiliares sem anon, ANTES: anon lê aso_exames (já dá erro hoje)" "$(como anon 'select count(*) from public.aso_exames;' | cut -c1-38)" "ERRO: permission denied for function i"
+confere "auxiliares sem anon, ANTES: anon lê aso_exames — PG16 [ERRO-EXECUTE]; PG17 [VAZIO-RLS] por otimização" "$(como anon 'select count(*) from public.aso_exames;' | cut -c1-38)" \
+  "$(por_versao "ERRO: permission denied for function i" "0")"
 apl $CORR; confere "auxiliares sem anon: correção aplicada" "$?" "0"
 confere "auxiliares sem anon, DEPOIS: anon lê aso_exames (0 linhas, sem erro)" "$(como anon 'select count(*) from public.aso_exames;')" "0"
 confere "auxiliares sem anon, DEPOIS: rh.m lê os exames do ASO liberado" "$(como $RH 'select count(*) from public.aso_exames;')" "2"
@@ -210,16 +229,20 @@ confere "MISTO: leitura 8.1 local = produção" \
   "$(grep -E '^(A_assinatura|B_politica)\|' supabase/tests/has_permission/leitura_8_1_producao_esperada.txt | md5sum | cut -c1-32)"
 RM0=$(retrato); MM0=$(matriz); echo "$MM0" > $D/matriz_misto_antes.txt
 echo "-- matriz ANTES (misto):"; echo "$MM0"
-confere "MISTO ANTES: anon lê aso_exames (erro por is_principal, como previsto)" "$(echo "$MM0" | grep '^anon aso_exames ')" "anon aso_exames = ERRO: permission denied for function is_principal"
-confere "MISTO ANTES: anon lê aso_riscos (erro por is_principal, como previsto)" "$(echo "$MM0" | grep '^anon aso_riscos ')" "anon aso_riscos = ERRO: permission denied for function is_principal"
+confere "MISTO ANTES: anon lê aso_exames — PG16 [ERRO-EXECUTE] is_principal; PG17 [VAZIO-RLS] por otimização" "$(echo "$MM0" | grep '^anon aso_exames ')" \
+  "$(por_versao "anon aso_exames = ERRO: permission denied for function is_principal" "anon aso_exames = 0")"
+confere "MISTO ANTES: anon lê aso_riscos — PG16 [ERRO-EXECUTE] is_principal; PG17 [VAZIO-RLS] por otimização" "$(echo "$MM0" | grep '^anon aso_riscos ')" \
+  "$(por_versao "anon aso_riscos = ERRO: permission denied for function is_principal" "anon aso_riscos = 0")"
 for t in asos aso_assinaturas aso_medicos locais_emissao_aso funcionarios; do confere "MISTO ANTES: anon lê $t (0 linhas, sem erro)" "$(echo "$MM0" | grep "^anon $t ")" "anon $t = 0"; done
 confere "MISTO ANTES: anon chama has_permission (vazamento)" "$(chama anon)" "t"
 confere "MISTO ANTES: pessoas logadas e service_role leem o mesmo que no pior caso (parte 1)" \
   "$(echo "$MM0" | grep -v '^anon ' | md5sum | cut -c1-32)" "$(echo "$M0" | grep -v '^anon ' | md5sum | cut -c1-32)"
 confere "MISTO ANTES: nenhuma leitura de pessoa logada deu erro" "$(echo "$MM0" | grep -v '^anon ' | grep -c 'ERRO')" "0"
 # Revisão 1, só como demonstração, numa transação desfeita.
-R1A=$(printf '%s\n' "begin;" "revoke execute on function public.has_permission(uuid,text) from public, anon;" "set local role anon;" "select count(*) from public.aso_exames;" "rollback;" | $P -tA 2>&1 | grep -o 'ERROR: .*' | sed 's/^ERROR:  *//')
-echo "        (demonstração) MISTO com a revisão 1: anon lê aso_exames -> ERRO: $R1A"
+R1A=$(printf '%s\n' "begin;" "revoke execute on function public.has_permission(uuid,text) from public, anon;" "set local role anon;" "select count(*) from public.aso_exames;" "rollback;" | $P -tA 2>&1)
+R1A=$(echo "$R1A" | grep -q ERROR && echo "ERRO: $(echo "$R1A" | grep -o 'ERROR: .*' | head -1 | sed 's/^ERROR:  *//')" || echo "$R1A" | tail -1)
+confere "MISTO com a revisão 1 (demonstração): anon lê aso_exames — PG16 [ERRO-EXECUTE] is_principal; PG17 [VAZIO-RLS] por otimização" "$R1A" \
+  "$(por_versao "ERRO: permission denied for function is_principal" "0")"
 apl $CORR; confere "MISTO: revisão 2 aplicada sem erro" "$?" "0"
 MM1=$(matriz); echo "$MM1" > $D/matriz_misto_depois.txt
 echo "-- matriz DEPOIS (misto):"; echo "$MM1"
@@ -233,10 +256,40 @@ confere "MISTO DEPOIS: pessoas logadas e service_role leem o MESMO que antes, na
 confere "MISTO DEPOIS: nenhuma leitura de pessoa logada deu erro" "$(echo "$MM1" | grep -v '^anon ' | grep -c 'ERRO')" "0"
 confere "MISTO DEPOIS: permissões das auxiliares não mudaram" "$(echo "$(retrato)" | grep -o 'outras_funcoes=[^ ]*')" "$(echo "$RM0" | grep -o 'outras_funcoes=[^ ]*')"
 confere "MISTO DEPOIS: GRANTs de tabela e dados iguais" "$(echo "$(retrato)" | grep -o 'grants=[^ ]* dados=[^ ]*')" "$(echo "$RM0" | grep -o 'grants=[^ ]* dados=[^ ]*')"
-confere "MISTO DEPOIS: escrita de anon em aso_exames continua barrada" "$(como anon "insert into public.aso_exames (aso_id, nome_exame) values ('44444444-0000-0000-0000-0000000000a1','x');")" "ERRO: permission denied for function is_principal"
+confere "MISTO DEPOIS: escrita de anon em aso_exames continua barrada — PG16 [ERRO-EXECUTE] is_principal; PG17 [BLOQUEIO-GRAVACAO] por otimização" "$(como anon "insert into public.aso_exames (aso_id, nome_exame) values ('44444444-0000-0000-0000-0000000000a1','x');")" \
+  "$(por_versao "ERRO: permission denied for function is_principal" "ERRO: new row violates row-level security policy for table \"aso_exames\"")"
+confere "MISTO DEPOIS: escrita de anon em aso_exames não grava nada (as 2 versões)" "$($P -tA -c "select count(*) from public.aso_exames where nome_exame = 'x'")" "0"
 apl $REV; confere "MISTO: reversão aplicada sem erro" "$?" "0"
 confere "MISTO: reversão volta tudo ao retrato de antes" "$(retrato)" "$RM0"
 confere "MISTO: reversão volta a mesma matriz de antes (inclusive o erro de anon)" "$(matriz | md5sum | cut -c1-32)" "$(echo "$MM0" | md5sum | cut -c1-32)"
+
+echo; echo "### 11. CONTEXTO da otimização do PG 17 (cenário misto, antes da correção; só registro, não é garantia)"
+novo; apl supabase/tests/has_permission/cenario_misto_producao.sql >/dev/null
+PLANO_ANON=$(como_plano anon)
+PLANO_LOG=$(como_plano $RH)
+confere "plano de anon para aso_exames — PG16 [ERRO-EXECUTE] já ao preparar; PG17 subconsulta vira 'One-Time Filter: false'" \
+  "$(echo "$PLANO_ANON" | grep -o 'ERRO: permission denied for function is_principal\|One-Time Filter: false' | head -1)" \
+  "$(por_versao "ERRO: permission denied for function is_principal" "One-Time Filter: false")"
+confere "plano de anon: menções a funções da regra — PG16 1 (só na mensagem de erro; não há plano); PG17 0 (nenhuma função no plano)" \
+  "$(echo "$PLANO_ANON" | grep -c 'is_principal\|has_permission\|is_active_empresa\|has_aso_full_access')" "$(por_versao "1" "0")"
+confere "plano do usuário logado (rh.m): as funções da regra continuam no plano (as 2 versões)" \
+  "$(echo "$PLANO_LOG" | grep -c 'is_principal(')" "1"
+for q in "select count(*) from public.aso_exames where aso_id = '44444444-0000-0000-0000-0000000000a1';|com filtro" \
+         "select count(*) from public.aso_exames e join public.asos a on a.id = e.aso_id;|junção com asos" \
+         "select count(*) from public.asos a where exists (select 1 from public.aso_exames e where e.aso_id = a.id);|subconsulta a partir de asos" \
+         "select count(*) from public.aso_riscos r where r.descricao is not null;|aso_riscos com filtro"; do
+  confere "outro formato de consulta ($(echo "$q" | cut -d'|' -f2)) — PG16 [ERRO-EXECUTE]; PG17 [VAZIO-RLS]" \
+    "$(como anon "$(echo "$q" | cut -d'|' -f1)")" "$(por_versao "ERRO: permission denied for function is_principal" "0")"
+done
+# Onde a otimização deixa de valer: se asos tivesse uma regra de leitura para anon.
+# (Política fictícia, só neste banco descartável, criada numa transação desfeita.)
+R11=$(printf '%s\n' "begin;" "create policy teste_anon_asos on public.asos for select to anon using (true);" "set local role anon;" "select count(*) from public.aso_exames;" "rollback;" | $P -tA 2>&1)
+confere "se asos tivesse regra para anon: anon lê aso_exames — [ERRO-EXECUTE] nas 2 versões (a otimização some)" \
+  "$(echo "$R11" | grep -o 'ERROR: .*' | head -1 | sed 's/^ERROR:  */ERRO: /')" "ERRO: permission denied for function is_principal"
+apl $CORR >/dev/null; confere "com a revisão 2 aplicada (mesmo banco)" "$?" "0"
+R11B=$(printf '%s\n' "begin;" "create policy teste_anon_asos on public.asos for select to anon using (true);" "set local role anon;" "select count(*) from public.aso_exames;" "rollback;" | $P -tA 2>&1)
+confere "se asos tivesse regra para anon, DEPOIS da revisão 2: anon lê aso_exames — [VAZIO-RLS] nas 2 versões (não depende do planejador)" \
+  "$(echo "$R11B" | grep -c ERROR)/$(echo "$R11B" | tail -1)" "0/0"
 
 echo; echo "RESULTADO: $FALHAS falha(s)."
 } 2>&1 | tee "$LOG"
