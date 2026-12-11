@@ -1,0 +1,74 @@
+CONTRAPROVA DA REVISÃO 6 — os mesmos testes novos rodados contra a REVISÃO 5 (commit c819700)
+Data: 11/12/2026 00:19 UTC. Postgres local descartável, só dados fictícios. Nada em produção.
+
+Como foi feito: cópia da pasta supabase/ da revisão 6 (ambiente, testes e roteiro), trocando SÓ
+a migration e o rollback pelos arquivos do commit c819700 (git show c819700:...).
+Arquivos usados (sha256, iguais aos do log da revisão 5):
+Arquivos: MOVIMENTACAO_EPI.sql sha256 25b391834872dbb41517260fec7595646e400b593fea67ee54e6229aeabc98dd
+          MOVIMENTACAO_EPI_ROLLBACK.sql sha256 1b0d48d9b5419cbe18442ec66f666abbc363cb9832f50c132f544195f4140923
+
+Resultado geral: === PLACAR FINAL: 7 falha(s) === no roteiro; casos SQL: 250 de 254 (4 falhas).
+Todas as falhas são dos testes novos da revisão 6. Os demais testes seguem passando na revisão 5.
+
+=== 1. Testes concorrentes (roteiro, seção 4) — saída literal com a revisão 5 ===
+K19: estorno de devolução × entrega nova no MESMO estoque do CONTRATO, nas duas ordens (revisão 5 perdia uma atualização)
+PASSOU  D19: a devolução de preparo foi gravada  (sim)
+   (a) a entrega nova chega primeiro e segura o estoque; o estorno chega 0,7 s depois
+PASSOU  K19a nenhum impasse e nenhum erro  (0)
+FALHOU  K19a estoque = antes − 1 (entrega) − 1 (estorno da devolução)  (obtido: 27; esperado: 26)
+FALHOU  K19a histórico: +1 saída (a entrega) e −1 entrada (a devolução estornada)  (obtido: 13 saídas/8 entradas; esperado: 14 saídas/7 entradas)
+PASSOU  D19b: a devolução de preparo foi gravada  (sim)
+   (b) o estorno chega primeiro; a entrega nova 0,7 s depois
+PASSOU  K19b nenhum impasse e nenhum erro  (0)
+PASSOU  K19b estoque = antes − 1 (estorno) − 1 (entrega)  (26)
+PASSOU  K19b histórico: +1 saída e −1 entrada  (14 saídas/8 entradas)
+K20: estorno de devolução × devolução de OUTRA entrega no MESMO estoque do contrato (a devolução chega primeiro)
+PASSOU  D20: a devolução de preparo foi gravada  (sim)
+PASSOU  K20 nenhum impasse e nenhum erro  (0)
+FALHOU  K20 estoque = antes + 2 (devolução da outra) − 1 (estorno)  (obtido: 24; esperado: 26)
+PASSOU  K20 histórico: as entradas ficam iguais em número (+1 da outra devolução, −1 da estornada)  (15 saídas/9 entradas)
+
+
+Leitura:
+ * K19a (entrega nova segura o estoque; estorno chega depois): o estorno leu o estoque ANTES
+   da entrega gravar e escreveu por cima. Ficou 27 quando o certo é 26 (a saída da entrega
+   foi perdida). Além disso, o histórico apagou uma SAÍDA (13 em vez de 14) e manteve a
+   entrada da devolução estornada (8 em vez de 7): apagou o registro de outra movimentação.
+ * K19b (estorno primeiro): passou também na revisão 5, porque a entrega nova já trava o
+   estoque antes de ler. O defeito aparece quando o estorno é quem chega depois.
+ * K20 (devolução de outra entrega segura o estoque; estorno chega depois): ficou 24 quando
+   o certo é 26 — a entrada de +2 da outra devolução foi perdida.
+
+=== 2. Testes de estoque duplicado (testes.sql, seção 17) — saída literal com a revisão 5 ===
+ 250 | PASSOU    | ES21 antes: estoque 10 − 2 + 1 − 1 = 8; histórico com 2 saídas e 1 entrada                                           | 8 | 2 saída(s) / 1 entrada(s)
+ 251 | FALHOU    | ES22 estoque duplicado no contrato → estorno recusado (não escolhe uma linha qualquer)                               | OK 
+ 252 | FALHOU    | ES22 nada gravado: entregas iguais, as duas linhas de estoque intactas (8 e 5), histórico igual                      | 7/5 | 1 saída(s) / 1 entrada(s)
+ 253 | FALHOU    | ES23 sem a duplicidade → estorno aceito                                                                              | ERRO: Informe a devolução e a entrega de origem. Nada foi gravado.
+ 254 | FALHOU    | ES23 estoque 8 − 1 = 7; o histórico perdeu SÓ a entrada da devolução (as 2 saídas ficam, inclusive a gravada depois) | 7 | 1 saída(s) / 1 entrada(s)
+
+Leitura:
+ * ES22: com DUAS linhas de estoque do mesmo EPI no contrato, a revisão 5 aceitou o estorno,
+   escolheu uma linha qualquer (8 → 7) e apagou do histórico uma SAÍDA em vez da entrada da
+   devolução. ES23 falha em seguida porque o estorno já tinha sido feito.
+
+=== 3. Os mesmos casos na revisão 6 ===
+K19: estorno de devolução × entrega nova no MESMO estoque do CONTRATO, nas duas ordens (revisão 5 perdia uma atualização)
+PASSOU  D19: a devolução de preparo foi gravada  (sim)
+PASSOU  K19a nenhum impasse e nenhum erro  (0)
+PASSOU  K19a estoque = antes − 1 (entrega) − 1 (estorno da devolução)  (26)
+PASSOU  K19a histórico: +1 saída (a entrega) e −1 entrada (a devolução estornada)  (14 saídas/5 entradas)
+PASSOU  D19b: a devolução de preparo foi gravada  (sim)
+PASSOU  K19b nenhum impasse e nenhum erro  (0)
+PASSOU  K19b estoque = antes − 1 (estorno) − 1 (entrega)  (25)
+PASSOU  K19b histórico: +1 saída e −1 entrada  (15 saídas/5 entradas)
+K20: estorno de devolução × devolução de OUTRA entrega no MESMO estoque do contrato (a devolução chega primeiro)
+PASSOU  D20: a devolução de preparo foi gravada  (sim)
+PASSOU  K20 nenhum impasse e nenhum erro  (0)
+PASSOU  K20 estoque = antes + 2 (devolução da outra) − 1 (estorno)  (25)
+PASSOU  K20 histórico: as entradas ficam iguais em número (+1 da outra devolução, −1 da estornada)  (16 saídas/6 entradas)
+ 250 | PASSOU    | ES21 antes: estoque 10 − 2 + 1 − 1 = 8; histórico com 2 saídas e 1 entrada                                           | 8 | 2 saída(s) / 1 entrada(s)
+ 251 | PASSOU    | ES22 estoque duplicado no contrato → estorno recusado (não escolhe uma linha qualquer)                               | ERRO: Há 2 estoques do mesmo EPI neste contrato; não dá para saber qual corrigir. Nada foi gravado.
+ 252 | PASSOU    | ES22 nada gravado: entregas iguais, as duas linhas de estoque intactas (8 e 5), histórico igual                      | 8/5 | 2 saída(s) / 1 entrada(s)
+ 253 | PASSOU    | ES23 sem a duplicidade → estorno aceito                                                                              | OK 
+ 254 | PASSOU    | ES23 estoque 8 − 1 = 7; o histórico perdeu SÓ a entrada da devolução (as 2 saídas ficam, inclusive a gravada depois) | 7 | 2 saída(s) / 0 entrada(s)
+Revisão 6: === PLACAR FINAL: 0 falha(s) ===; casos SQL 254 de 254.

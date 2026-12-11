@@ -848,6 +848,37 @@ SELECT pg_temp.caso('R05 principal da empresa Y (permissão de RH por ser princi
 SELECT pg_temp.caso('R06 RH M não vê o trabalhador da empresa Y nem pela política de RH',
   pg_temp.como(:rh, format('SELECT count(*)::text FROM funcionarios WHERE id = %L', :fY)), '^OK 0$');
 
+-- ==== 17. ESTOQUE DO CONTRATO NO ESTORNO: LINHA ÚNICA E HISTÓRICO (revisão 6) ==
+-- Um 2º EPI do contrato Z1, com uma linha de estoque.
+INSERT INTO epis (id, nome, ca, validade, estoque, empresa_id) VALUES
+ ('33333333-0000-0000-0000-0000000000c2', 'Luva Z2 (fictícia)', '30002', '2030-01-01', 0, :Z);
+\set protZ2 '\'33333333-0000-0000-0000-0000000000c2\''
+INSERT INTO contrato_epis (id, contrato_id, epi_id, estoque, empresa_id) VALUES
+ ('44444444-0000-0000-0000-0000000000c2', 'cccccccc-0000-0000-0000-00000000000c', :protZ2, 10, :Z);
+CREATE FUNCTION pg_temp.ctr2() RETURNS text LANGUAGE sql AS $$
+  SELECT string_agg(estoque::text, '/' ORDER BY id) FROM contrato_epis WHERE epi_id = '33333333-0000-0000-0000-0000000000c2' $$;
+CREATE FUNCTION pg_temp.hist2() RETURNS text LANGUAGE sql AS $$
+  SELECT count(*) FILTER (WHERE tipo = 'saida') || ' saída(s) / ' || count(*) FILTER (WHERE tipo = 'entrada') || ' entrada(s)'
+    FROM contrato_epis_movimentacoes WHERE contrato_epi_id = '44444444-0000-0000-0000-0000000000c2' $$;
+SELECT pg_temp.mov(:cz, pg_temp.k(2401), 'entrega', :fZ3, :Z, :protZ2, NULL, 2, current_date, NULL, :ass);
+SELECT pg_temp.dev(:cz, pg_temp.id(pg_temp.k(2401)), 1);
+SELECT pg_temp.mov(:cz, pg_temp.k(2402), 'entrega', :fZ3, :Z, :protZ2, NULL, 1, current_date, NULL, :ass);
+SELECT pg_temp.confere('ES21 antes: estoque 10 − 2 + 1 − 1 = 8; histórico com 2 saídas e 1 entrada',
+  pg_temp.ctr2() = '8' AND pg_temp.hist2() = '2 saída(s) / 1 entrada(s)', pg_temp.ctr2() || ' | ' || pg_temp.hist2());
+-- Uma 2ª linha de estoque do MESMO EPI no MESMO contrato (cadastro duplicado).
+INSERT INTO contrato_epis (id, contrato_id, epi_id, estoque, empresa_id) VALUES
+ ('44444444-0000-0000-0000-0000000000c3', 'cccccccc-0000-0000-0000-00000000000c', :protZ2, 5, :Z);
+SELECT set_config('t.z3', pg_temp.retrato(:fZ3), false);
+SELECT pg_temp.caso('ES22 estoque duplicado no contrato → estorno recusado (não escolhe uma linha qualquer)',
+  pg_temp.estorno(:cz, pg_temp.devn(pg_temp.id(pg_temp.k(2401)), 1), pg_temp.id(pg_temp.k(2401))), 'estoques do mesmo EPI neste contrato.*Nada foi gravado');
+SELECT pg_temp.confere('ES22 nada gravado: entregas iguais, as duas linhas de estoque intactas (8 e 5), histórico igual',
+  pg_temp.retrato(:fZ3) = current_setting('t.z3') AND pg_temp.ctr2() = '8/5' AND pg_temp.hist2() = '2 saída(s) / 1 entrada(s)',
+  pg_temp.ctr2() || ' | ' || pg_temp.hist2());
+DELETE FROM contrato_epis WHERE id = '44444444-0000-0000-0000-0000000000c3';
+SELECT pg_temp.caso('ES23 sem a duplicidade → estorno aceito', pg_temp.estorno(:cz, pg_temp.devn(pg_temp.id(pg_temp.k(2401)), 1), pg_temp.id(pg_temp.k(2401))), '^OK');
+SELECT pg_temp.confere('ES23 estoque 8 − 1 = 7; o histórico perdeu SÓ a entrada da devolução (as 2 saídas ficam, inclusive a gravada depois)',
+  pg_temp.ctr2() = '7' AND pg_temp.hist2() = '2 saída(s) / 0 entrada(s)', pg_temp.ctr2() || ' | ' || pg_temp.hist2());
+
 \o
 \echo
 \echo '=== RESULTADO DOS CASOS ==='

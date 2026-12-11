@@ -1,6 +1,10 @@
 -- =============================================================================
 -- MOVIMENTAÇÃO DE EPI — Entrega, Substituição, Perda e Dano num passo só
--- (revisão 5: estorno de devolução decidido pelo banco — vínculo, saldo,
+-- (revisão 6: o gatilho que desfaz o estoque do contrato ao apagar uma linha
+--  trava o estoque ANTES de ler (sem atualização perdida), recusa estoque
+--  duplicado do mesmo EPI no contrato e apaga do histórico só o registro
+--  daquela linha;
+--  revisão 5: estorno de devolução decidido pelo banco — vínculo, saldo,
 --  situação, observação e estoque —, prova mais forte da substituição da tela
 --  antiga, baixa por desligamento trava todas as entregas antes de gravar;
 --  revisão 4: devolução parcial que mantém a entrega ativa, baixa por
@@ -29,6 +33,15 @@
 --     entrega_origem_id (só o fluxo novo grava assim) não mexe no estoque do
 --     contrato — é ocorrência de um EPI que já estava com o trabalhador. O
 --     resto do texto é igual ao de produção; registros antigos seguem iguais.
+--     Revisão 6, em reverse_contrato_stock_on_entrega_delete (usado pelo
+--     estorno e por qualquer exclusão de entrega):
+--       * trava (FOR UPDATE) a linha do estoque do contrato ANTES de ler o
+--         saldo; antes lia sem trava e podia sobrescrever outra gravação;
+--       * se houver mais de uma linha de estoque do mesmo EPI no contrato,
+--         recusa (não escolhe uma qualquer);
+--       * apaga do histórico do contrato só o registro gerado por aquela
+--         linha (mesmo sentido, quantidade, autor e momento), não o mais
+--         recente de mesma quantidade.
 --  3. Gatilho auto_substituicao_epi: deixa de marcar como "substituído" TODAS
 --     as entregas ativas do trabalhador com o mesmo CA. Encerra no máximo UMA:
 --       * fluxo novo: nenhuma (quem encerra é registrar_movimentacao_epi, pela
@@ -307,6 +320,7 @@ DECLARE
   _is_outgoing boolean;
   _is_return boolean;
   _mov_id uuid;
+  _linhas integer;
 BEGIN
   -- Perda/dano do fluxo de movimentação não mexeram no estoque ao entrar;
   -- por isso também não mexem ao sair.
@@ -328,14 +342,29 @@ BEGIN
     RETURN OLD;
   END IF;
 
-  SELECT id, estoque INTO _contrato_epi_id, _current_stock
-  FROM contrato_epis
-  WHERE contrato_id = _contrato_id AND epi_id = OLD.epi_id
-  LIMIT 1;
+  -- (revisão 6) Trava a linha do estoque do contrato ANTES de ler o saldo.
+  -- Sem a trava, duas gravações podiam ler o mesmo saldo e a segunda
+  -- sobrescrevia a primeira (atualização perdida). PERFORM trava TODAS as
+  -- linhas daquele contrato e EPI e conta quantas são.
+  PERFORM 1
+    FROM contrato_epis
+   WHERE contrato_id = _contrato_id AND epi_id = OLD.epi_id
+   FOR UPDATE;
+  GET DIAGNOSTICS _linhas = ROW_COUNT;
 
-  IF _contrato_epi_id IS NULL THEN
+  IF _linhas = 0 THEN
     RETURN OLD;
   END IF;
+  -- (revisão 6) Mais de uma linha de estoque para o mesmo contrato e EPI: não
+  -- dá para saber qual corrigir. Recusa em vez de escolher uma qualquer.
+  IF _linhas > 1 THEN
+    RAISE EXCEPTION 'Há % estoques do mesmo EPI neste contrato; não dá para saber qual corrigir. Nada foi gravado.', _linhas;
+  END IF;
+
+  -- Lido DEPOIS da trava: já inclui o que outra gravação acabou de gravar.
+  SELECT id, estoque INTO _contrato_epi_id, _current_stock
+  FROM contrato_epis
+  WHERE contrato_id = _contrato_id AND epi_id = OLD.epi_id;
 
   IF _is_outgoing THEN
     UPDATE contrato_epis SET estoque = _current_stock + OLD.quantidade WHERE id = _contrato_epi_id;
@@ -343,14 +372,21 @@ BEGIN
     UPDATE contrato_epis SET estoque = GREATEST(_current_stock - OLD.quantidade, 0) WHERE id = _contrato_epi_id;
   END IF;
 
-  -- Find and delete the most recent matching movimentacao
+  -- (revisão 6) Apaga do histórico o registro que ESTA linha gerou: o mesmo
+  -- sentido (saída para entrega/substituição, entrada para devolução), a
+  -- mesma quantidade, o mesmo autor e gravado junto com ela (a mesma janela
+  -- de 2 segundos que o gatilho de inclusão usa). Antes apagava o mais
+  -- RECENTE de mesma quantidade, que podia ser o registro de outra
+  -- movimentação gravada depois.
   SELECT id INTO _mov_id
   FROM contrato_epis_movimentacoes
   WHERE contrato_epi_id = _contrato_epi_id
     AND epi_id = OLD.epi_id
     AND quantidade = OLD.quantidade
-    AND created_at >= OLD.created_at
-  ORDER BY created_at DESC
+    AND tipo = CASE WHEN _is_outgoing THEN 'saida' ELSE 'entrada' END
+    AND created_by IS NOT DISTINCT FROM OLD.created_by
+    AND abs(extract(epoch FROM (created_at - OLD.created_at))) < 2
+  ORDER BY abs(extract(epoch FROM (created_at - OLD.created_at))), created_at, id
   LIMIT 1;
 
   IF _mov_id IS NOT NULL THEN
@@ -1340,7 +1376,7 @@ BEGIN
     RAISE EXCEPTION 'Texto novo de sync_contrato_stock_on_entrega não confere. Tudo desfeito.';
   END IF;
   IF (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.reverse_contrato_stock_on_entrega_delete()'::regprocedure)
-       IS DISTINCT FROM '1faff9cf53ddb9dd4008d153ea5089a8' THEN
+       IS DISTINCT FROM '147a144901bb35c229bb066714de2f34' THEN
     RAISE EXCEPTION 'Texto novo de reverse_contrato_stock_on_entrega_delete não confere. Tudo desfeito.';
   END IF;
   IF (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.auto_substituicao_epi()'::regprocedure)

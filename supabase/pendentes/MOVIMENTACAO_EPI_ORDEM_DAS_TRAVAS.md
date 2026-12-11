@@ -1,4 +1,4 @@
-# Movimentação de EPI — ordem das travas (revisão 5)
+# Movimentação de EPI — ordem das travas (revisão 6)
 
 Um impasse (deadlock) acontece quando duas gravações seguram linhas diferentes e
 cada uma espera a linha que a outra segura. Ele não acontece se **todos os
@@ -21,7 +21,7 @@ entrega depois do estoque do contrato.
 | `devolver_entrega_epi` | — | FOR UPDATE da entrega | — | gatilho do INSERT da devolução |
 | `substituir_entrega_epi` (tela antiga) | — | FOR UPDATE da entrega | — | gatilho do INSERT do descarte (quantidade 0) |
 | `baixar_epis_desligamento` | — | **1ª volta: FOR UPDATE de TODAS, em ordem de id** (revisão 5) | — | 2ª volta: gatilho do INSERT de cada devolução |
-| `estornar_devolucao_epi` | — (a devolução nunca somou no estoque da empresa) | FOR UPDATE da entrega de origem | FOR UPDATE da devolução, depois DELETE | gatilho do DELETE (`reverse_contrato_stock_on_entrega_delete`, UPDATE) |
+| `estornar_devolucao_epi` | — (a devolução nunca somou no estoque da empresa) | FOR UPDATE da entrega de origem | FOR UPDATE da devolução, depois DELETE | gatilho do DELETE (`reverse_contrato_stock_on_entrega_delete`: **FOR UPDATE antes de ler o saldo**, recusa se houver mais de uma linha do mesmo EPI no contrato — revisão 6) |
 
 Chave de idempotência: `registrar_movimentacao_epi` pega antes de tudo um
 `pg_advisory_xact_lock` da chave. Só ela usa essa trava, então ela não entra
@@ -37,6 +37,26 @@ outra. A contraprova está em
 `supabase/tests/resultados/2026-12-10_revisao5_contraprova_revisao4.txt`
 (o cenário K14 deu `deadlock detected` na revisão 4). Agora a baixa trava todas
 as entregas antes da primeira gravação.
+
+## O que mudou na revisão 6
+
+Na revisão 5, o gatilho que desfaz o estoque do contrato quando uma linha de
+`entregas` é apagada (usado pelo estorno) lia o saldo **sem travar** e depois
+gravava o saldo calculado. Se outra gravação no mesmo estoque (uma entrega
+nova, outra devolução) acontecesse entre a leitura e a gravação, a mudança
+dela se perdia. Agora o gatilho:
+
+1. trava a linha (`FOR UPDATE`) antes de ler; quem chegar depois espera;
+2. confere que existe **uma única** linha de estoque daquele EPI no contrato;
+   se houver duas ou mais, recusa com "Há N estoques do mesmo EPI neste
+   contrato; não dá para saber qual corrigir. Nada foi gravado.";
+3. apaga do histórico do contrato só o registro gerado por aquela linha
+   (mesmo sentido, quantidade, autor e momento), e não "o mais recente de
+   mesma quantidade", que podia ser de outra movimentação.
+
+A trava continua sendo a última da ordem (estoque do contrato), então a
+ordem geral não muda. Contraprova:
+`supabase/tests/resultados/2026-12-11_revisao6_contraprova_revisao5.txt`.
 
 ## Onde cada combinação é testada (log de homologação, seção 4)
 
@@ -57,3 +77,6 @@ as entregas antes da primeira gravação.
 | Estorno × perda da mesma entrega | K16 |
 | Substituição antiga × nova, entregas DIFERENTES, mesmo estoque do contrato, nas duas ordens | K17 |
 | Substituição antiga × entrega nova, entregas DIFERENTES, mesmo estoque da empresa, nas duas ordens | K18 |
+| Estorno × entrega nova, MESMO estoque do contrato, nas duas ordens | K19 (revisão 5: atualização perdida quando o estorno chega depois) |
+| Estorno × devolução de OUTRA entrega, mesmo estoque do contrato | K20 (revisão 5: atualização perdida) |
+| Estoque duplicado do mesmo EPI no contrato (não concorrente) | ES21–ES23 em `testes.sql` |

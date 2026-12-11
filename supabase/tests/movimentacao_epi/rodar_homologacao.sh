@@ -1,5 +1,5 @@
 #!/bin/bash
-# Homologação descartável da MOVIMENTAÇÃO DE EPI (migration pendente, revisão 5).
+# Homologação descartável da MOVIMENTAÇÃO DE EPI (migration pendente, revisão 6).
 # Postgres 16 local, sem ligação com o Supabase, só dados fictícios.
 # Uso (como root, na raiz do repositório):
 #   D=/caminho/vazio bash supabase/tests/movimentacao_epi/rodar_homologacao.sh
@@ -48,7 +48,7 @@ sessao(){ # $1 = arquivo de saída, $2 = SQL dentro da transação, $3 = segundo
   printf '%s\n' "\\set jpeg \`cat \"$D/assinatura_jpeg.txt\"\`" "\\o /dev/null" "begin;" "${4:-$como_tm}" "\\o" "$2" "\\o /dev/null" "select pg_sleep($3);" "commit;" > $1.sql
   $P -tA -f $1.sql > $1.out 2>&1; }
 {
-echo "HOMOLOGAÇÃO LOCAL — MOVIMENTAÇÃO DE EPI (revisão 5) — $(date -u '+%d/%m/%Y %H:%M UTC')"
+echo "HOMOLOGAÇÃO LOCAL — MOVIMENTAÇÃO DE EPI (revisão 6) — $(date -u '+%d/%m/%Y %H:%M UTC')"
 echo "Postgres $($P -tA -c 'show server_version') descartável. Só dados fictícios. Nenhuma ligação com produção."
 echo "Arquivos: MOVIMENTACAO_EPI.sql sha256 $(sha256sum supabase/pendentes/MOVIMENTACAO_EPI.sql | cut -c1-64)"
 echo "          MOVIMENTACAO_EPI_ROLLBACK.sql sha256 $(sha256sum supabase/pendentes/MOVIMENTACAO_EPI_ROLLBACK.sql | cut -c1-64)"
@@ -246,6 +246,45 @@ sessao $D/k18c "$(NOVA18 aaaa0000-0000-0000-0000-900000001812)" 2 &
 sleep 0.7; sessao $D/k18d "$LEG18" 0; wait
 confere "K18 nenhum impasse (deadlock) nas duas ordens" "$(cat $D/k18a.out $D/k18b.out $D/k18c.out $D/k18d.out | grep -ci deadlock)" "0"
 confere "K18 as quatro gravaram; estoque da empresa 10 − 5 = 5" "$($P -tA -c "select (select count(*) from entregas where epi_id='$L18')||'/'||(select estoque from epis where id='$L18')")" "5/5"
+echo "K19: estorno de devolução × entrega nova no MESMO estoque do CONTRATO, nas duas ordens (revisão 5 perdia uma atualização)"
+$P -c "insert into funcionarios (id, nome, empresa_id, contrato_id) values ('22222222-0000-0000-0000-0000000001b9','W19 do contrato (fictício)','00000000-0000-0000-0000-00000000000c','cccccccc-0000-0000-0000-00000000000c'); update contrato_epis set estoque = 30 where id = '44444444-0000-0000-0000-0000000000c1'" >/dev/null
+W19='22222222-0000-0000-0000-0000000001b9'; CE='44444444-0000-0000-0000-0000000000c1'
+est19(){ $P -tA -c "select estoque from contrato_epis where id='$CE'"; }
+hist19(){ $P -tA -c "select count(*) filter (where tipo='saida')||' saídas/'||count(*) filter (where tipo='entrada')||' entradas' from contrato_epis_movimentacoes where contrato_epi_id='$CE'"; }
+sessao $D/k19o "$(regz aaaa0000-0000-0000-0000-900000001901 entrega $W19 null 3 null)" 0 "$como_cz"
+O19=$($P -tA -c "select id from entregas where chave_movimentacao='aaaa0000-0000-0000-0000-900000001901'")
+sessao $D/k19d "select devolver_entrega_epi('$O19', 1, current_date, 'Devolução K19a', null);" 0 "$como_cz"
+D19=$($P -tA -c "select id from entregas where entrega_origem_id='$O19' and tipo='devolucao' order by created_at desc, id desc limit 1")
+confere "D19: a devolução de preparo foi gravada" "$([ -n "$D19" ] && echo sim)" "sim"
+E0=$(est19); H0=$(hist19)
+echo "   (a) a entrega nova chega primeiro e segura o estoque; o estorno chega 0,7 s depois"
+sessao $D/k19a "$(regz aaaa0000-0000-0000-0000-900000001902 entrega $W19 null 1 null)" 2 "$como_cz" &
+sleep 0.7; sessao $D/k19b "select estornar_devolucao_epi('$D19', '$O19', null, null, null);" 0 "$como_cz"; wait
+confere "K19a nenhum impasse e nenhum erro" "$(cat $D/k19a.out $D/k19b.out | grep -ci 'deadlock\|ERROR')" "0"
+confere "K19a estoque = antes − 1 (entrega) − 1 (estorno da devolução)" "$(est19)" "$((E0 - 2))"
+confere "K19a histórico: +1 saída (a entrega) e −1 entrada (a devolução estornada)" "$(hist19)" "$($P -tA -c "select ($(echo $H0 | cut -d' ' -f1) + 1)||' saídas/'||($(echo $H0 | cut -d/ -f2 | cut -d' ' -f1) - 1)||' entradas'")"
+sessao $D/k19e "select devolver_entrega_epi('$O19', 1, current_date, 'Devolução K19b', null);" 0 "$como_cz"
+D19b=$($P -tA -c "select id from entregas where entrega_origem_id='$O19' and tipo='devolucao' order by created_at desc, id desc limit 1")
+confere "D19b: a devolução de preparo foi gravada" "$([ -n "$D19b" ] && echo sim)" "sim"
+E0=$(est19); H0=$(hist19)
+echo "   (b) o estorno chega primeiro; a entrega nova 0,7 s depois"
+sessao $D/k19f "select estornar_devolucao_epi('$D19b', '$O19', null, null, null);" 2 "$como_cz" &
+sleep 0.7; sessao $D/k19g "$(regz aaaa0000-0000-0000-0000-900000001903 entrega $W19 null 1 null)" 0 "$como_cz"; wait
+confere "K19b nenhum impasse e nenhum erro" "$(cat $D/k19f.out $D/k19g.out | grep -ci 'deadlock\|ERROR')" "0"
+confere "K19b estoque = antes − 1 (estorno) − 1 (entrega)" "$(est19)" "$((E0 - 2))"
+confere "K19b histórico: +1 saída e −1 entrada" "$(hist19)" "$($P -tA -c "select ($(echo $H0 | cut -d' ' -f1) + 1)||' saídas/'||($(echo $H0 | cut -d/ -f2 | cut -d' ' -f1) - 1)||' entradas'")"
+echo "K20: estorno de devolução × devolução de OUTRA entrega no MESMO estoque do contrato (a devolução chega primeiro)"
+sessao $D/k20o "$(regz aaaa0000-0000-0000-0000-900000002001 entrega $W19 null 2 null)" 0 "$como_cz"
+O20=$($P -tA -c "select id from entregas where chave_movimentacao='aaaa0000-0000-0000-0000-900000002001'")
+sessao $D/k20d "select devolver_entrega_epi('$O19', 1, current_date, 'Devolução K20', null);" 0 "$como_cz"
+D20=$($P -tA -c "select id from entregas where entrega_origem_id='$O19' and tipo='devolucao' order by created_at desc, id desc limit 1")
+confere "D20: a devolução de preparo foi gravada" "$([ -n "$D20" ] && echo sim)" "sim"
+E0=$(est19); H0=$(hist19)
+sessao $D/k20a "select devolver_entrega_epi('$O20', 2, current_date, 'Devolução K20 outra', null);" 2 "$como_cz" &
+sleep 0.7; sessao $D/k20b "select estornar_devolucao_epi('$D20', '$O19', null, null, null);" 0 "$como_cz"; wait
+confere "K20 nenhum impasse e nenhum erro" "$(cat $D/k20a.out $D/k20b.out | grep -ci 'deadlock\|ERROR')" "0"
+confere "K20 estoque = antes + 2 (devolução da outra) − 1 (estorno)" "$(est19)" "$((E0 + 1))"
+confere "K20 histórico: as entradas ficam iguais em número (+1 da outra devolução, −1 da estornada)" "$(hist19)" "$H0"
 echo; echo "### 5. Rollback com movimentações gravadas (deve BARRAR sem mudar nada)"
 S4=$(snap); apl supabase/pendentes/MOVIMENTACAO_EPI_ROLLBACK.sql; R=$?
 confere "rollback barrado" "$R" "3"
