@@ -403,9 +403,27 @@ describe("InventarioTab — agentes por GES", () => {
       expect(c.className).toContain("whitespace-nowrap");
       const celula = c.closest("td")!;
       expect(celula.className).toContain("text-center");
-      expect(celula.className).toContain("min-w-[76px]");
+      expect(celula.className).toContain("min-w-[56px]");
       expect(celula.className).not.toContain("break-words");
     }
+  });
+
+  it("na tabela, a coluna GES mostra só o número: 'GES-01' vira '01'", async () => {
+    tabelas = {
+      ...estruturaPcp,
+      ghe_ges: [{ id: "g01", codigo: "GES-01", nome: "PCP", status: "ativo" }],
+      pgr_inventario_itens: [
+        item({ id: "a", ghe_id: "g01", ges_id: "g01", grupo: "ergonomico", setor: "PCP",
+          ghe: { id: "g01", codigo: "GES-01", nome: "PCP" } }),
+      ],
+    };
+    montar();
+    await waitFor(() => expect(document.querySelector("[data-codigo-ges]")).not.toBeNull());
+    const cod = document.querySelector("[data-codigo-ges]")!;
+    expect(cod.textContent).toBe("01");
+    // O código inteiro continua no botão e na dica, para não haver dúvida.
+    expect(cod.getAttribute("title")).toBe("GES-01");
+    expect(cod.closest("td")!.querySelector("button")!.getAttribute("aria-label")).toBe("Adicionar agente ao GES-01");
   });
 
   it("'+ Agente' no resumo abre item novo já no GES", async () => {
