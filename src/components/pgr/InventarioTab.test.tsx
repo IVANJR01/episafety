@@ -400,6 +400,9 @@ describe("InventarioTab — agentes por GES", () => {
     await waitFor(() => expect(propsDoDialogo.open).toBe(true));
     expect(propsDoDialogo.itemId).toBeNull();
     expect(propsDoDialogo.valoresIniciais).toEqual({ ghe_id: "g02" });
+    // Os itens já cadastrados vão junto: é deles que sai o processo/ambiente
+    // já escrito para o GES, para não ser redigitado a cada agente.
+    await waitFor(() => expect(propsDoDialogo.itensExistentes?.length).toBeGreaterThan(0));
   });
 
   it("clicar num agente do resumo abre item novo no GES e no grupo de agente", async () => {

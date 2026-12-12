@@ -57,12 +57,12 @@ vi.mock("./ItemControlesPanel", () => ({ default: () => null }));
 const onOpenChange = vi.fn();
 const onSaved = vi.fn();
 
-const montar = (valoresIniciais: Record<string, string> | null, open = true) => {
+const montar = (valoresIniciais: Record<string, string> | null, open = true, itensExistentes: Record<string, string>[] = []) => {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const ui = (aberto: boolean, iniciais: Record<string, string> | null) => (
     <QueryClientProvider client={qc}>
       <InventarioItemDialog open={aberto} onOpenChange={onOpenChange} pgrId="pgr-1" empresaId="emp-1"
-        itemId={null} valoresIniciais={iniciais} onSaved={onSaved} />
+        itemId={null} valoresIniciais={iniciais} itensExistentes={itensExistentes} onSaved={onSaved} />
     </QueryClientProvider>
   );
   const r = render(ui(open, valoresIniciais));
@@ -144,5 +144,42 @@ describe("vários agentes no mesmo GES", () => {
     reabrir(false, null);
     reabrir(true, null);
     await waitFor(() => expect(lesoes().value).toBe(""));
+  });
+
+  it("processo e ambiente já escritos em outro agente do GES vêm prontos, só o agente fica para preencher", async () => {
+    montar({ ghe_id: "g2", grupo: "acidente" }, true, [
+      { ghe_id: "g2", grupo: "ergonomico", processo: "Costura de peças fictícias", descricao_ambiente: "" },
+      { ghe_id: "outro", grupo: "fisico", processo: "Processo de outro GES", descricao_ambiente: "Outro lugar" },
+    ]);
+    const resumo = await screen.findByRole("group", { name: "Processo e ambiente deste GES" });
+    expect(resumo).toHaveTextContent("Costura de peças fictícias");
+    expect(resumo).toHaveTextContent("Galpão fictício de costura");
+    expect(screen.queryByLabelText(/Descrição do processo/)).toBeNull();
+
+    fireEvent.change(perigo(), { target: { value: "Agulha da máquina" } });
+    fireEvent.click(screen.getByRole("button", { name: "Adicionar item" }));
+    await waitFor(() => expect(inserts).toHaveLength(1));
+    expect(inserts[0]).toMatchObject({
+      processo: "Costura de peças fictícias", descricao_ambiente: "Galpão fictício de costura",
+    });
+  });
+
+  it("'Alterar' abre os campos de processo e ambiente para ajustar", async () => {
+    montar({ ghe_id: "g2" }, true, [{ ghe_id: "g2", processo: "Costura de peças fictícias" }]);
+    fireEvent.click(await screen.findByRole("button", { name: "Alterar" }));
+    expect((screen.getByLabelText(/Descrição do processo/) as HTMLTextAreaElement).value).toBe("Costura de peças fictícias");
+  });
+
+  it("sem texto anterior, pede o processo uma vez e o mantém pronto no próximo agente", async () => {
+    montar({ ghe_id: "g2" });
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "GES" })).toHaveTextContent("GES-02"));
+    const processo = screen.getByLabelText(/Descrição do processo/) as HTMLTextAreaElement;
+    expect(processo.value).toBe("");
+    fireEvent.change(processo, { target: { value: "Costura de peças fictícias" } });
+    fireEvent.change(perigo(), { target: { value: "Postura sentada" } });
+    fireEvent.click(screen.getByRole("button", { name: "Salvar e adicionar outro agente" }));
+    await waitFor(() => expect(inserts).toHaveLength(1));
+    const resumo = await screen.findByRole("group", { name: "Processo e ambiente deste GES" });
+    expect(resumo).toHaveTextContent("Costura de peças fictícias");
   });
 });

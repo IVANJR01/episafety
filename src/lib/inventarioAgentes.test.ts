@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { CAMPOS_DO_LOCAL, GRUPOS_DO_MAPA, formularioDoProximoAgente, resumoDeAgentesPorGes } from "./inventarioAgentes";
+import { CAMPOS_DO_LOCAL, GRUPOS_DO_MAPA, formularioDoProximoAgente, localJaUsadoNoGes, resumoDeAgentesPorGes } from "./inventarioAgentes";
 
 /** Dados fictícios. */
 const ges = [
@@ -90,5 +90,42 @@ describe("formulário do próximo agente", () => {
     const copiaPadrao = { ...padrao };
     formularioDoProximoAgente(anterior, padrao);
     expect(padrao).toEqual(copiaPadrao);
+  });
+});
+
+describe("localJaUsadoNoGes", () => {
+  /** Dados fictícios. */
+  const doInventario = [
+    { ghe_id: "g2", processo: "Costura de peças", descricao_ambiente: "Galpão com máquinas" },
+    { ghe_id: "g2", processo: "  Costura de peças ", descricao_ambiente: "N.A" },
+    { ghe_id: "g2", processo: "Outro texto", descricao_ambiente: null },
+    { ghe_id: "g1", processo: "Atendimento", descricao_ambiente: "Escritório" },
+  ];
+
+  it("traz o processo e o ambiente já escritos nos agentes do mesmo GES", () => {
+    expect(localJaUsadoNoGes("g2", doInventario)).toEqual({
+      processo: "Costura de peças",
+      descricao_ambiente: "Galpão com máquinas",
+    });
+  });
+
+  it("não mistura o texto de outro GES", () => {
+    expect(localJaUsadoNoGes("g1", doInventario)).toEqual({
+      processo: "Atendimento", descricao_ambiente: "Escritório",
+    });
+  });
+
+  it("fica vazio para GES sem agente e sem GES escolhido", () => {
+    expect(localJaUsadoNoGes("g9", doInventario)).toEqual({ processo: "", descricao_ambiente: "" });
+    expect(localJaUsadoNoGes("", doInventario)).toEqual({ processo: "", descricao_ambiente: "" });
+  });
+
+  it("no desacordo entre agentes, fica com o texto mais usado", () => {
+    const lista = [
+      { ghe_id: "g2", processo: "A" },
+      { ghe_id: "g2", processo: "B" },
+      { ghe_id: "g2", processo: "B" },
+    ];
+    expect(localJaUsadoNoGes("g2", lista).processo).toBe("B");
   });
 });

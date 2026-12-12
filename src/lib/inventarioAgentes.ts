@@ -77,6 +77,45 @@ export function resumoDeAgentesPorGes(ges: Ges[], itens: ItemInventario[]): Resu
  */
 export const CAMPOS_DO_LOCAL = ["ghe_id", "descricao_ambiente", "setor", "processo", "funcoes_text"] as const;
 
+type ItemComLocal = { ghe_id?: string | null; processo?: string | null; descricao_ambiente?: string | null };
+
+/** "N.A" e variações eram gravados como se fossem texto — não servem de local. */
+function textoUtil(v?: string | null): string {
+  const s = (v ?? "").trim();
+  const up = s.toUpperCase();
+  return !s || up === "N.A" || up === "N.A." || up === "N/A" || up === "NA" ? "" : s;
+}
+
+/** O texto que mais se repete; no empate, o que apareceu primeiro. */
+function maisUsado(textos: string[]): string {
+  const conta = new Map<string, number>();
+  for (const t of textos) conta.set(t, (conta.get(t) ?? 0) + 1);
+  let melhor = "";
+  let max = 0;
+  for (const [t, n] of conta) if (n > max) { melhor = t; max = n; }
+  return melhor;
+}
+
+/**
+ * Processo e ambiente que o técnico JÁ escreveu nos outros agentes do GES.
+ *
+ * Quando o cadastro da estrutura não tem a descrição do processo ou do
+ * ambiente, a tela abria esses campos vazios a cada agente novo — e o técnico
+ * redigitava o mesmo texto do agente anterior. O local é do GES, não do
+ * agente: o que já foi escrito para ele vale para o próximo.
+ */
+export function localJaUsadoNoGes(
+  gesId: string | null | undefined,
+  itens: ItemComLocal[],
+): { processo: string; descricao_ambiente: string } {
+  if (!gesId) return { processo: "", descricao_ambiente: "" };
+  const doGes = itens.filter((i) => i.ghe_id === gesId);
+  return {
+    processo: maisUsado(doGes.map((i) => textoUtil(i.processo)).filter(Boolean)),
+    descricao_ambiente: maisUsado(doGes.map((i) => textoUtil(i.descricao_ambiente)).filter(Boolean)),
+  };
+}
+
 /**
  * O formulário pronto para o próximo agente do mesmo GES: mantém o local e
  * volta todo o resto ao padrão de um item novo. Nada do agente anterior
