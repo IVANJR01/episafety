@@ -17,7 +17,7 @@ import {
   GRUPO_LABEL, CLASSE_TEXT, CLASSE_DECISAO, classeLabel, classificarRisco,
 } from "@/lib/pgrMatriz";
 import { descreverAmbiente, descreverProcesso, nomeDoGrupo } from "@/lib/sstEstrutura";
-import { formularioDoProximoAgente } from "@/lib/inventarioAgentes";
+import { formularioDoProximoAgente, localJaUsadoNoGes } from "@/lib/inventarioAgentes";
 
 interface Props {
   open: boolean;
@@ -43,6 +43,11 @@ interface Props {
    * e é ele que faz o aviso da etapa 6 parar de cobrar o mesmo perigo.
    */
   levantamentoId?: string | null;
+  /**
+   * Itens que o inventário já tem. Servem para trazer o processo e o ambiente
+   * que o técnico já escreveu nos outros agentes do mesmo GES.
+   */
+  itensExistentes?: { ghe_id?: string | null; processo?: string | null; descricao_ambiente?: string | null }[];
   onSaved: () => void;
 }
 
@@ -130,12 +135,17 @@ const FORMULARIO_PADRAO = {
 
 const LISTA_VAZIA: never[] = [];
 
-export default function InventarioItemDialog({ open, onOpenChange, pgrId, empresaId, itemId, groupItemIds = [], valoresIniciais = null, levantamentoId = null, onSaved }: Props) {
+export default function InventarioItemDialog({ open, onOpenChange, pgrId, empresaId, itemId, groupItemIds = [], valoresIniciais = null, levantamentoId = null, itensExistentes = LISTA_VAZIA, onSaved }: Props) {
   const [busy, setBusy] = useState(false);
   const [tab, setTab] = useState("estrutura");
   const [form, setForm] = useState<any>(FORMULARIO_PADRAO);
   /** Agentes gravados nesta abertura do diálogo — para a pessoa ver o que já foi. */
   const [adicionados, setAdicionados] = useState<{ grupo: string; perigo: string }[]>([]);
+  /**
+   * Processo e ambiente já vieram preenchidos: mostra só um resumo, para a
+   * pessoa ir direto ao agente. "Alterar" abre os campos.
+   */
+  const [localRecolhido, setLocalRecolhido] = useState(false);
 
   // Lista vazia ESTÁVEL enquanto carrega. Com `= []`, cada render criava uma
   // lista nova; o efeito que preenche o local depende dela e, aberto já com
@@ -244,6 +254,7 @@ export default function InventarioItemDialog({ open, onOpenChange, pgrId, empres
     if (!open) return;
     setTab("estrutura");
     setAdicionados([]);
+    setLocalRecolhido(false);
     if (itemId) {
       (async () => {
         const { data } = await (supabase.from as any)("pgr_inventario_itens")
@@ -322,15 +333,24 @@ export default function InventarioItemDialog({ open, onOpenChange, pgrId, empres
   useEffect(() => {
     if (!form.ghe_id || itemId) return;
     const g = ghes.find((x: any) => x.id === form.ghe_id);
+    // O que o técnico já escreveu nos outros agentes deste GES. Antes, com o
+    // cadastro da estrutura sem descrição, os campos abriam vazios a cada
+    // agente novo e o mesmo texto era redigitado.
+    const jaUsado = localJaUsadoNoGes(form.ghe_id, itensExistentes);
+    // Vínculo real primeiro: se houver setor vinculado no Núcleo Mestre, ele manda.
+    // Texto legado de ghe_ges só como último recurso, para os grupos antigos.
+    const ambiente = contextoDoGes.ambienteTexto || jaUsado.descricao_ambiente
+      || (contextoDoGes.setorNome ? "" : (form.descricao_ambiente || clean(g?.descricao_ambiente) || clean(g?.ambiente) || ""));
+    const processo = contextoDoGes.processoTexto || jaUsado.processo
+      || (contextoDoGes.setorNome ? "" : (form.processo || clean(g?.processo) || ""));
     setForm((f: any) => ({
       ...f,
-      // Vínculo real primeiro: se houver setor vinculado no Núcleo Mestre, ele manda (mesmo se for vazio).
-      // Texto legado de ghe_ges só como último recurso, para os grupos antigos.
       setor: contextoDoGes.setorNome ? contextoDoGes.setorNome : (f.setor || clean(g?.setor) || ""),
-      descricao_ambiente: contextoDoGes.setorNome ? contextoDoGes.ambienteTexto : (f.descricao_ambiente || clean(g?.descricao_ambiente) || clean(g?.ambiente) || ""),
-      processo: contextoDoGes.setorNome ? contextoDoGes.processoTexto : (f.processo || clean(g?.processo) || ""),
+      descricao_ambiente: ambiente,
+      processo,
       funcoes_text: contextoDoGes.setorNome ? contextoDoGes.funcoesTexto : (f.funcoes_text || ""),
     }));
+    setLocalRecolhido(Boolean(ambiente.trim() && processo.trim()));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [form.ghe_id, ghes, itemId, contextoDoGes.setorNome, contextoDoGes.ambienteTexto,
       contextoDoGes.processoTexto, contextoDoGes.funcoesTexto]);
@@ -427,6 +447,8 @@ export default function InventarioItemDialog({ open, onOpenChange, pgrId, empres
           onSaved();
           setAdicionados((lista) => [...lista, { grupo: form.grupo, perigo: form.perigo_descricao.trim() }]);
           setForm(formularioDoProximoAgente(form, FORMULARIO_PADRAO));
+          // O local digitado no primeiro agente vale para os próximos: recolhe.
+          setLocalRecolhido(Boolean(clean(form.processo) && clean(form.descricao_ambiente)));
           setTab("estrutura");
           toast.success("Agente adicionado. Preencha o próximo agente deste GES.");
           return;
@@ -558,22 +580,41 @@ export default function InventarioItemDialog({ open, onOpenChange, pgrId, empres
                   escolhia o processo via "Planejamento e Controle da Producao —
                   PCP" na tela e nao tinha como saber que o inventario receberia
                   as etapas. Agora aparece, e da para ajustar so neste item. */}
+              {localRecolhido && !itemId ? (
+                <div className="md:col-span-2 rounded border bg-muted/40 p-2 text-xs"
+                  role="group" aria-label="Processo e ambiente deste GES">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0 space-y-1">
+                      <p className="text-muted-foreground">
+                        Processo e ambiente já preenchidos para este GES — preencha só o agente abaixo.
+                      </p>
+                      <p className="line-clamp-2"><span className="text-muted-foreground">Processo: </span>{form.processo}</p>
+                      <p className="line-clamp-2"><span className="text-muted-foreground">Ambiente: </span>{form.descricao_ambiente}</p>
+                    </div>
+                    <Button type="button" variant="outline" size="sm" className="h-7 shrink-0"
+                      onClick={() => setLocalRecolhido(false)}>
+                      Alterar
+                    </Button>
+                  </div>
+                </div>
+              ) : (<>
               <div className="md:col-span-2">
-                <Label className="text-xs">
+                <Label className="text-xs" htmlFor="inv-processo">
                   Descrição do processo{" "}
                   <span className="text-muted-foreground font-normal">(vem do processo escolhido)</span>
                 </Label>
-                <Textarea rows={2} value={form.processo} onChange={upd("processo")}
+                <Textarea id="inv-processo" rows={2} value={form.processo} onChange={upd("processo")}
                   placeholder="Etapas do processo de trabalho" />
               </div>
 
               <div className="md:col-span-2">
-                <Label className="text-xs">
+                <Label className="text-xs" htmlFor="inv-ambiente">
                   Descrição do ambiente{" "}
                   <span className="text-muted-foreground font-normal">(vem do setor escolhido)</span>
                 </Label>
-                <Input value={form.descricao_ambiente} onChange={upd("descricao_ambiente")} placeholder="Ex.: Escritório administrativo" />
+                <Input id="inv-ambiente" value={form.descricao_ambiente} onChange={upd("descricao_ambiente")} placeholder="Ex.: Escritório administrativo" />
               </div>
+              </>)}
             </div>
 
             {/* O que era a aba "2. Risco": ficava sozinha com quatro campos

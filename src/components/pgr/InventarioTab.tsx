@@ -1060,6 +1060,7 @@ export default function InventarioTab({
         onOpenChange={(o) => { setDialogOpen(o); if (!o) { setEditGroupIds([]); setTrazendoDe(null); } }}
         pgrId={pgrId} empresaId={empresaId} itemId={editId} valoresIniciais={preencher}
         groupItemIds={editGroupIds} levantamentoId={trazendoDe}
+        itensExistentes={itens as any[]}
         onSaved={onSaved}
       />
 
