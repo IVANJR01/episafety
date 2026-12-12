@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   criterioAgrupamentoSugerido, criterioDoGrupo, ehCriterioEscritoPeloSistema, setoresDoGrupo, nomeDoGrupo,
   ordenarPorCodigoGes, nomesUnicos, proximoCodigoGes, setorDoGesPelaEstrutura,
+  chaveDoSetor, contarColaboradoresPorSetor,
 } from "./sstEstrutura";
 
 /**
@@ -351,5 +352,31 @@ describe("setorDoGesPelaEstrutura", () => {
     expect(setorDoGesPelaEstrutura("g9", estrutura)).toBe("");
     expect(setorDoGesPelaEstrutura("nenhum", estrutura)).toBe("");
     expect(setorDoGesPelaEstrutura("", estrutura)).toBe("");
+  });
+});
+
+describe("contarColaboradoresPorSetor", () => {
+  /** Dados fictícios. */
+  const estrutura = {
+    setores: [{ id: "s-lim", nome: "LIMPEZA" }, { id: "s-sg", nome: "SERVIÇOS GERAIS" }],
+    funcoes: [{ id: "f-aux", setor_id: "s-lim" }],
+    gheFuncoes: [{ ghe_id: "g3", funcao_id: "f-aux" }],
+    gheSetores: [],
+  };
+
+  it("conta pelo setor do GES na estrutura, mesmo com texto antigo no cadastro", () => {
+    const m = contarColaboradoresPorSetor([{ ghe_id: "g3", setor: "SERVIÇOS GERAIS" }], estrutura);
+    expect(m.get(chaveDoSetor("LIMPEZA"))).toBe(1);
+    expect(m.get(chaveDoSetor("SERVIÇOS GERAIS"))).toBeUndefined();
+  });
+
+  it("sem GES, conta pelo texto — e acento não atrapalha", () => {
+    const m = contarColaboradoresPorSetor([
+      { ghe_id: null, setor: "SERVIÇOS GERAIS" },
+      { ghe_id: null, setor: "servicos  gerais" },
+      { ghe_id: null, setor: "" },
+    ], estrutura);
+    expect(m.get(chaveDoSetor("Serviços Gerais"))).toBe(2);
+    expect(m.size).toBe(1);
   });
 });

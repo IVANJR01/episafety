@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { contarColaboradoresPorSetor } from "@/lib/sstEstrutura";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useSupabaseQuery } from "@/hooks/useSupabaseData";
@@ -321,6 +322,9 @@ export function useNucleoMestreSst(opcoes: OpcoesNucleoMestre = {}) {
   const { data: activeFuncionarios = [] } = useQuery({
     queryKey: ["sst-funcionarios-ativos", activeEmpresaId],
     enabled: !!activeEmpresaId,
+    // Sempre busca de novo ao abrir a tela: quem acabou de salvar um
+    // funcionário precisa ver a contagem já atualizada, não a de 30 s atrás.
+    refetchOnMount: "always",
     queryFn: async () => {
       if (!activeEmpresaId) return [];
       const { data, error } = await supabase
@@ -346,16 +350,6 @@ export function useNucleoMestreSst(opcoes: OpcoesNucleoMestre = {}) {
     return mapa;
   }, [activeFuncionarios]);
 
-  const contagemTrabalhadoresPorSetor = useMemo(() => {
-    const mapa = new Map<string, number>();
-    for (const f of activeFuncionarios as any[]) {
-      if (f.setor) {
-        const norm = (f.setor || "").trim().toLowerCase();
-        mapa.set(norm, (mapa.get(norm) || 0) + 1);
-      }
-    }
-    return mapa;
-  }, [activeFuncionarios]);
 
   const legacyGesAsSst = legacyGhe.map((g: any) => ({
     id: g.id,
@@ -412,6 +406,21 @@ export function useNucleoMestreSst(opcoes: OpcoesNucleoMestre = {}) {
   // diferentes e aparecia duas vezes na lista — a linha legada, sem setor
   // nenhum, ao lado da linha certa. Ver unirCadastros.ts.
   const effectiveFuncoes = unirPorIdENome(funcoes, legacyFuncoesAsSst);
+
+  /**
+   * Colaboradores ativos por setor (chave: `chaveDoSetor`). O setor de cada
+   * pessoa sai do GES dela na estrutura; o texto do cadastro só quando o GES
+   * não leva a setor. Ver contarColaboradoresPorSetor.
+   */
+  const contagemTrabalhadoresPorSetor = contarColaboradoresPorSetor(
+    activeFuncionarios as { setor?: string | null; ghe_id?: string | null }[],
+    {
+      gheFuncoes: gheFuncoes as { ghe_id: string; funcao_id?: string | null }[],
+      funcoes: effectiveFuncoes as { id: string; setor_id?: string | null }[],
+      gheSetores: gheSetores as { ghe_id: string; setor_id?: string | null }[],
+      setores: effectiveSetores as { id: string; nome: string }[],
+    },
+  );
 
   const legacyExposicoesAsSst = legacyInventario.map((inv: any) => ({
     id: inv.id,

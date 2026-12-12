@@ -15,7 +15,7 @@ import { useNucleoMestreSst } from "@/hooks/useNucleoMestreSst";
 import { useToast } from "@/hooks/use-toast";
 import { EnderecoEstruturado, formatarEndereco } from "@/types/sst";
 import { mensagemErro } from "@/lib/erroSupabase";
-import { caracteristicasAmbiente, ordenarPorCodigoGes } from "@/lib/sstEstrutura";
+import { caracteristicasAmbiente, chaveDoSetor, ordenarPorCodigoGes } from "@/lib/sstEstrutura";
 import { exportarFuncoes } from "@/lib/exportarFuncoes";
 import {
   SEM_GES, gesAtuaisDaFuncao, gesParaVincular, mensagemDeGravacao, opcoesDeGes, resumoDoLote,
@@ -870,7 +870,7 @@ export function EstruturaOcupacionalTab({ only, abaInicial }: EstruturaProps = {
               };
               const semGes = funcoesDoSetor.filter((f: any) => !gesDaFuncao(f.id)).length;
 
-              const totalTrabalhadoresSetor = contagemTrabalhadoresPorSetor.get(normalizar(setorAtual.nome)) || 0;
+              const totalTrabalhadoresSetor = contagemTrabalhadoresPorSetor.get(chaveDoSetor(setorAtual.nome)) || 0;
 
               return (
                 <div className="space-y-6 animate-in fade-in duration-300">
@@ -1087,7 +1087,7 @@ export function EstruturaOcupacionalTab({ only, abaInicial }: EstruturaProps = {
                     rotulo: "Colaboradores",
                     classe: "text-center tabular-nums align-top",
                     celula: (set) => {
-                      const total = contagemTrabalhadoresPorSetor.get(normalizar(set.nome)) || 0;
+                      const total = contagemTrabalhadoresPorSetor.get(chaveDoSetor(set.nome)) || 0;
                       return <span className="font-medium text-foreground">{total}</span>;
                     },
                   },
