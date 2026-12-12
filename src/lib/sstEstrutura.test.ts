@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   criterioAgrupamentoSugerido, criterioDoGrupo, ehCriterioEscritoPeloSistema, setoresDoGrupo, nomeDoGrupo,
-  ordenarPorCodigoGes, nomesUnicos, proximoCodigoGes,
+  ordenarPorCodigoGes, nomesUnicos, proximoCodigoGes, setorDoGesPelaEstrutura,
 } from "./sstEstrutura";
 
 /**
@@ -327,5 +327,29 @@ describe("ordenarPorCodigoGes com prefixo", () => {
     ];
     const ordem = ordenarPorCodigoGes(itens, (id) => itens.find((i) => i.id === id)?.codigo);
     expect(ordem.map((i) => i.codigo)).toEqual(["01", "GES-02", "GES-03"]);
+  });
+});
+
+describe("setorDoGesPelaEstrutura", () => {
+  /** Dados fictícios. */
+  const estrutura = {
+    setores: [{ id: "s-lim", nome: "LIMPEZA" }, { id: "s-cos", nome: "COSTURA" }],
+    funcoes: [{ id: "f-aux", setor_id: "s-lim" }, { id: "f-sem", setor_id: null }],
+    gheFuncoes: [{ ghe_id: "g3", funcao_id: "f-aux" }, { ghe_id: "g9", funcao_id: "f-sem" }],
+    gheSetores: [{ ghe_id: "g3", setor_id: "s-cos" }, { ghe_id: "g5", setor_id: "s-cos" }],
+  };
+
+  it("o setor vem da função do GES, mesmo que o vínculo antigo aponte outro", () => {
+    expect(setorDoGesPelaEstrutura("g3", estrutura)).toBe("LIMPEZA");
+  });
+
+  it("GES sem função usa o vínculo com o setor", () => {
+    expect(setorDoGesPelaEstrutura("g5", estrutura)).toBe("COSTURA");
+  });
+
+  it("sem nada na estrutura, devolve vazio", () => {
+    expect(setorDoGesPelaEstrutura("g9", estrutura)).toBe("");
+    expect(setorDoGesPelaEstrutura("nenhum", estrutura)).toBe("");
+    expect(setorDoGesPelaEstrutura("", estrutura)).toBe("");
   });
 });

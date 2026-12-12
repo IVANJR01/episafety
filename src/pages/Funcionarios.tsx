@@ -1,4 +1,5 @@
 import { useState, useRef, useMemo, useEffect } from "react";
+import { setorDoGesPelaEstrutura } from "@/lib/sstEstrutura";
 import { useNavigate } from "react-router-dom";
 import { useFormDraft } from "@/hooks/useFormDraft";
 import { Plus, Pencil, Trash2, User, Upload, Download, FileSpreadsheet, X, CheckCircle2, AlertCircle, Search, Filter, UserX, RotateCcw, FolderOpen, ChevronLeft, ChevronRight } from "lucide-react";
@@ -68,6 +69,10 @@ export default function Funcionarios() {
   const [contratos, setContratos] = useState<Contrato[]>([]);
   const [ghes, setGhes] = useState<{ id: string; codigo: string; nome: string; setor: string | null }[]>([]);
   const [gheFuncoes, setGheFuncoes] = useState<{ id: string; nome_funcao: string }[]>([]);
+  /** A estrutura (Estrutura → Setores): é dela que sai o setor do GES. */
+  const [estruturaSetores, setEstruturaSetores] = useState<Parameters<typeof setorDoGesPelaEstrutura>[1]>(
+    { gheFuncoes: [], funcoes: [], gheSetores: [], setores: [] },
+  );
   const [empresaInfo, setEmpresaInfo] = useState<{ nome: string; cnpj: string | null }>({ nome: "", cnpj: null });
 
   const fetchUnidadesContratos = async () => {
@@ -95,7 +100,32 @@ export default function Funcionarios() {
     supabase.from("ghe_ges").select("id, codigo, nome, setor").eq("empresa_id", empresaId).eq("status", "ativo").order("codigo").then(({ data }) => {
       setGhes((data as any) || []);
     });
+    const tabela = (t: string, campos: string) =>
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (supabase.from as any)(t).select(campos).eq("empresa_id", empresaId);
+    Promise.all([
+      tabela("ghe_funcoes", "ghe_id, funcao_id"),
+      tabela("sst_funcoes", "id, setor_id"),
+      tabela("ghe_setores", "ghe_id, setor_id"),
+      tabela("sst_setores", "id, nome"),
+    ]).then(([gf, fu, gs, se]: { data?: never[] | null }[]) => {
+      setEstruturaSetores({
+        gheFuncoes: gf?.data || [], funcoes: fu?.data || [],
+        gheSetores: gs?.data || [], setores: se?.data || [],
+      });
+    });
   }, [empresaId]);
+
+  /**
+   * O setor do GES: o da estrutura cadastrada; o texto antigo gravado no
+   * próprio GES só quando a estrutura não diz nada. Era só o texto antigo —
+   * por isso quem estava no GES da limpeza continuava "SERVIÇOS GERAIS"
+   * depois de a função ter ido para o setor LIMPEZA.
+   */
+  const setorDoGes = (gesId?: string | null) => {
+    const ghe = ghes.find(g => g.id === gesId);
+    return setorDoGesPelaEstrutura(gesId, estruturaSetores) || ghe?.setor || "";
+  };
 
   // Helper maps for display
   const unidadeMap = useMemo(() => new Map(unidades.map(u => [u.id, u.nome])), [unidades]);
@@ -110,12 +140,12 @@ export default function Funcionarios() {
     supabase.from("ghe_funcoes").select("id, nome_funcao").eq("ghe_id", form.ghe_id).eq("status", "ativo").order("nome_funcao").then(({ data }) => {
       setGheFuncoes((data as any) || []);
     });
-    const ghe = ghes.find(g => g.id === form.ghe_id);
-    if (ghe && ghe.setor && form.setor !== ghe.setor) {
-      setForm(f => ({ ...f, setor: ghe.setor || "" }));
+    const setor = setorDoGes(form.ghe_id);
+    if (setor && form.setor !== setor) {
+      setForm(f => ({ ...f, setor }));
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [form.ghe_id, ghes]);
+  }, [form.ghe_id, ghes, estruturaSetores]);
 
   // Import state
   const [importOpen, setImportOpen] = useState(false);
@@ -198,7 +228,7 @@ export default function Funcionarios() {
     }
 
     // Cargo/Função opcional agora
-    const setorAuto = selectedGhe?.setor || form.setor || null;
+    const setorAuto = setorDoGes(form.ghe_id) || form.setor || null;
     const data = { nome: form.nome, matricula: form.matricula || null, setor: setorAuto, cargo: form.cargo || null, data_admissao: form.data_admissao || null, cpf: form.cpf || null, data_demissao: form.data_demissao || null, unidade_id: form.unidade_id || null, contrato_id: form.contrato_id || null, ghe_id: form.ghe_id || null };
     /*
      * Fechar o formulário só quando a gravação deu certo.
@@ -669,7 +699,7 @@ export default function Funcionarios() {
                         </Button>
                       )}
                       <Button size="icon" variant="ghost" className="h-8 w-8" title="Dossiê" onClick={() => navigate(`/arquivo-digital/dossie/${f.id}`)}><FolderOpen className="w-3.5 h-3.5" /></Button>
-                      {canEdit && <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => openEdit(f)}><Pencil className="w-3.5 h-3.5" /></Button>}
+                      {canEdit && <Button size="icon" variant="ghost" className="h-8 w-8" aria-label={`Editar ${f.nome}`} onClick={() => openEdit(f)}><Pencil className="w-3.5 h-3.5" /></Button>}
                       {canDelete && <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => remove(f.id)}><Trash2 className="w-3.5 h-3.5 text-destructive" /></Button>}
                     </div>
                   </div>
@@ -741,7 +771,7 @@ export default function Funcionarios() {
                             </Button>
                           )}
                           <Button size="icon" variant="ghost" title="Dossiê" onClick={() => navigate(`/arquivo-digital/dossie/${f.id}`)}><FolderOpen className="w-3.5 h-3.5" /></Button>
-                          {canEdit && <Button size="icon" variant="ghost" onClick={() => openEdit(f)}><Pencil className="w-3.5 h-3.5" /></Button>}
+                          {canEdit && <Button size="icon" variant="ghost" aria-label={`Editar ${f.nome}`} onClick={() => openEdit(f)}><Pencil className="w-3.5 h-3.5" /></Button>}
                           {canDelete && <Button size="icon" variant="ghost" onClick={() => remove(f.id)}><Trash2 className="w-3.5 h-3.5 text-destructive" /></Button>}
                         </div>
                       </TableCell>
@@ -802,8 +832,8 @@ export default function Funcionarios() {
                   {ghes.map(g => <SelectItem key={g.id} value={g.id}>{g.codigo} — {g.nome}</SelectItem>)}
                 </SelectContent>
               </Select>
-              {selectedGhe?.setor ? (
-                <p className="text-[11px] text-muted-foreground mt-1">Setor vinculado: <span className="font-medium text-foreground">{selectedGhe.setor}</span> · Define automaticamente os riscos e exames no ASO.</p>
+              {setorDoGes(selectedGhe?.id) ? (
+                <p className="text-[11px] text-muted-foreground mt-1">Setor vinculado: <span className="font-medium text-foreground">{setorDoGes(selectedGhe?.id)}</span> · Define automaticamente os riscos e exames no ASO.</p>
               ) : (
                 <p className="text-[11px] text-muted-foreground mt-1">Define automaticamente o setor, riscos e exames no ASO.</p>
               )}

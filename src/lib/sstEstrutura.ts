@@ -321,3 +321,33 @@ export function proximoCodigoGes(codigos?: (string | null | undefined)[]): strin
   }, 0);
   return `GES-${String(maior + 1).padStart(2, "0")}`;
 }
+
+type VinculoFuncao = { ghe_id: string; funcao_id?: string | null };
+type VinculoSetor = { ghe_id: string; setor_id?: string | null };
+type FuncaoComSetor = { id: string; setor_id?: string | null };
+type SetorNomeado = { id: string; nome: string };
+
+/**
+ * O setor de um GES segundo a ESTRUTURA cadastrada (Estrutura → Setores).
+ *
+ * Primeiro pelas funções do grupo — são elas que definem o setor —; se o
+ * grupo ainda não tem função, pelo vínculo GES ↔ setor. Devolve "" quando a
+ * estrutura não diz nada.
+ *
+ * O cadastro de funcionário lia o texto antigo gravado no próprio GES
+ * (`ghe_ges.setor`). Quando o setor foi reorganizado na estrutura (ex.: a
+ * função "Auxiliar de serviços gerais" passou para LIMPEZA), o funcionário
+ * continuava saindo com o nome velho ("SERVIÇOS GERAIS") e não era contado no
+ * setor novo.
+ */
+export function setorDoGesPelaEstrutura(
+  gesId: string | null | undefined,
+  e: { gheFuncoes: VinculoFuncao[]; funcoes: FuncaoComSetor[]; gheSetores: VinculoSetor[]; setores: SetorNomeado[] },
+): string {
+  if (!gesId) return "";
+  const idsFuncao = new Set(e.gheFuncoes.filter((v) => v.ghe_id === gesId && v.funcao_id).map((v) => v.funcao_id));
+  const daFuncao = e.funcoes.find((f) => idsFuncao.has(f.id) && f.setor_id);
+  const setorId = daFuncao?.setor_id
+    || e.gheSetores.find((v) => v.ghe_id === gesId && v.setor_id)?.setor_id;
+  return (setorId && e.setores.find((s) => s.id === setorId)?.nome?.trim()) || "";
+}
