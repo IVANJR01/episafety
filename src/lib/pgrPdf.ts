@@ -1,7 +1,7 @@
 // PGR Parte 5 — PDF técnico interno + assinatura visual + QR Code
 // Storage: Supabase Storage privado (default) ou Google Drive BYOK (opcional).
 // Banco recebe apenas hash SHA-256 + bucket/path + tamanho — nunca o binário.
-import { LARGURA_GES_PDF_MM, fonteQueCabe } from "./codigoGesNumaLinha";
+import { LARGURA_GES_PDF_MM, fonteQueCabe, numeroDoGes } from "./codigoGesNumaLinha";
 import jsPDF from "jspdf";
 import { supabase } from "@/integrations/supabase/client";
 import { uploadDocumentoSeguro } from "@/lib/secureStorage";
@@ -745,7 +745,8 @@ export async function render(ctx: PgrPdfContext, opts: { qrUrl: string; pdfVersa
       const dados: Record<string, string> = {
         ambiente: obterAmbiente(i),
         setor: obterSetor(i),
-        ges: obterCodigoGes(i),
+        // Só o número (01, 02…): o cabeçalho da coluna já diz GES.
+        ges: numeroDoGes(obterCodigoGes(i)),
         funcoes: obterFuncoes(i),
         processo: obterProcesso(i),
         agente: GRUPO_LABEL[i.grupo] || i.grupo || "—",
@@ -1266,7 +1267,7 @@ export async function render(ctx: PgrPdfContext, opts: { qrUrl: string; pdfVersa
           }
           switch (c.chave) {
             case "setor": return setorDaAcao(a);
-            case "ges": return gesDaAcao(a);
+            case "ges": return numeroDoGes(gesDaAcao(a));
             /* A quebra de linha vinda do cadastro vira espaço: o jsPDF quebra
                em \n e a célula sairia mais alta do que a linha reservada. */
             case "oque": return String(a.what || a.descricao || "").replace(/\s*\n+\s*/g, " ");
