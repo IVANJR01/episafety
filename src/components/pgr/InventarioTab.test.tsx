@@ -394,6 +394,20 @@ describe("InventarioTab — agentes por GES", () => {
     expect(linhas[1]).toHaveTextContent("Nenhum item no inventário");
   });
 
+  it("o código do GES na tabela fica numa linha só, centralizado, numa coluna que o comporta", async () => {
+    comItens();
+    await screen.findByRole("button", { name: "Adicionar agente ao 02" });
+    const codigos = document.querySelectorAll("[data-codigo-ges]");
+    expect(codigos.length).toBeGreaterThan(0);
+    for (const c of codigos) {
+      expect(c.className).toContain("whitespace-nowrap");
+      const celula = c.closest("td")!;
+      expect(celula.className).toContain("text-center");
+      expect(celula.className).toContain("min-w-[76px]");
+      expect(celula.className).not.toContain("break-words");
+    }
+  });
+
   it("'+ Agente' no resumo abre item novo já no GES", async () => {
     comItens();
     fireEvent.click(await screen.findByRole("button", { name: "Adicionar agente ao 02" }));

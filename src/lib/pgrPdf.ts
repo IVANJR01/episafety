@@ -1,6 +1,7 @@
 // PGR Parte 5 — PDF técnico interno + assinatura visual + QR Code
 // Storage: Supabase Storage privado (default) ou Google Drive BYOK (opcional).
 // Banco recebe apenas hash SHA-256 + bucket/path + tamanho — nunca o binário.
+import { LARGURA_GES_PDF_MM, fonteQueCabe } from "./codigoGesNumaLinha";
 import jsPDF from "jspdf";
 import { supabase } from "@/integrations/supabase/client";
 import { uploadDocumentoSeguro } from "@/lib/secureStorage";
@@ -627,9 +628,12 @@ export async function render(ctx: PgrPdfContext, opts: { qrUrl: string; pdfVersa
      * Cabendo perfeitamente nos 277 mm úteis da folha deitada (10 mm a 287 mm).
      */
     const COLS = [
-      { chave: "ambiente", rotulo: "DESCRIÇÃO DO AMBIENTE", w: 23, align: "left" as const },
+      // GES ganhou 2 mm (de 7 para 9) para o código caber numa linha; saíram
+      // 1 mm do ambiente e 1 mm da EPC, as duas colunas de texto corrido mais
+      // largas. O total continua 277 mm.
+      { chave: "ambiente", rotulo: "DESCRIÇÃO DO AMBIENTE", w: 22, align: "left" as const },
       { chave: "setor", rotulo: "SETOR", w: 17, align: "left" as const },
-      { chave: "ges", rotulo: "GES", w: 7, align: "center" as const },
+      { chave: "ges", rotulo: "GES", w: LARGURA_GES_PDF_MM, align: "center" as const },
       { chave: "funcoes", rotulo: "FUNÇÃO", w: 18, align: "left" as const },
       { chave: "processo", rotulo: "PROCESSO", w: 22, align: "left" as const },
       { chave: "agente", rotulo: "AGENTE", w: 14, align: "center" as const },
@@ -640,7 +644,7 @@ export async function render(ctx: PgrPdfContext, opts: { qrUrl: string; pdfVersa
       { chave: "intensidade", rotulo: "INTENS. / CONC.", w: 10, align: "center" as const },
       { chave: "exposicao", rotulo: "TIPO / TEMPO DE EXPOSIÇÃO", w: 13, align: "center" as const },
       { chave: "tecnica", rotulo: "TÉCNICA UTILIZADA", w: 12, align: "center" as const },
-      { chave: "medidas", rotulo: "EPC / PROCEDIMENTO ADMINISTRATIVO", w: 22, align: "left" as const },
+      { chave: "medidas", rotulo: "EPC / PROCEDIMENTO ADMINISTRATIVO", w: 21, align: "left" as const },
       { chave: "epi", rotulo: "EPI", w: 13, align: "center" as const },
       { chave: "atenuacao", rotulo: "ATENUAÇÃO / FP", w: 10, align: "center" as const },
       { chave: "probabilidade", rotulo: "P", w: 6, align: "center" as const },
@@ -965,8 +969,14 @@ export async function render(ctx: PgrPdfContext, opts: { qrUrl: string; pdfVersa
         // GES: fundo suave #FFFBEB, negrito centralizado
         pdf.setFillColor(255, 251, 235);
         pdf.rect(colGes.x, yTop, colGes.w, hBloco, "F");
+        // Código numa linha só: a fonte diminui até caber, em vez de o texto
+        // passar por cima da coluna Função.
         pdf.setFont("helvetica", "bold");
-        pdf.setFontSize(7.0);
+        const tamGes = fonteQueCabe(
+          (t) => { pdf.setFontSize(t); return pdf.getTextWidth(rowData.dados.ges); },
+          colGes.w - 1.2, 7.0, 4.8,
+        );
+        pdf.setFontSize(tamGes);
         pdf.setTextColor(15, 23, 42);
         pdf.text(rowData.dados.ges, colGes.x + colGes.w / 2, yTop + hBloco / 2 + 1.2, { align: "center" });
 

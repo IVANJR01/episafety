@@ -259,3 +259,36 @@ describe("defeitos vistos num PGR real de 14 páginas", () => {
    * pgrCaracteristicas.test.ts, onde a regra de fato mora.
    */
 });
+
+describe("coluna GES do inventário", () => {
+  it("imprime 'GES-01' inteiro, numa linha, dentro da largura da coluna", async () => {
+    const { default: jsPDF } = await import("jspdf");
+    const { LARGURA_GES_PDF_MM } = await import("./codigoGesNumaLinha");
+    const pdf = await render({ ...CTX, ghesCodigos: { g1: "GES-01" } } as never,
+      { qrUrl: "https://exemplo/validar", pdfVersao: 1 });
+    const bruto = Buffer.from(pdf.output("arraybuffer")).toString("latin1");
+    // Cada impressão do código: o tamanho de fonte (Tf) vigente e o texto inteiro.
+    const tamanhos: number[] = [];
+    for (let k = bruto.indexOf("(GES-01) Tj"); k >= 0; k = bruto.indexOf("(GES-01) Tj", k + 1)) {
+      const antes = bruto.slice(0, k);
+      const m = antes.slice(antes.lastIndexOf("Tf") - 12).match(/([\d.]+) Tf/);
+      if (m) tamanhos.push(Number(m[1]));
+    }
+    expect(tamanhos.length).toBeGreaterThan(0);
+    // Nunca partido: não aparece "GES" sozinho seguido de "-01" em outra linha.
+    expect(bruto).not.toMatch(/\(-01\) Tj/);
+    const medidor = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
+    medidor.setFont("helvetica", "bold");
+    for (const t of tamanhos) {
+      medidor.setFontSize(t);
+      expect(medidor.getTextWidth("GES-01")).toBeLessThanOrEqual(LARGURA_GES_PDF_MM - 1.2);
+    }
+  }, 30_000);
+
+  it("as 20 colunas continuam somando os 277 mm da folha deitada", () => {
+    const ws = [...FONTE.matchAll(/rotulo: "[^"]+", w: (\d+|LARGURA_GES_PDF_MM), align/g)]
+      .map((m) => (m[1] === "LARGURA_GES_PDF_MM" ? 9 : Number(m[1])));
+    expect(ws).toHaveLength(20);
+    expect(ws.reduce((a, b) => a + b, 0)).toBe(277);
+  });
+});

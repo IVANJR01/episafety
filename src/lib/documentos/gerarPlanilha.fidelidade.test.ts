@@ -57,7 +57,13 @@ describe("planilha gerada x planilha do pacote", () => {
     const a = exemplo[i];
     const b = porte[i];
     expect(b.mescladas, `${a.nome}: mescladas`).toEqual(a.mescladas);
-    expect(b.larguras, `${a.nome}: larguras`).toEqual(a.larguras);
+    /*
+     * Única diferença PROPOSITAL: a coluna GES do inventário passou de 7 para
+     * 9, para o código "GES-01" caber numa linha (pedido do cliente). Todas as
+     * outras larguras continuam iguais às do pacote.
+     */
+    const larguraEsperada = i === 0 ? { ...a.larguras, C: 9 } : a.larguras;
+    expect(b.larguras, `${a.nome}: larguras`).toEqual(larguraEsperada);
     expect(b.alturas, `${a.nome}: alturas`).toEqual(a.alturas);
     expect(b.congelado, `${a.nome}: painel congelado`).toEqual(a.congelado);
     expect(b.cf, `${a.nome}: formatação condicional`).toEqual(a.cf);
@@ -68,4 +74,20 @@ describe("planilha gerada x planilha do pacote", () => {
     expect(nomePlanilha(DADOS)).toBe("Inventario_Exemplo.xlsx");
     expect(nomePlanilha({})).toBe("Inventario_Modelo.xlsx");
   });
+});
+
+describe("coluna GES do inventário", () => {
+  it("cabe o código numa linha: largura 9, centralizado e sem quebra", async () => {
+    const buffer = await montarPlanilha(DADOS).xlsx.writeBuffer();
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(buffer);
+    const ws = wb.getWorksheet("INVENTÁRIO DE RISCOS")!;
+    expect(ws.getColumn(3).width).toBe(9);
+    const cel = ws.getCell(6, 3);
+    expect(cel.value).toBeTruthy();
+    expect(cel.alignment?.horizontal).toBe("center");
+    expect(cel.alignment?.wrapText).toBeFalsy();
+    // A vizinha (Setor) continua quebrando linha normalmente.
+    expect(ws.getCell(6, 2).alignment?.wrapText).toBe(true);
+  }, 60_000);
 });
