@@ -29,3 +29,14 @@ export function fonteQueCabe(
   }
   return minimo;
 }
+
+/**
+ * Só o número do GES, para a coluna da tabela na tela: o cabeçalho já diz
+ * "GES", então repetir "GES-" em cada linha só ocupa espaço.
+ * "GES-01" → "01"; "GES 3.1" → "3.1". Código sem o prefixo fica como está.
+ */
+export function numeroDoGes(codigo: string | null | undefined): string {
+  const c = (codigo ?? "").trim();
+  const numero = c.replace(/^GES[\s\-_.:]*/i, "").trim();
+  return numero || c;
+}

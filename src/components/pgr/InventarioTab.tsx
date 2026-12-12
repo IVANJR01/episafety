@@ -10,6 +10,7 @@ import { toast } from "sonner";
 import InventarioItemDialog from "./InventarioItemDialog";
 import ImportarInventarioDialog from "./ImportarInventarioDialog";
 import { dadosDoPgr } from "@/lib/documentos/buscarDados";
+import { numeroDoGes } from "@/lib/codigoGesNumaLinha";
 import { gerarPlanilhaBlob, nomePlanilha } from "@/lib/documentos/gerarPlanilha";
 import {
   classificarRisco, classeLabel, CLASSE_LABEL, CLASSE_TEXT,
@@ -835,7 +836,7 @@ export default function InventarioTab({
                         a soma delas. */}
                     <th className={`${CTX_TH} w-[200px] min-w-[200px] max-w-[200px] left-0`}>Descrição do ambiente</th>
                     <th className={`${CTX_TH} w-[130px] min-w-[130px] max-w-[130px] left-[200px]`}>Setor</th>
-                    <th className={`${CTX_TH} w-[76px] min-w-[76px] max-w-[76px] px-1 left-[330px] text-center shadow-[6px_0_6px_-6px_rgba(0,0,0,0.25)]`}>
+                    <th className={`${CTX_TH} w-[56px] min-w-[56px] max-w-[56px] px-1 left-[330px] text-center shadow-[6px_0_6px_-6px_rgba(0,0,0,0.25)]`}>
                       <div style={ROTULO_GIRADO} className={`${ROTULO_GIRADO_CLASSE}`}>GES</div>
                     </th>
                     <th className="p-1.5 text-center border border-amber-400 w-[180px] min-w-[180px]">Função</th>
@@ -947,14 +948,15 @@ export default function InventarioTab({
                           <td rowSpan={linhasDoSetor} style={{ backgroundColor: "#ffffff" }} className="p-1.5 pt-2 border align-middle sticky left-[200px] z-40 w-[130px] min-w-[130px] max-w-[130px] font-medium leading-snug break-words">{val(i.setor)}</td>
                         )}
                         {abreGes && (
-                          <td rowSpan={linhasDoGes} style={{ backgroundColor: "#fffbeb" }} className={`px-1 py-1.5 pt-2 border border-amber-300 align-middle text-center font-bold text-sm sticky left-[330px] z-40 shadow-[6px_0_6px_-6px_rgba(0,0,0,0.25)] w-[76px] min-w-[76px] max-w-[76px]`}>
+                          <td rowSpan={linhasDoGes} style={{ backgroundColor: "#fffbeb" }} className={`px-1 py-1.5 pt-2 border border-amber-300 align-middle text-center font-bold text-sm sticky left-[330px] z-40 shadow-[6px_0_6px_-6px_rgba(0,0,0,0.25)] w-[56px] min-w-[56px] max-w-[56px]`}>
                             {/* Sem grupo a linha sai N.A no PGR emitido. Marcar
                                 em âmbar é o que faz a falha aparecer antes da
                                 emissão, e não depois. */}
-                            {/* Código numa linha só: com 48px e quebra livre,
-                                "GES-01" saía partido em "GES" / "-01". */}
+                            {/* Só o número, numa linha: o cabeçalho já diz GES.
+                                Com o código inteiro e quebra livre, "GES-01"
+                                saía partido em "GES" / "-01". */}
                             {gesCod
-                              ? <span className="whitespace-nowrap" data-codigo-ges>{gesCod}</span>
+                              ? <span className="whitespace-nowrap" data-codigo-ges title={gesCod}>{numeroDoGes(gesCod)}</span>
                               : <span className="text-amber-700" title="Item sem GES — sai N.A no documento emitido">{NA}</span>}
                             {/* Mais um agente neste GES, sem escolher o grupo de novo. */}
                             {editavel && gesCod && i.ghe_id && (

@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { jsPDF } from "jspdf";
-import { LARGURA_GES_PDF_MM, fonteQueCabe } from "./codigoGesNumaLinha";
+import { LARGURA_GES_PDF_MM, fonteQueCabe, numeroDoGes } from "./codigoGesNumaLinha";
 
 describe("fonteQueCabe", () => {
   const medidaLinear = (porPonto: number) => (t: number) => t * porPonto;
@@ -26,5 +26,20 @@ describe("fonteQueCabe", () => {
     pdf.setFontSize(t);
     expect(pdf.getTextWidth("GES-01")).toBeLessThanOrEqual(util);
     expect(t).toBeGreaterThan(5.5);
+  });
+});
+
+describe("numeroDoGes", () => {
+  it("tira o prefixo GES e deixa só o número", () => {
+    expect(numeroDoGes("GES-01")).toBe("01");
+    expect(numeroDoGes("ges 02")).toBe("02");
+    expect(numeroDoGes("GES 3.1")).toBe("3.1");
+    expect(numeroDoGes("GES_04")).toBe("04");
+  });
+  it("código sem prefixo, ou só 'GES', fica como está", () => {
+    expect(numeroDoGes("01")).toBe("01");
+    expect(numeroDoGes("GES")).toBe("GES");
+    expect(numeroDoGes("")).toBe("");
+    expect(numeroDoGes(null)).toBe("");
   });
 });
