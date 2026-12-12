@@ -905,6 +905,11 @@ export default function InventarioTab({
                     // Função, uma vez por GES; o resto, uma vez por risco.
                     const abreSetor = primeiroDe(chaveSetor);
                     const linhasDoSetor = abreSetor ? alcance(chaveSetor) : 1;
+                    // O ambiente mescla pelo TEXTO: setores seguidos com a mesma
+                    // descrição mostram o parágrafo uma vez só (como no PDF).
+                    const chaveAmbiente = (x: any) => ambienteDe(x) || NA;
+                    const abreAmbiente = primeiroDe(chaveAmbiente);
+                    const linhasDoAmbiente = abreAmbiente ? alcance(chaveAmbiente) : 1;
                     const abreGes = abreBloco(filtrados, idx, chaveDaColunaDeGes);
                     const linhasDoGes = abreGes ? alcanceDoBloco(filtrados, idx, chaveDaColunaDeGes) : 1;
                     const abreFuncao = abreBloco(filtrados, idx, chaveDaColunaDeFuncao);
@@ -939,8 +944,8 @@ export default function InventarioTab({
                             vez por setor, por mais GES que ele tenha. Antes o GES
                             entrava na chave e o parágrafo do ambiente era
                             reimpresso inteiro em cada grupo. */}
-                        {abreSetor && (
-                          <td rowSpan={linhasDoSetor} style={{ backgroundColor: "#fffbeb" }} className={`p-1.5 pt-2 border border-amber-300 align-middle font-medium leading-snug sticky left-0 z-40 w-[200px] min-w-[200px] max-w-[200px] break-words`}>
+                        {abreAmbiente && (
+                          <td rowSpan={linhasDoAmbiente} data-ambiente style={{ backgroundColor: "#fffbeb" }} className={`p-1.5 pt-2 border border-amber-300 align-middle font-medium leading-snug sticky left-0 z-40 w-[200px] min-w-[200px] max-w-[200px] break-words`}>
                             <ExpandableText text={ambiente || NA} />
                           </td>
                         )}

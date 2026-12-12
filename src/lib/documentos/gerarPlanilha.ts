@@ -231,7 +231,10 @@ function inventario(wb: ExcelJS.Workbook, dados: LinhaInventario[] | undefined, 
         }
       }
     };
-    ([[1, "ambiente"], [2, "setor"], [3, "ghe"], [4, "funcao"], [5, "processo"]] as const)
+    // Ambiente mescla só pelo texto: setores seguidos com a mesma descrição
+    // mostram o parágrafo uma vez, em vez de repeti-lo em cada setor.
+    mescla(1, (x) => String(x.ambiente ?? ""));
+    ([[2, "setor"], [3, "ghe"], [4, "funcao"], [5, "processo"]] as const)
       .forEach(([col, ch]) =>
         mescla(col, (x) => grupo(x) + "|" + String((x as Record<string, unknown>)[ch] ?? "")));
     mescla(6, (x) => grupo(x) + "|" + String(x.agente ?? ""));
