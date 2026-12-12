@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, fireEvent, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import InventarioTab from "./InventarioTab";
 
@@ -75,7 +75,9 @@ vi.mock("@/integrations/supabase/client", () => {
 
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 // O diálogo abre as próprias consultas e não é o objeto deste teste.
-vi.mock("./InventarioItemDialog", () => ({ default: () => null }));
+// Guarda o que a tela passa para ele (para conferir o "+ Agente").
+let propsDoDialogo: any = null;
+vi.mock("./InventarioItemDialog", () => ({ default: (p: any) => { propsDoDialogo = p; return null; } }));
 
 const montar = () => {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -355,5 +357,72 @@ describe("InventarioTab — cor da classificação", () => {
     const pintadas = [...document.querySelectorAll("tbody td")]
       .map((c) => (c as HTMLElement).style.backgroundColor);
     expect(pintadas).not.toContain("rgb(16, 185, 129)"); // verde do Trivial
+  });
+});
+
+/**
+ * Vários agentes por GES: o resumo mostra o que cada grupo já tem e o
+ * "+ Agente" abre o formulário já no grupo, sem escolher de novo.
+ */
+describe("InventarioTab — agentes por GES", () => {
+  const comItens = () => {
+    tabelas = {
+      ...estruturaPcp,
+      ghe_ges: [
+        { id: "g01", codigo: "01", nome: "PCP", status: "ativo" },
+        { id: "g02", codigo: "02", nome: "COSTURA", status: "ativo" },
+      ],
+      pgr_inventario_itens: [
+        item({ id: "a", ghe_id: "g01", ges_id: "g01", grupo: "ergonomico", setor: "PCP",
+          ghe: { id: "g01", codigo: "01", nome: "PCP" } }),
+        item({ id: "b", ghe_id: "g01", ges_id: "g01", grupo: "acidente", perigo_descricao: "Tesoura", setor: "PCP",
+          ghe: { id: "g01", codigo: "01", nome: "PCP" } }),
+      ],
+    };
+    montar();
+  };
+
+  it("mostra cada GES com os agentes que já tem e os que faltam — inclusive GES sem item", async () => {
+    comItens();
+    const lista = await screen.findByRole("list", { name: "Agentes por GES" });
+    const linhas = within(lista).getAllByRole("listitem");
+    expect(linhas).toHaveLength(2);
+    expect(linhas[0]).toHaveTextContent("01 · PCP");
+    expect(within(linhas[0]).getByRole("button", { name: /^Ergonômico: 1 item/ })).toBeInTheDocument();
+    expect(within(linhas[0]).getByRole("button", { name: /^Acidente: 1 item/ })).toBeInTheDocument();
+    expect(within(linhas[0]).getByRole("button", { name: /^Químico: nenhum/ })).toBeInTheDocument();
+    expect(linhas[1]).toHaveTextContent("Nenhum item no inventário");
+  });
+
+  it("'+ Agente' no resumo abre item novo já no GES", async () => {
+    comItens();
+    fireEvent.click(await screen.findByRole("button", { name: "Adicionar agente ao 02" }));
+    await waitFor(() => expect(propsDoDialogo.open).toBe(true));
+    expect(propsDoDialogo.itemId).toBeNull();
+    expect(propsDoDialogo.valoresIniciais).toEqual({ ghe_id: "g02" });
+  });
+
+  it("clicar num agente do resumo abre item novo no GES e no grupo de agente", async () => {
+    comItens();
+    const lista = await screen.findByRole("list", { name: "Agentes por GES" });
+    fireEvent.click(within(lista).getByRole("button", { name: /^Químico: nenhum\. Adicionar agente Químico ao 01/ }));
+    await waitFor(() => expect(propsDoDialogo.open).toBe(true));
+    expect(propsDoDialogo.valoresIniciais).toEqual({ ghe_id: "g01", grupo: "quimico" });
+  });
+
+  it("o botão '+' na coluna GES da tabela também abre já no grupo", async () => {
+    comItens();
+    await screen.findByText("Tesoura");
+    const tabela = document.querySelector("table")!;
+    fireEvent.click(within(tabela as HTMLElement).getByRole("button", { name: "Adicionar agente ao 01" }));
+    await waitFor(() => expect(propsDoDialogo.open).toBe(true));
+    expect(propsDoDialogo.valoresIniciais).toEqual({ ghe_id: "g01" });
+  });
+
+  it("'Novo item' continua abrindo sem GES", async () => {
+    comItens();
+    fireEvent.click(await screen.findByRole("button", { name: /Novo item/ }));
+    await waitFor(() => expect(propsDoDialogo.open).toBe(true));
+    expect(propsDoDialogo.valoresIniciais).toBeNull();
   });
 });

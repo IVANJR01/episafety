@@ -17,6 +17,7 @@ import {
   GRUPO_LABEL, CLASSE_TEXT, CLASSE_DECISAO, classeLabel, classificarRisco,
 } from "@/lib/pgrMatriz";
 import { descreverAmbiente, descreverProcesso, nomeDoGrupo } from "@/lib/sstEstrutura";
+import { formularioDoProximoAgente } from "@/lib/inventarioAgentes";
 
 interface Props {
   open: boolean;
@@ -94,39 +95,52 @@ const parseTempoExposicao = (v: any) => {
  */
 const toSave = (v: any) => clean(v) || null;
 
+/**
+ * O formulário de um item novo. Também é o ponto de partida do "próximo
+ * agente" do mesmo GES: o local fica, o resto volta a isto.
+ */
+const FORMULARIO_PADRAO = {
+  ghe_id: "",
+  descricao_ambiente: "",
+  setor: "",
+  processo: "",
+  funcoes_text: "",
+  grupo: "fisico",
+  tipo_agente: "",
+  perigo_descricao: "",
+  fonte_geradora: "",
+  lesoes: "",
+  limite_tolerancia: "",
+  intensidade: "",
+  tempo_exposicao: "",
+  tecnica_utilizada: "",
+  controles_text: "",
+  epi: "",
+  atenuacao: "",
+  severidade: 3,
+  probabilidade: 3,
+  justificativa_severidade: "",
+  justificativa_probabilidade: "",
+  avaliacao_estado: "avaliado",
+  severidade_inicial: null,
+  probabilidade_inicial: null,
+  severidade_residual: null,
+  probabilidade_residual: null,
+};
+
+const LISTA_VAZIA: never[] = [];
+
 export default function InventarioItemDialog({ open, onOpenChange, pgrId, empresaId, itemId, groupItemIds = [], valoresIniciais = null, levantamentoId = null, onSaved }: Props) {
   const [busy, setBusy] = useState(false);
   const [tab, setTab] = useState("estrutura");
-  const [form, setForm] = useState<any>({
-    ghe_id: "",
-    descricao_ambiente: "",
-    setor: "",
-    processo: "",
-    funcoes_text: "",
-    grupo: "fisico",
-    tipo_agente: "",
-    perigo_descricao: "",
-    fonte_geradora: "",
-    lesoes: "",
-    limite_tolerancia: "",
-    intensidade: "",
-    tempo_exposicao: "",
-    tecnica_utilizada: "",
-    controles_text: "",
-    epi: "",
-    atenuacao: "",
-    severidade: 3,
-    probabilidade: 3,
-    justificativa_severidade: "",
-    justificativa_probabilidade: "",
-    avaliacao_estado: "avaliado",
-    severidade_inicial: null,
-    probabilidade_inicial: null,
-    severidade_residual: null,
-    probabilidade_residual: null,
-  });
+  const [form, setForm] = useState<any>(FORMULARIO_PADRAO);
+  /** Agentes gravados nesta abertura do diálogo — para a pessoa ver o que já foi. */
+  const [adicionados, setAdicionados] = useState<{ grupo: string; perigo: string }[]>([]);
 
-  const { data: ghes = [] } = useQuery({
+  // Lista vazia ESTÁVEL enquanto carrega. Com `= []`, cada render criava uma
+  // lista nova; o efeito que preenche o local depende dela e, aberto já com
+  // GES escolhido (botão "+ Agente"), regravava o formulário sem parar.
+  const { data: ghes = LISTA_VAZIA } = useQuery({
     queryKey: ["pgr-ghes", empresaId],
     queryFn: async () => {
       const { data } = await supabase
@@ -229,6 +243,7 @@ export default function InventarioItemDialog({ open, onOpenChange, pgrId, empres
   useEffect(() => {
     if (!open) return;
     setTab("estrutura");
+    setAdicionados([]);
     if (itemId) {
       (async () => {
         const { data } = await (supabase.from as any)("pgr_inventario_itens")
@@ -272,11 +287,11 @@ export default function InventarioItemDialog({ open, onOpenChange, pgrId, empres
         }
       })();
     } else {
-      // Item novo: limpa e, se veio do levantamento, já entra preenchido.
-      setForm((f: any) => ({
-        ...f, ghe_id: "", perigo_descricao: "", fonte_geradora: "",
-        ...(valoresIniciais || {}),
-      }));
+      // Item novo: limpa TUDO e, se veio do levantamento ou do botão
+      // "+ Agente" de um GES, já entra preenchido. Antes só três campos eram
+      // limpos — lesões, EPI e a classificação do último item aberto
+      // apareciam no item novo como se fossem dele.
+      setForm({ ...FORMULARIO_PADRAO, ...(valoresIniciais || {}) });
     }
     // valoresIniciais fora das dependências de propósito: só vale no momento em
     // que o diálogo abre. Reagir a ele reescreveria o que a pessoa já digitou.
@@ -329,9 +344,16 @@ export default function InventarioItemDialog({ open, onOpenChange, pgrId, empres
     ? classificarRisco(form.severidade_residual, form.probabilidade_residual)
     : null;
 
-  const salvar = async () => {
+  /**
+   * `continuar`: grava e deixa o formulário aberto no MESMO GES, pronto para
+   * o próximo agente (só em item novo). É o que evita, para cada agente,
+   * fechar, clicar em "Novo item", escolher o GES de novo e redigitar o local.
+   */
+  const salvar = async (continuar = false) => {
     if (!form.perigo_descricao || form.perigo_descricao.trim().length < 2) {
-      toast.error("Preencha Perigo / Fonte Exposição"); setTab("risco"); return;
+      // A aba se chamava "risco" e não existe mais: o aviso aparecia, mas a
+      // tela não ia até o campo. O perigo fica na primeira aba.
+      toast.error("Preencha Perigo / Fonte Exposição"); setTab("estrutura"); return;
     }
     setBusy(true);
     try {
@@ -401,6 +423,14 @@ export default function InventarioItemDialog({ open, onOpenChange, pgrId, empres
           await (supabase.from as any)("pgr_levantamento_preliminar")
             .update({ inventario_item_id: criado.id }).eq("id", levantamentoId);
         }
+        if (continuar) {
+          onSaved();
+          setAdicionados((lista) => [...lista, { grupo: form.grupo, perigo: form.perigo_descricao.trim() }]);
+          setForm(formularioDoProximoAgente(form, FORMULARIO_PADRAO));
+          setTab("estrutura");
+          toast.success("Agente adicionado. Preencha o próximo agente deste GES.");
+          return;
+        }
         toast.success("Item adicionado");
       }
       onSaved();
@@ -455,9 +485,9 @@ export default function InventarioItemDialog({ open, onOpenChange, pgrId, empres
                 para digitar — quando na maioria das vezes ela é herdada. */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <div className="md:col-span-2">
-                <Label className="text-xs">GES</Label>
+                <Label className="text-xs" htmlFor="inv-ges">GES</Label>
                 <Select value={form.ghe_id || ""} onValueChange={(v) => setForm({ ...form, ghe_id: v })}>
-                  <SelectTrigger><SelectValue placeholder="Selecione" /></SelectTrigger>
+                  <SelectTrigger id="inv-ges" aria-label="GES"><SelectValue placeholder="Selecione" /></SelectTrigger>
                   <SelectContent>
                     {/* Marcar os incompletos aqui evita escolher um grupo que
                         vai sair sem setor e sem expostos no PGR. */}
@@ -509,6 +539,20 @@ export default function InventarioItemDialog({ open, onOpenChange, pgrId, empres
                 </div>
               )}
 
+              {adicionados.length > 0 && (
+                <div className="md:col-span-2 rounded border border-emerald-300 bg-emerald-50 p-2 text-xs"
+                  role="status" aria-label="Agentes já adicionados neste GES">
+                  <p className="font-medium text-emerald-900">
+                    Já adicionados agora neste GES ({adicionados.length}):
+                  </p>
+                  <ul className="mt-1 space-y-0.5 text-emerald-900">
+                    {adicionados.map((a, n) => (
+                      <li key={n}><b>{GRUPO_LABEL[a.grupo] || a.grupo}</b> — {a.perigo}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
               {/* O que fica GRAVADO no inventario. O seletor acima mostra o nome
                   curto — util para escolher, mas escondia o texto real: quem
                   escolhia o processo via "Planejamento e Controle da Producao —
@@ -536,23 +580,23 @@ export default function InventarioItemDialog({ open, onOpenChange, pgrId, empres
                 enquanto esta tinha dois. */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <div>
-                <Label className="text-xs">Agente</Label>
+                <Label className="text-xs" htmlFor="inv-agente">Agente</Label>
                 <Select value={form.grupo} onValueChange={(v) => setForm({ ...form, grupo: v })}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectTrigger id="inv-agente" aria-label="Agente"><SelectValue /></SelectTrigger>
                   <SelectContent>{opcoesDeAgente(form.grupo).map(g => <SelectItem key={g} value={g}>{GRUPO_LABEL[g] || g}</SelectItem>)}</SelectContent>
                 </Select>
               </div>
               <div>
-                <Label className="text-xs">Tipo de Agente</Label>
-                <Input value={form.tipo_agente} onChange={upd("tipo_agente")} placeholder="Ex.: Ruído, Poeira, Postura inadequada" />
+                <Label className="text-xs" htmlFor="inv-tipo-agente">Tipo de Agente</Label>
+                <Input id="inv-tipo-agente" value={form.tipo_agente} onChange={upd("tipo_agente")} placeholder="Ex.: Ruído, Poeira, Postura inadequada" />
               </div>
               <div className="md:col-span-2">
-                <Label className="text-xs">Perigo / Fonte Exposição *</Label>
-                <Textarea rows={2} value={form.perigo_descricao} onChange={upd("perigo_descricao")} />
+                <Label className="text-xs" htmlFor="inv-perigo">Perigo / Fonte Exposição *</Label>
+                <Textarea id="inv-perigo" rows={2} value={form.perigo_descricao} onChange={upd("perigo_descricao")} />
               </div>
               <div className="md:col-span-2">
-                <Label className="text-xs">Possíveis Lesões ou Agravos à Saúde</Label>
-                <Textarea rows={2} value={form.lesoes} onChange={upd("lesoes")} placeholder="Ex.: LER/DORT, fadiga visual" />
+                <Label className="text-xs" htmlFor="inv-lesoes">Possíveis Lesões ou Agravos à Saúde</Label>
+                <Textarea id="inv-lesoes" rows={2} value={form.lesoes} onChange={upd("lesoes")} placeholder="Ex.: LER/DORT, fadiga visual" />
               </div>
             </div>
           </TabsContent>
@@ -756,7 +800,15 @@ export default function InventarioItemDialog({ open, onOpenChange, pgrId, empres
 
         <DialogFooter className="px-4 sm:px-6 py-3 border-t shrink-0 bg-background flex-col-reverse sm:flex-row gap-2 sm:gap-2">
           <Button variant="outline" onClick={() => onOpenChange(false)} className="w-full sm:w-auto min-h-11">Cancelar</Button>
-          <Button onClick={salvar} disabled={busy} className="w-full sm:w-auto min-h-11">{itemId ? "Salvar alterações" : "Adicionar item"}</Button>
+          {/* Só em item novo: grava e continua no mesmo GES para o próximo agente. */}
+          {!itemId && (
+            <Button variant="secondary" onClick={() => salvar(true)} disabled={busy || !form.ghe_id}
+              title={form.ghe_id ? undefined : "Escolha o GES primeiro"}
+              className="w-full sm:w-auto min-h-11">
+              Salvar e adicionar outro agente
+            </Button>
+          )}
+          <Button onClick={() => salvar()} disabled={busy} className="w-full sm:w-auto min-h-11">{itemId ? "Salvar alterações" : "Adicionar item"}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

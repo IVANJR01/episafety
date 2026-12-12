@@ -24,6 +24,7 @@ import { ExpandableText } from "@/components/ui/ExpandableText";
 import { candidatosDeGes, indexarVinculos, type AlvoVinculo } from "@/lib/pgrGesVinculo";
 import { descreverAmbiente, descreverProcesso, nomesUnicos } from "@/lib/sstEstrutura";
 import { ordenarInventario, alcanceDoBloco, abreBloco } from "@/lib/inventarioOrdem";
+import { resumoDeAgentesPorGes } from "@/lib/inventarioAgentes";
 
 /** Linha de pgr_levantamento_preliminar, na forma que esta tela consome. */
 interface Levantado {
@@ -576,6 +577,26 @@ export default function InventarioTab({
     setDelState(null);
   };
 
+  /**
+   * Abre o formulário de item NOVO já no GES (e, se vier, no grupo de agente).
+   * O local — setor, ambiente, processo e funções — vem do GES; a pessoa só
+   * descreve o agente.
+   */
+  const novoAgenteNoGes = (gesId: string, grupo?: string) => {
+    setEditId(null);
+    setEditGroupIds([]);
+    setTrazendoDe(null);
+    setPreencher(grupo ? { ghe_id: gesId, grupo } : { ghe_id: gesId });
+    setDialogOpen(true);
+  };
+
+  /** Quais agentes cada GES já tem — e quais ainda não foram olhados. */
+  const agentesPorGes = useMemo(
+    () => resumoDeAgentesPorGes(vinculos?.ges ?? [], itens as any[]),
+    [vinculos, itens],
+  );
+  const [verAgentes, setVerAgentes] = useState(true);
+
   const onSaved = () => {
     qc.invalidateQueries({ queryKey: ["pgr-inventario", pgrId] });
     // O item trazido fecha a pendência do levantamento — sem recarregar esta
@@ -689,6 +710,77 @@ export default function InventarioTab({
                 </li>
               ))}
             </ul>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Agentes por GES: o que cada grupo já tem e onde adicionar o próximo.
+          A tabela abaixo é a planilha do documento — boa para conferir, ruim
+          para enxergar que o GES-03 ainda não tem nenhum agente químico. */}
+      {agentesPorGes.length > 0 && (
+        <Card>
+          <CardContent className="p-3 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-semibold">Agentes por GES</h3>
+                <p className="text-xs text-muted-foreground">
+                  Colorido = já tem item cadastrado. Cinza = ainda nenhum.
+                  {editavel && " Clique num agente para adicionar outro desse tipo ao GES."}
+                </p>
+              </div>
+              <Button size="sm" variant="ghost" className="h-8 text-xs"
+                aria-expanded={verAgentes} onClick={() => setVerAgentes((v) => !v)}>
+                {verAgentes ? "Ocultar" : `Mostrar (${agentesPorGes.length} GES)`}
+              </Button>
+            </div>
+            {verAgentes && (
+              <ul className="divide-y rounded border" aria-label="Agentes por GES">
+                {agentesPorGes.map((g) => (
+                  <li key={g.id} className="flex flex-col gap-2 p-2 sm:flex-row sm:items-center">
+                    <div className="min-w-0 sm:w-56 sm:shrink-0">
+                      <p className="text-sm font-semibold break-words">
+                        {g.codigo}{g.nome ? ` · ${g.nome}` : ""}
+                      </p>
+                      <p className="text-[11px] text-muted-foreground">
+                        {g.itens === 0 ? "Nenhum item no inventário" : `${g.itens} ${g.itens === 1 ? "item" : "itens"}`}
+                        {g.outros > 0 && ` (${g.outros} de outros grupos)`}
+                      </p>
+                    </div>
+                    <div className="flex flex-1 flex-wrap gap-1.5">
+                      {g.agentes.map((a) => {
+                        const cor = corDoGrupo(a.grupo);
+                        const tem = a.itens > 0;
+                        const rotulo = `${a.rotulo}: ${tem ? `${a.itens} ${a.itens === 1 ? "item" : "itens"}` : "nenhum"}`;
+                        const estilo: CSSProperties = tem
+                          ? { backgroundColor: cor.fundo, color: cor.texto, borderColor: cor.fundo }
+                          : {};
+                        const classe = `inline-flex min-h-8 items-center gap-1 rounded-full border px-2.5 text-xs font-medium ${
+                          tem ? "" : "border-dashed border-slate-300 bg-slate-50 text-slate-500"}`;
+                        return editavel ? (
+                          <button key={a.grupo} type="button" style={estilo} className={`${classe} hover:opacity-90`}
+                            aria-label={`${rotulo}. Adicionar agente ${a.rotulo} ao ${g.codigo}`}
+                            title={`Adicionar agente ${a.rotulo} ao ${g.codigo}`}
+                            onClick={() => novoAgenteNoGes(g.id, a.grupo)}>
+                            {a.rotulo}{tem && <span className="font-bold">{a.itens}</span>}
+                          </button>
+                        ) : (
+                          <span key={a.grupo} style={estilo} className={classe} aria-label={rotulo}>
+                            {a.rotulo}{tem && <span className="font-bold">{a.itens}</span>}
+                          </span>
+                        );
+                      })}
+                    </div>
+                    {editavel && (
+                      <Button size="sm" variant="outline" className="h-8 shrink-0 self-start sm:self-auto"
+                        aria-label={`Adicionar agente ao ${g.codigo}`}
+                        onClick={() => novoAgenteNoGes(g.id)}>
+                        <Plus className="h-3.5 w-3.5 mr-1" /> Agente
+                      </Button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
           </CardContent>
         </Card>
       )}
@@ -862,6 +954,16 @@ export default function InventarioTab({
                             {gesCod
                               ? gesCod
                               : <span className="text-amber-700" title="Item sem GES — sai N.A no documento emitido">{NA}</span>}
+                            {/* Mais um agente neste GES, sem escolher o grupo de novo. */}
+                            {editavel && gesCod && i.ghe_id && (
+                              <button type="button"
+                                onClick={() => novoAgenteNoGes(i.ghe_id)}
+                                aria-label={`Adicionar agente ao ${gesCod}`}
+                                title={`Adicionar agente ao ${gesCod}`}
+                                className="mx-auto mt-1 flex h-7 w-7 items-center justify-center rounded border border-amber-400 bg-white text-amber-800 hover:bg-amber-100">
+                                <Plus className="h-3.5 w-3.5" />
+                              </button>
+                            )}
                           </td>
                         )}
                         {/* As funções vêm do GES — uma vez por grupo. */}
