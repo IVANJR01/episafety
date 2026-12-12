@@ -243,3 +243,21 @@ describe("linhas do plano de ação", () => {
     expect(a.porque).toBe("Motivo antigo");
   });
 });
+
+describe("dados da etapa 1 do PGR por cima do cadastro", () => {
+  it("CNAE e grau de risco digitados no PGR entram no Word quando o cadastro não tem", () => {
+    const d = montarDadosDocumento({
+      ...BASE,
+      empresa: { ...BASE.empresa, cnae_principal: null, grau_risco: null },
+      pgr: { ...BASE.pgr, cnae_principal: "1412603", grau_risco: 1 },
+    }).empresa;
+    expect(d.CNAE_PRINCIPAL).toBe("1412603");
+    expect(d.GRAU_RISCO).toBe(grauRisco(1));
+  });
+
+  it("PGR sem esses campos mantém o cadastro", () => {
+    const d = montarDadosDocumento(BASE).empresa;
+    expect(d.CNAE_PRINCIPAL).toBe("13.51-1-00 - Fabricação de artefatos têxteis");
+    expect(d.GRAU_RISCO).toBe(grauRisco(3));
+  });
+});

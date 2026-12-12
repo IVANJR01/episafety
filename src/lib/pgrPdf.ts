@@ -1,6 +1,7 @@
 // PGR Parte 5 — PDF técnico interno + assinatura visual + QR Code
 // Storage: Supabase Storage privado (default) ou Google Drive BYOK (opcional).
 // Banco recebe apenas hash SHA-256 + bucket/path + tamanho — nunca o binário.
+import { empresaComDadosDoPgr, formatarCnae, formatarCnpj } from "./identificacaoDoPgr";
 import { LARGURA_GES_PDF_MM, fonteQueCabe, numeroDoGes } from "./codigoGesNumaLinha";
 import jsPDF from "jspdf";
 import { supabase } from "@/integrations/supabase/client";
@@ -529,7 +530,9 @@ export async function render(ctx: PgrPdfContext, opts: { qrUrl: string; pdfVersa
    */
   title(b, "Identificação da Empresa");
   const unidades = (ctx.unidades && ctx.unidades.length > 0 ? ctx.unidades : []) as any[];
-  const principal = unidades[0];
+  // CNPJ, CNAE e grau de risco digitados na etapa 1 do PGR valem por cima
+  // do cadastro — antes o CNAE saía "—" mesmo preenchido no PGR.
+  const principal: any = empresaComDadosDoPgr(unidades[0], pgr as any);
   const enderecoDe = (u: any) => {
     const rua = [u?.logradouro, u?.numero].filter(Boolean).join(", ");
     return [rua, u?.complemento].filter(Boolean).join(" - ") || u?.endereco || "";
@@ -541,8 +544,8 @@ export async function render(ctx: PgrPdfContext, opts: { qrUrl: string; pdfVersa
   tabelaFicha(b, [
     ["Razão Social", principal?.nome || ctx.empresaNome || ""],
     ["Nome Fantasia", principal?.nome_fantasia || ""],
-    ["CNPJ", principal?.cnpj || ctx.empresaCnpj || ""],
-    ["CNAE Principal", principal?.cnae_principal || ""],
+    ["CNPJ", formatarCnpj(principal?.cnpj || ctx.empresaCnpj || "")],
+    ["CNAE Principal", formatarCnae(principal?.cnae_principal)],
     ["CNAE Secundário", cnaeSecundario],
     ["Grau de Risco (NR-04)", grauDeRisco(principal?.grau_risco)],
     ["Endereço", enderecoDe(principal)],

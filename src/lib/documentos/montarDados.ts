@@ -10,6 +10,7 @@
  * Função pura: recebe as linhas já lidas e devolve o objeto. Assim ela é
  * testável sem banco, e o teste consegue provar cada regra de conversão.
  */
+import { empresaComDadosDoPgr } from "@/lib/identificacaoDoPgr";
 import { numeroDaRevisao } from "@/lib/pgrRevisao";
 import type { DadosDocumento, InventarioLinha, PlanoLinha } from "./gerarDocx";
 
@@ -18,6 +19,7 @@ import type { DadosDocumento, InventarioLinha, PlanoLinha } from "./gerarDocx";
 /* ------------------------------------------------------------------ */
 
 export interface EmpresaRow {
+  id?: string | null;
   nome?: string | null;
   nome_fantasia?: string | null;
   cnpj?: string | null;
@@ -42,6 +44,11 @@ export interface PgrRow {
   data_vigencia_fim?: string | null;
   resp_tec_nome?: string | null;
   resp_tec_registro?: string | null;
+  /** Etapa 1 do PGR: valem por cima do cadastro da empresa. */
+  unidade_id?: string | null;
+  cnpj_snapshot?: string | null;
+  cnae_principal?: string | null;
+  grau_risco?: number | null;
 }
 
 /** Colunas reais de public.pgr_responsaveis. */
@@ -322,7 +329,10 @@ function linhaPlano(a: AcaoRow): PlanoLinha {
 }
 
 export function montarDadosDocumento(f: FontesDoDocumento): DadosDocumento {
-  const { empresa, pgr } = f;
+  const { pgr } = f;
+  // O CNAE, o CNPJ e o grau de risco digitados no PGR valem por cima do
+  // cadastro: antes o documento saía com CNAE "—" mesmo preenchido no PGR.
+  const empresa = empresaComDadosDoPgr(f.empresa, pgr);
   const tecnico = papel(f.responsaveis, "responsavel_tecnico", "elaborador");
   const representante = papel(f.responsaveis, "responsavel_organizacao", "aprovador");
 

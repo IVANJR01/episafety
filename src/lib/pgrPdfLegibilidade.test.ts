@@ -281,3 +281,14 @@ describe("coluna GES do inventário", () => {
     expect(ws.reduce((a, b) => a + b, 0)).toBe(277);
   });
 });
+
+describe("identificação da empresa", () => {
+  it("CNAE e grau de risco digitados no PGR saem no PDF, mesmo sem CNAE no cadastro", async () => {
+    const doc = { ...(CTX.doc as object), cnae_principal: "1412603", grau_risco: 3, cnpj_snapshot: null };
+    const pdf = await render({ ...CTX, doc } as never, { qrUrl: "https://exemplo/validar", pdfVersao: 1 });
+    const bruto = Buffer.from(pdf.output("arraybuffer")).toString("latin1");
+    expect(bruto).toContain("(1412-6/03) Tj");
+    expect(bruto).toContain("(11.222.333/0001-44) Tj");
+    expect(bruto).toContain("(03 \\(Três\\)) Tj");
+  }, 30_000);
+});
