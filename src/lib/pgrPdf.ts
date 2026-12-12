@@ -941,7 +941,10 @@ export async function render(ctx: PgrPdfContext, opts: { qrUrl: string; pdfVersa
         pdf.setFont("helvetica", "normal");
         pdf.setFontSize(4.8);
         pdf.setTextColor(15, 23, 42);
-        let yAmb = yTop + 2.5;
+        // Texto no meio da altura do bloco (antes ficava colado no topo, e com
+        // vários setores na mesma célula sobrava um vão grande embaixo).
+        const altAmb = rowData.linhasTexto.ambiente.length * 2.1;
+        let yAmb = yTop + Math.max(2.5, (hBloco - altAmb) / 2 + 1.8);
         for (const linha of rowData.linhasTexto.ambiente) {
           if (yAmb > yTop + hBloco - 1) break;
           pdf.text(linha, colAmb.x + 0.8, yAmb);

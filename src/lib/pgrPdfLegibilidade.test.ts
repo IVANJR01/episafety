@@ -324,3 +324,27 @@ describe("descrição do ambiente no inventário", () => {
     expect(bruto).toContain("(Ambiente distinto 1) Tj");
   }, 30_000);
 });
+
+describe("ambiente centralizado na altura", () => {
+  it("o texto do ambiente fica no meio da célula, não colado no topo", async () => {
+    const amb = "Ambiente ficticio centralizado";
+    const inventario = ["A", "B", "C", "D"].map((st, k) => ({
+      ...(CTX.inventario as any[])[k], ghe_id: `g${k}`, setor: `SETOR ${st}`, descricao_ambiente: amb, setor_id: null,
+    }));
+    const pdf = await render({ ...CTX, inventario } as never, { qrUrl: "https://x", pdfVersao: 1 });
+    const bruto = Buffer.from(pdf.output("arraybuffer")).toString("latin1");
+    // jsPDF escreve "BT ... x y Td (texto) Tj ET": y em pontos, origem embaixo.
+    const yDe = (t: string) => {
+      const k = bruto.indexOf(`(${t}) Tj`);
+      const bt = bruto.lastIndexOf("BT", k);
+      const m = /([\d.]+) ([\d.]+) Td/.exec(bruto.slice(bt, k));
+      return m ? Number(m[2]) : NaN;
+    };
+    // O texto quebra em linhas na coluna estreita: a primeira linha basta.
+    const yAmb = yDe("Ambiente ficticio"), yA = yDe("SETOR A"), yD = yDe("SETOR D");
+    expect(Number.isFinite(yAmb) && Number.isFinite(yA) && Number.isFinite(yD)).toBe(true);
+    // Entre o primeiro e o último setor — e não na altura do primeiro.
+    expect(yAmb).toBeLessThan(yA);
+    expect(yAmb).toBeGreaterThan(yD);
+  }, 30_000);
+});
