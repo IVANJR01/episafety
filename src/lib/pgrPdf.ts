@@ -808,6 +808,10 @@ export async function render(ctx: PgrPdfContext, opts: { qrUrl: string; pdfVersa
         altura,
         classe,
         chaveSetor: chaveSetor(i),
+        // Ambiente mescla sozinho, pelo TEXTO: setores seguidos com a mesma
+        // descrição de ambiente mostram uma descrição só, em vez de repetir o
+        // mesmo parágrafo em cada setor (poluía o documento).
+        chaveAmbiente: obterAmbiente(i),
         chaveGes: chaveGes(i),
         chaveAgente: chaveAgente(i),
       };
@@ -821,15 +825,28 @@ export async function render(ctx: PgrPdfContext, opts: { qrUrl: string; pdfVersa
       const qtdLinhas = j - i;
       const alturaAtual = itensPreparados.slice(i, j).reduce((s, row) => s + row.altura, 0);
 
-      const altAmbNecessaria = itensPreparados[i].linhasTexto.ambiente.length * 2.1 + 3.0;
-      const altProcNecessaria = itensPreparados[i].linhasTexto.processo.length * 2.1 + 3.0;
-      const maxNecessaria = Math.max(altAmbNecessaria, altProcNecessaria);
+      // O ambiente é conferido à parte, pelo bloco de ambiente (abaixo).
+      const maxNecessaria = itensPreparados[i].linhasTexto.processo.length * 2.1 + 3.0;
 
       if (maxNecessaria > alturaAtual) {
         const extraPorLinha = (maxNecessaria - alturaAtual) / qtdLinhas;
         for (let k = i; k < j; k++) {
           itensPreparados[k].altura += extraPorLinha;
         }
+      }
+      i = j;
+    }
+
+    // O bloco de ambiente (vários setores com a mesma descrição) precisa caber o texto.
+    for (let i = 0; i < itensPreparados.length; ) {
+      const chaveAmb = itensPreparados[i].chaveAmbiente;
+      let j = i;
+      while (j < itensPreparados.length && itensPreparados[j].chaveAmbiente === chaveAmb) j++;
+      const alturaAtual = itensPreparados.slice(i, j).reduce((s, row) => s + row.altura, 0);
+      const necessaria = itensPreparados[i].linhasTexto.ambiente.length * 2.1 + 3.0;
+      if (necessaria > alturaAtual) {
+        const extra = (necessaria - alturaAtual) / (j - i);
+        for (let k = i; k < j; k++) itensPreparados[k].altura += extra;
       }
       i = j;
     }
@@ -908,11 +925,11 @@ export async function render(ctx: PgrPdfContext, opts: { qrUrl: string; pdfVersa
       const colProc = colunasComX[4];
       const colAgente = colunasComX[5];
 
-      // 1. Células mescladas por SETOR (Ambiente, Setor, Processo)
+      // 1a. Ambiente: uma célula por descrição, atravessando os setores que a repetem.
       for (let i = 0; i < linhasPagina.length; ) {
-        const chave = linhasPagina[i].chaveSetor;
+        const chave = linhasPagina[i].chaveAmbiente;
         let j = i;
-        while (j < linhasPagina.length && linhasPagina[j].chaveSetor === chave) j++;
+        while (j < linhasPagina.length && linhasPagina[j].chaveAmbiente === chave) j++;
 
         const yTop = yLinhas[i].y;
         const hBloco = (yLinhas[j - 1].y + yLinhas[j - 1].h) - yTop;
@@ -930,6 +947,18 @@ export async function render(ctx: PgrPdfContext, opts: { qrUrl: string; pdfVersa
           pdf.text(linha, colAmb.x + 0.8, yAmb);
           yAmb += 2.1;
         }
+        i = j;
+      }
+
+      // 1b. Setor e Processo, mesclados por setor.
+      for (let i = 0; i < linhasPagina.length; ) {
+        const chave = linhasPagina[i].chaveSetor;
+        let j = i;
+        while (j < linhasPagina.length && linhasPagina[j].chaveSetor === chave) j++;
+
+        const yTop = yLinhas[i].y;
+        const hBloco = (yLinhas[j - 1].y + yLinhas[j - 1].h) - yTop;
+        const rowData = linhasPagina[i];
 
         // Setor: fundo branco
         pdf.setFillColor(255, 255, 255);
@@ -1107,7 +1136,11 @@ export async function render(ctx: PgrPdfContext, opts: { qrUrl: string; pdfVersa
         if (chaveProx !== chaveAtual) {
           pdf.setDrawColor(245, 158, 11);
           pdf.setLineWidth(0.35);
-          pdf.line(10, yLinhas[i].y + yLinhas[i].h, 287, yLinhas[i].y + yLinhas[i].h);
+          // Mesmo ambiente no próximo setor: a linha não corta a célula do ambiente.
+          const mesmoAmbiente = i + 1 < linhasPagina.length
+            && linhasPagina[i + 1].chaveAmbiente === linhasPagina[i].chaveAmbiente;
+          const xIni = mesmoAmbiente ? colunasComX[1].x : 10;
+          pdf.line(xIni, yLinhas[i].y + yLinhas[i].h, 287, yLinhas[i].y + yLinhas[i].h);
           pdf.setDrawColor(215, 220, 228);
           pdf.setLineWidth(0.2);
         }

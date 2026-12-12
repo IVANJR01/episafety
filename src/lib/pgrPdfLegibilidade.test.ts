@@ -299,3 +299,28 @@ describe("identificação da empresa", () => {
     expect(bruto).toContain("(Razão Social) Tj");
   }, 30_000);
 });
+
+describe("descrição do ambiente no inventário", () => {
+  it("setores seguidos com o mesmo ambiente mostram a descrição uma vez só", async () => {
+    const amb = "Ambiente ficticio unico para varios setores";
+    const setores = ["ADMINISTRATIVO", "COSTURA", "LIMPEZA", "LOJA"];
+    const inventario = setores.map((st, k) => ({
+      ...(CTX.inventario as any[])[k], ghe_id: `g${k}`, setor: st, descricao_ambiente: amb, setor_id: null,
+    }));
+    const pdf = await render({ ...CTX, inventario } as never, { qrUrl: "https://x", pdfVersao: 1 });
+    const bruto = Buffer.from(pdf.output("arraybuffer")).toString("latin1");
+    expect(bruto.split("(Ambiente ficticio unico").length - 1).toBe(1);
+    // Os quatro setores continuam, cada um na sua linha.
+    for (const st of setores) expect(bruto).toContain(`(${st}) Tj`);
+  }, 30_000);
+
+  it("ambientes diferentes continuam separados", async () => {
+    const inventario = ["SETOR A", "SETOR B"].map((st, k) => ({
+      ...(CTX.inventario as any[])[k], ghe_id: `g${k}`, setor: st, descricao_ambiente: `Ambiente distinto ${k}`, setor_id: null,
+    }));
+    const pdf = await render({ ...CTX, inventario } as never, { qrUrl: "https://x", pdfVersao: 1 });
+    const bruto = Buffer.from(pdf.output("arraybuffer")).toString("latin1");
+    expect(bruto).toContain("(Ambiente distinto 0) Tj");
+    expect(bruto).toContain("(Ambiente distinto 1) Tj");
+  }, 30_000);
+});
