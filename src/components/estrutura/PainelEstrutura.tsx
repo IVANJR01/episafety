@@ -11,9 +11,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { mensagemErro } from "@/lib/erroSupabase";
 import { proximoCodigoGes } from "@/lib/sstEstrutura";
 import {
-  colaboradoresDaFuncao, colaboradoresDoGes, colaboradoresDoSetor, gesPorFuncao, nomesSemelhantes,
-  rotuloGes, sugerirDescricoes, sugerirGesParaFuncao, textoReal, trocaDeGes,
+  colaboradoresDaFuncao, colaboradoresDoGes, colaboradoresDoSetor, funcoesSemelhantes, gesPorFuncao, mudancaDeGes,
+  nomesSemelhantes, rotuloGes, sugerirDescricoes, sugerirGesParaFuncao, textoReal, trocaDeGes,
 } from "@/lib/estruturaEmpresa";
+import { chaveDoNome } from "@/lib/duplicadosCadastro";
+import { AvisoDuplicidadeFuncao } from "./DuplicidadeFuncao";
 import type { EstruturaEmpresa } from "@/hooks/useEstruturaEmpresa";
 import { CodigoGes, MarcaPendente, NumeroColaboradores, NumerosDoGes, SeloSugestao } from "./partes";
 
@@ -174,7 +176,7 @@ function FormSetor({ setorId, estrutura, onTrocar, onAdicionarFuncoes }: {
             <li key={nf.funcao.id}>
               <button type="button" onClick={() => onTrocar({ tipo: "funcao", id: nf.funcao.id })}
                 className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-sm hover:bg-muted/50">
-                <span className="truncate">{nf.funcao.nome}</span>
+                <span className="min-w-0 break-words">{nf.funcao.nome}</span>
                 {nf.ges.length ? <span className="shrink-0 text-xs text-muted-foreground">{nf.ges.map((g) => g.codigo).join(", ")}</span>
                   : <MarcaPendente>Sem GES</MarcaPendente>}
               </button>
@@ -206,6 +208,8 @@ function FormSetor({ setorId, estrutura, onTrocar, onAdicionarFuncoes }: {
 /* ─── Função ─────────────────────────────────────────────────────────────── */
 
 const SEM_GES = "__sem_ges__";
+/** Função em mais de um GES (cadastro antigo): o padrão é não mexer. */
+const MANTER = "__manter__";
 const SEM_SETOR = "__sem_setor__";
 
 function FormFuncao({ funcaoId, setorInicial, estrutura, onTrocar }: {
@@ -218,7 +222,10 @@ function FormFuncao({ funcaoId, setorInicial, estrutura, onTrocar }: {
   const [nome, setNome] = useState(funcao?.nome ?? "");
   const [setorId, setSetorId] = useState<string>(funcao?.setor_id ?? setorInicial ?? "");
   const [descricao, setDescricao] = useState(textoReal(funcao?.descricao_atividades));
-  const [gesId, setGesId] = useState<string>(gesAtuais.length === 1 ? gesAtuais[0].id : SEM_GES);
+  // O GES começa exatamente como está no cadastro. Só muda por ação da pessoa.
+  const gesInicial = gesAtuais.length === 1 ? gesAtuais[0].id : gesAtuais.length > 1 ? MANTER : SEM_GES;
+  const [gesId, setGesId] = useState<string>(gesInicial);
+  const [confirmouDuplicidade, setConfirmouDuplicidade] = useState(false);
   const [salvando, setSalvando] = useState(false);
   const [resultado, setResultado] = useState<Resultado>(null);
 
@@ -227,9 +234,19 @@ function FormFuncao({ funcaoId, setorInicial, estrutura, onTrocar }: {
   const sugestoesGes = sugerirGesParaFuncao(dados, setorId || null, funcaoId);
   const sugestoesTexto = sugerirDescricoes(dados, nome, funcaoId).filter((t) => t !== descricao.trim());
   const gesOrdenados = [...dados.ges].sort((a, b) => String(a.codigo).localeCompare(String(b.codigo), "pt-BR", { numeric: true }));
+  const mudanca = mudancaDeGes(gesAtuais,
+    gesId === MANTER ? "manter" : gesId === SEM_GES ? null : dados.ges.find((g) => g.id === gesId) ?? "manter");
+  // Duplicidade: só conta quando o nome é novo (função nova ou renomeada).
+  const nomeMudou = !funcao || chaveDoNome(nome) !== chaveDoNome(funcao.nome);
+  const semelhantes = nomeMudou ? funcoesSemelhantes(dados, nome, funcaoId) : [];
+  const duplicidadePendente = semelhantes.length > 0 && !confirmouDuplicidade;
 
   const gravar = async (continuar: boolean) => {
     if (!nome.trim()) { setResultado({ tipo: "erro", texto: "Informe o nome da função." }); return; }
+    if (duplicidadePendente) {
+      setResultado({ tipo: "erro", texto: "Já existe função com nome igual ou parecido. Abra a já cadastrada ou confirme que é outra função." });
+      return;
+    }
     setSalvando(true);
     setResultado(null);
     let salva: any;
@@ -243,11 +260,8 @@ function FormFuncao({ funcaoId, setorInicial, estrutura, onTrocar }: {
       return;
     }
     // GES: só muda se a pessoa mudou a escolha.
-    const escolhido = gesId === SEM_GES ? null : gesId;
-    const mudouGes = funcaoId
-      ? (escolhido === null ? gesAtuais.length > 0 : !(gesAtuais.length === 1 && gesAtuais[0].id === escolhido))
-      : escolhido !== null;
-    if (mudouGes) {
+    const escolhido = gesId === SEM_GES || gesId === MANTER ? null : gesId;
+    if (mudanca.tipo !== "manter") {
       try {
         for (const op of trocaDeGes(dados, salva.id, escolhido)) {
           await nucleo.definirFuncoesDoGes({ ...op, _silencioso: true } as any);
@@ -267,6 +281,7 @@ function FormFuncao({ funcaoId, setorInicial, estrutura, onTrocar }: {
       setNome("");
       setDescricao("");
       setGesId(SEM_GES);
+      setConfirmouDuplicidade(false);
       setResultado({ tipo: "ok", texto: `“${nome.trim()}” salva. Cadastre a próxima.` });
       document.getElementById("funcao-nome")?.focus();
     } else if (!funcaoId) {
@@ -280,8 +295,18 @@ function FormFuncao({ funcaoId, setorInicial, estrutura, onTrocar }: {
     <form onSubmit={(e) => { e.preventDefault(); gravar(false); }} className="space-y-5">
       <div>
         <Label htmlFor="funcao-nome">Nome da função</Label>
-        <Input id="funcao-nome" value={nome} onChange={(e) => setNome(e.target.value)} className="mt-1" />
-        <AvisoSemelhantes nome={nome} itens={dados.funcoes} ignorarId={funcaoId} rotulo="uma função" />
+        <Input id="funcao-nome" value={nome} className="mt-1"
+          onChange={(e) => { setNome(e.target.value); setConfirmouDuplicidade(false); }} />
+        <div className="mt-2">
+          <AvisoDuplicidadeFuncao
+            semelhantes={semelhantes}
+            onUsar={(id) => onTrocar({ tipo: "funcao", id })}
+            rotuloUsar="Abrir a já cadastrada"
+            confirmado={confirmouDuplicidade}
+            onConfirmar={setConfirmouDuplicidade}
+            idConfirmacao="funcao-confirmar-duplicidade"
+          />
+        </div>
       </div>
 
       <div>
@@ -321,13 +346,26 @@ function FormFuncao({ funcaoId, setorInicial, estrutura, onTrocar }: {
         <Select value={gesId} onValueChange={setGesId}>
           <SelectTrigger className="mt-1" aria-label="Grupo de exposição"><SelectValue /></SelectTrigger>
           <SelectContent>
+            {gesAtuais.length > 1 && (
+              <SelectItem value={MANTER}>Manter como está ({gesAtuais.map((g) => g.codigo).join(", ")})</SelectItem>
+            )}
             <SelectItem value={SEM_GES}>Sem GES (decidir depois)</SelectItem>
             {gesOrdenados.map((g) => <SelectItem key={g.id} value={g.id}>{rotuloGes(g)}</SelectItem>)}
           </SelectContent>
         </Select>
-        {gesAtuais.length > 1 && (
+        {gesAtuais.length > 1 && mudanca.tipo === "manter" && (
           <p className="mt-1 text-xs text-amber-800 dark:text-amber-300">
-            Hoje esta função está em {gesAtuais.length} grupos ({gesAtuais.map(rotuloGes).join(", ")}). Escolher um grupo aqui a deixa só nele.
+            Hoje esta função está em {gesAtuais.length} grupos ({gesAtuais.map(rotuloGes).join(", ")}). Nada muda se você não escolher outro.
+          </p>
+        )}
+        {mudanca.tipo === "transferir" && (
+          <p role="note" className="mt-1 rounded-md border border-amber-300 bg-amber-50 p-2 text-xs text-amber-950 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-100">
+            Transferência: esta função vai <strong>sair de {mudanca.de.map(rotuloGes).join(", ")}</strong> e entrar em <strong>{rotuloGes(mudanca.para)}</strong> ao salvar.
+          </p>
+        )}
+        {mudanca.tipo === "sair" && (
+          <p role="note" className="mt-1 rounded-md border border-amber-300 bg-amber-50 p-2 text-xs text-amber-950 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-100">
+            Esta função vai <strong>sair de {mudanca.de.map(rotuloGes).join(", ")}</strong> e ficar sem GES ao salvar.
           </p>
         )}
         {sugestoesGes.length > 0 && (
@@ -337,7 +375,7 @@ function FormFuncao({ funcaoId, setorInicial, estrutura, onTrocar }: {
                 <SeloSugestao />
                 <span>{rotuloGes(s.ges)} — {s.motivo}.</span>
                 {gesId !== s.ges.id && (
-                  <button type="button" className="font-medium text-primary hover:underline" onClick={() => setGesId(s.ges.id)}>
+                  <button type="button" className="min-h-9 px-1 font-medium text-primary hover:underline" onClick={() => setGesId(s.ges.id)}>
                     Escolher
                   </button>
                 )}
@@ -348,7 +386,7 @@ function FormFuncao({ funcaoId, setorInicial, estrutura, onTrocar }: {
             </li>
           </ul>
         )}
-        <button type="button" className="mt-2 text-xs font-medium text-primary hover:underline" onClick={() => onTrocar({ tipo: "ges" })}>
+        <button type="button" className="mt-1 min-h-9 text-xs font-medium text-primary hover:underline" onClick={() => onTrocar({ tipo: "ges" })}>
           Criar um GES novo
         </button>
       </div>
@@ -361,11 +399,11 @@ function FormFuncao({ funcaoId, setorInicial, estrutura, onTrocar }: {
 
       <MensagemResultado resultado={resultado} />
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" disabled={salvando}>
+        <Button type="submit" disabled={salvando || duplicidadePendente}>
           {salvando && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden />} Salvar
         </Button>
         {!funcaoId && (
-          <Button type="button" variant="outline" disabled={salvando} onClick={() => gravar(true)}>
+          <Button type="button" variant="outline" disabled={salvando || duplicidadePendente} onClick={() => gravar(true)}>
             <Plus className="mr-1 h-4 w-4" aria-hidden /> Salvar e adicionar outra
           </Button>
         )}

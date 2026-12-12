@@ -15,13 +15,37 @@
  *    por conta própria.
  */
 import { proximoCodigoGes } from "./sstEstrutura";
+import { chaveDoNome } from "./duplicadosCadastro";
+import {
+  DadosEstrutura, FuncaoSemelhante, funcoesSemelhantes, gesPorFuncao, nomesSemelhantes, rotuloGes, textoReal,
+} from "./estruturaEmpresa";
 
+/**
+ * Escolha de GES de cada função do rascunho.
+ *
+ * "depois" é o ponto de partida de toda função nova: sem GES até a pessoa
+ * escolher. "manter" vale só para função já cadastrada que foi reaproveitada:
+ * o GES dela fica como está.
+ */
 export type EscolhaGes =
   | { tipo: "depois" }
+  | { tipo: "manter" }
   | { tipo: "existente"; gesId: string }
   | { tipo: "novo"; chave: string };
 
-export interface FuncaoRascunho { chave: string; nome: string; descricao: string }
+export interface FuncaoRascunho {
+  chave: string;
+  nome: string;
+  descricao: string;
+  /**
+   * Função JÁ CADASTRADA que a pessoa escolheu usar em vez de criar outra.
+   * Nada nela é regravado (nome, setor, descrição); só o GES, se a pessoa
+   * escolher um.
+   */
+  existenteId?: string;
+  /** A pessoa confirmou que quer criar outra função mesmo havendo nome igual ou parecido. */
+  confirmouDuplicidade?: boolean;
+}
 export interface GrupoNovoRascunho { chave: string; nome: string; trabalhadores: number | null }
 
 export interface RascunhoEstrutura {
@@ -71,9 +95,16 @@ export const idsVazios = (): IdsGravados => ({ funcoes: {}, grupos: {}, codigos:
 
 const nomeLimpo = (s: string) => s.trim().replace(/\s+/g, " ");
 
-/** Funções do rascunho que serão gravadas (as que têm nome). */
+/** Funções do rascunho que entram na gravação (as que têm nome ou são reaproveitadas). */
 export function funcoesValidas(r: RascunhoEstrutura): FuncaoRascunho[] {
-  return r.funcoes.filter((f) => nomeLimpo(f.nome));
+  return r.funcoes.filter((f) => f.existenteId || nomeLimpo(f.nome));
+}
+
+/** Escolha de GES efetiva: função nova sem escolha = "depois"; reaproveitada sem escolha = "manter". */
+export function escolhaDaFuncao(r: RascunhoEstrutura, f: FuncaoRascunho): EscolhaGes {
+  const e = r.gesDaFuncao[f.chave];
+  if (f.existenteId) return !e || e.tipo === "depois" ? { tipo: "manter" } : e;
+  return !e || e.tipo === "manter" ? { tipo: "depois" } : e;
 }
 
 /** Grupos novos que alguma função realmente escolheu (os outros não são gravados). */
@@ -95,8 +126,15 @@ export function validarRascunho(r: RascunhoEstrutura): string[] {
   const validas = funcoesValidas(r);
   if (validas.length === 0) erros.push("Cadastre ao menos uma função.");
   const vistos = new Set<string>();
+  const reaproveitadas = new Set<string>();
   for (const f of validas) {
-    const k = nomeLimpo(f.nome).toLowerCase();
+    if (f.existenteId) {
+      if (reaproveitadas.has(f.existenteId)) erros.push(`A função "${nomeLimpo(f.nome)}" foi escolhida duas vezes.`);
+      reaproveitadas.add(f.existenteId);
+      continue;
+    }
+    // Comparação normalizada: maiúsculas, acentos e espaços a mais não contam.
+    const k = chaveDoNome(f.nome);
     if (vistos.has(k)) erros.push(`A função "${nomeLimpo(f.nome)}" está repetida na lista.`);
     vistos.add(k);
   }
@@ -104,6 +142,112 @@ export function validarRascunho(r: RascunhoEstrutura): string[] {
     if (!nomeLimpo(g.nome)) erros.push("Dê um nome ao grupo novo.");
   }
   return erros;
+}
+
+/* ─── Revisão antes de gravar ───────────────────────────────────────────── */
+
+export interface RevisaoRascunho {
+  /** Impedem a gravação: precisam ser corrigidas. */
+  impeditivas: string[];
+  /** Decisões técnicas: a gravação exige confirmação explícita. */
+  tecnicas: string[];
+  /** Podem ser completadas depois; não impedem nada. */
+  complementares: string[];
+  /** Nomes das funções que vão ficar sem GES (para registrar na tela). */
+  funcoesSemGes: string[];
+}
+
+/** Funções novas do rascunho com nome igual/parecido a uma já cadastrada e ainda sem decisão. */
+export function duplicidadesSemDecisao(
+  r: RascunhoEstrutura, dados: DadosEstrutura,
+): { funcao: FuncaoRascunho; semelhantes: FuncaoSemelhante[] }[] {
+  return funcoesValidas(r)
+    .filter((f) => !f.existenteId && !f.confirmouDuplicidade)
+    .map((f) => ({ funcao: f, semelhantes: funcoesSemelhantes(dados, f.nome) }))
+    .filter((x) => x.semelhantes.length > 0);
+}
+
+/**
+ * Tudo o que a pessoa precisa ver antes de gravar, em três categorias.
+ *
+ * Nada aqui é escondido nem resolvido sozinho: duplicidade sem decisão
+ * bloqueia (não é a tela que escolhe entre "usar a existente" e "criar
+ * outra"); função sem GES não bloqueia, mas exige confirmação.
+ */
+export function revisarRascunho(r: RascunhoEstrutura, dados: DadosEstrutura): RevisaoRascunho {
+  const impeditivas = [...validarRascunho(r)];
+  const tecnicas: string[] = [];
+  const complementares: string[] = [];
+  const funcoes = funcoesValidas(r);
+  const gesIds = new Set(dados.ges.map((g) => g.id));
+  const funcaoIds = new Set(dados.funcoes.map((f) => f.id));
+  const gesDe = gesPorFuncao(dados);
+  const nomeDe = (f: FuncaoRascunho) => nomeLimpo(f.nome) || dados.funcoes.find((x) => x.id === f.existenteId)?.nome || "";
+
+  // Setor novo com o MESMO nome de um setor cadastrado: impede (use o existente).
+  if (r.setor.modo === "novo") {
+    const parecidos = nomesSemelhantes(r.setor.nome, dados.setores);
+    const igual = parecidos.find((p) => p.tipo === "igual");
+    if (igual) impeditivas.push(`Já existe o setor "${igual.item.nome}". Use o setor já cadastrado ou mude o nome.`);
+    else if (parecidos.length) {
+      tecnicas.push(`O setor novo "${nomeLimpo(r.setor.nome)}" tem nome parecido com: ${parecidos.map((p) => p.item.nome).join(", ")}.`);
+    }
+  }
+
+  for (const d of duplicidadesSemDecisao(r, dados)) {
+    impeditivas.push(
+      `"${nomeLimpo(d.funcao.nome)}": já existe função com nome ${d.semelhantes[0].tipo === "igual" ? "igual" : "parecido"}. `
+      + "Use a já cadastrada ou confirme que é outra função.",
+    );
+  }
+
+  for (const f of funcoes) {
+    if (f.existenteId && !funcaoIds.has(f.existenteId)) {
+      impeditivas.push(`A função "${nomeDe(f)}" escolhida para reaproveitar não existe mais no cadastro.`);
+    }
+    const e = escolhaDaFuncao(r, f);
+    if (e.tipo === "existente" && !gesIds.has(e.gesId)) {
+      impeditivas.push(`O GES escolhido para "${nomeDe(f)}" não existe mais. Escolha de novo.`);
+    }
+    if (e.tipo === "novo" && !r.gruposNovos.some((g) => g.chave === e.chave)) {
+      impeditivas.push(`O grupo novo escolhido para "${nomeDe(f)}" foi removido. Escolha de novo.`);
+    }
+    if (f.confirmouDuplicidade && funcoesSemelhantes(dados, f.nome).length) {
+      tecnicas.push(`"${nomeLimpo(f.nome)}" será criada mesmo havendo função com nome igual ou parecido (você confirmou).`);
+    }
+    if (f.existenteId && (e.tipo === "existente" || e.tipo === "novo")) {
+      const atuais = gesDe.get(f.existenteId) ?? [];
+      if (atuais.length && !(e.tipo === "existente" && atuais.length === 1 && atuais[0].id === e.gesId)) {
+        const destino = e.tipo === "existente" ? rotuloGes(dados.ges.find((g) => g.id === e.gesId))
+          : `o grupo novo ${nomeLimpo(r.gruposNovos.find((g) => g.chave === e.chave)?.nome ?? "")}`.trim();
+        tecnicas.push(`"${nomeDe(f)}" vai sair de ${atuais.map(rotuloGes).join(", ")} e entrar em ${destino}.`);
+      }
+    }
+  }
+
+  const funcoesSemGes = funcoes
+    .filter((f) => {
+      const e = escolhaDaFuncao(r, f);
+      if (e.tipo === "depois") return true;
+      return e.tipo === "manter" && !(gesDe.get(f.existenteId!)?.length);
+    })
+    .map(nomeDe);
+  if (funcoesSemGes.length) {
+    tecnicas.push(`${funcoesSemGes.length} função(ões) vão ficar sem GES: ${funcoesSemGes.join(", ")}. `
+      + "Os riscos e EPIs do PGR não chegam a elas até você definir o grupo.");
+  }
+
+  const semDescricao = funcoes.filter((f) => (f.existenteId
+    ? !textoReal(dados.funcoes.find((x) => x.id === f.existenteId)?.descricao_atividades)
+    : !f.descricao.trim()));
+  if (semDescricao.length) complementares.push(`${semDescricao.length} função(ões) sem descrição das atividades: ${semDescricao.map(nomeDe).join(", ")}.`);
+  const grupos = gruposUsados(r);
+  const semTrab = grupos.filter((g) => g.trabalhadores === null);
+  if (semTrab.length) complementares.push(`${semTrab.length} grupo(s) novo(s) sem nº de trabalhadores informado.`);
+  const descartados = r.gruposNovos.length - grupos.length;
+  if (descartados > 0) complementares.push(`${descartados} grupo(s) novo(s) sem nenhuma função não serão criados.`);
+
+  return { impeditivas: [...new Set(impeditivas)], tecnicas, complementares, funcoesSemGes };
 }
 
 export async function gravarEstruturaGuiada(
@@ -147,6 +291,8 @@ export async function gravarEstruturaGuiada(
   }
 
   for (const f of funcoes) {
+    // Reaproveitada: já existe — não se grava nada nela, só se usa o id.
+    if (f.existenteId) { ids.funcoes[f.chave] = f.existenteId; continue; }
     etapas.push({
       rotulo: `Função ${nomeLimpo(f.nome)}`,
       executar: async () => {
@@ -181,8 +327,8 @@ export async function gravarEstruturaGuiada(
   // Associações: só as escolhidas. Agrupadas por GES de destino.
   const destinos = new Map<string, { rotulo: string; existente: boolean; chaves: string[] }>();
   for (const f of funcoes) {
-    const e = r.gesDaFuncao[f.chave];
-    if (!e || e.tipo === "depois") continue;
+    const e = escolhaDaFuncao(r, f);
+    if (e.tipo === "depois" || e.tipo === "manter") continue;
     const k = e.tipo === "existente" ? `e:${e.gesId}` : `n:${e.chave}`;
     if (!destinos.has(k)) {
       destinos.set(k, {

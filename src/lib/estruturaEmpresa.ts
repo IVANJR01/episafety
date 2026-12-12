@@ -247,6 +247,48 @@ export interface Pendencia {
   alvo: AlvoPendencia;
 }
 
+/*
+ * As três categorias de pendência, da mais séria para a mais leve:
+ *
+ *  - impeditiva:   o dado está inconsistente — gravar por cima disso não é
+ *                  seguro (vínculo duplicado, cadastro repetido);
+ *  - tecnica:      decisão do responsável técnico, que precisa ser confirmada
+ *                  (função sem GES, GES vazio, função fora de setor…);
+ *  - complementar: informação que pode ser completada depois (descrição das
+ *                  atividades, nº de trabalhadores informado).
+ */
+export type CategoriaPendencia = "impeditiva" | "tecnica" | "complementar";
+
+export const CATEGORIA_DO_TIPO: Record<TipoPendencia, CategoriaPendencia> = {
+  funcao_em_varios_ges: "impeditiva",
+  nomes_iguais: "impeditiva",
+  funcao_sem_ges: "tecnica",
+  ges_sem_funcao: "tecnica",
+  funcao_sem_setor: "tecnica",
+  setor_sem_funcao: "tecnica",
+  colaboradores_sem_ges: "tecnica",
+  ges_trabalhadores_divergentes: "tecnica",
+  nomes_parecidos: "tecnica",
+  colaboradores_setor_desconhecido: "tecnica",
+  funcao_sem_descricao: "complementar",
+  ges_sem_trabalhadores: "complementar",
+};
+
+export const ROTULO_CATEGORIA: Record<CategoriaPendencia, { titulo: string; explicacao: string }> = {
+  impeditiva: { titulo: "Impeditivas", explicacao: "Dado inconsistente. Corrija antes de usar no PGR." },
+  tecnica: { titulo: "Técnicas", explicacao: "Pedem a decisão do responsável técnico." },
+  complementar: { titulo: "Complementares", explicacao: "Podem ser completadas depois." },
+};
+
+export const ORDEM_CATEGORIAS: CategoriaPendencia[] = ["impeditiva", "tecnica", "complementar"];
+
+/** Pendências separadas nas três categorias, sem perder nenhuma. */
+export function pendenciasPorCategoria(pendencias: Pendencia[]): Record<CategoriaPendencia, Pendencia[]> {
+  const saida: Record<CategoriaPendencia, Pendencia[]> = { impeditiva: [], tecnica: [], complementar: [] };
+  for (const p of pendencias) saida[CATEGORIA_DO_TIPO[p.tipo]].push(p);
+  return saida;
+}
+
 /** Título curto de cada tipo, para agrupar a lista na tela. */
 export const GRUPO_PENDENCIA: Record<TipoPendencia, string> = {
   funcao_sem_ges: "Funções sem GES",
@@ -499,6 +541,57 @@ export function nomesSemelhantes<T extends { id: string; nome?: string | null }>
     }
   }
   return saida.sort((a, b) => (a.tipo === b.tipo ? 0 : a.tipo === "igual" ? -1 : 1));
+}
+
+export interface FuncaoSemelhante {
+  funcao: FuncaoEstrutura;
+  tipo: "igual" | "parecido";
+  /** Nome do setor onde ela está (vazio = sem setor). */
+  setorNome: string;
+  /** GES atual dela (pode ser vazio ou, por erro, mais de um). */
+  ges: GesEstrutura[];
+}
+
+/**
+ * Funções já cadastradas com nome igual ou parecido, com o contexto de cada
+ * uma (setor e GES atual) — para a pessoa decidir se é a mesma função.
+ *
+ * O nome é comparado normalizado: maiúsculas, acentos e espaços a mais não
+ * contam ("Costureira", " COSTUREIRA  " e "costureira" são iguais).
+ * Esta função só informa: não junta, não troca e não apaga nada.
+ */
+export function funcoesSemelhantes(dados: DadosEstrutura, nome: string, ignorarId?: string): FuncaoSemelhante[] {
+  const nomeSetor = new Map(dados.setores.map((s) => [s.id, s.nome]));
+  const gesDe = gesPorFuncao(dados);
+  return nomesSemelhantes(nome, dados.funcoes, ignorarId).map(({ item, tipo }) => ({
+    funcao: item,
+    tipo,
+    setorNome: (item.setor_id && nomeSetor.get(item.setor_id)) || "",
+    ges: gesDe.get(item.id) ?? [],
+  }));
+}
+
+/**
+ * Como fica o GES de uma função se a escolha do painel for gravada.
+ *
+ *  - "manter":     nada muda (é o padrão; também quando a função está em mais
+ *                  de um GES e a pessoa não mexeu);
+ *  - "entrar":     não tinha GES e vai entrar em um;
+ *  - "transferir": sai de um (ou mais) GES e vai para outro;
+ *  - "sair":       sai de todo GES e fica sem.
+ */
+export type MudancaGes =
+  | { tipo: "manter" }
+  | { tipo: "entrar"; para: GesEstrutura }
+  | { tipo: "transferir"; de: GesEstrutura[]; para: GesEstrutura }
+  | { tipo: "sair"; de: GesEstrutura[] };
+
+export function mudancaDeGes(atuais: GesEstrutura[], escolhido: GesEstrutura | null | "manter"): MudancaGes {
+  if (escolhido === "manter") return { tipo: "manter" };
+  if (escolhido === null) return atuais.length ? { tipo: "sair", de: atuais } : { tipo: "manter" };
+  if (atuais.length === 1 && atuais[0].id === escolhido.id) return { tipo: "manter" };
+  if (atuais.length === 0) return { tipo: "entrar", para: escolhido };
+  return { tipo: "transferir", de: atuais.filter((g) => g.id !== escolhido.id), para: escolhido };
 }
 
 /**

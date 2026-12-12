@@ -6,16 +6,19 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Checkbox } from "@/components/ui/checkbox";
 import { cn } from "@/lib/utils";
 import {
-  funcoesPorGes, nomesSemelhantes, rotuloGes, sugerirDescricoes, sugerirGesParaFuncao,
+  GesEstrutura, funcoesPorGes, funcoesSemelhantes, gesPorFuncao, nomesSemelhantes, rotuloGes, sugerirDescricoes,
+  sugerirGesParaFuncao, textoReal,
 } from "@/lib/estruturaEmpresa";
 import {
-  EscolhaGes, IdsGravados, Passo, RascunhoEstrutura, funcoesValidas, gravarEstruturaGuiada,
-  gruposUsados, idsVazios, validarRascunho,
+  EscolhaGes, FuncaoRascunho, IdsGravados, Passo, RascunhoEstrutura, duplicidadesSemDecisao, escolhaDaFuncao,
+  funcoesValidas, gravarEstruturaGuiada, gruposUsados, idsVazios, revisarRascunho, validarRascunho,
 } from "@/lib/gravarEstruturaGuiada";
 import type { EstruturaEmpresa } from "@/hooks/useEstruturaEmpresa";
 import { MarcaPendente, SeloSugestao } from "./partes";
+import { AvisoDuplicidadeFuncao } from "./DuplicidadeFuncao";
 
 const ETAPAS = ["Setor", "Funções", "GES", "Revisão"] as const;
 
@@ -50,6 +53,8 @@ export function CadastroGuiado({ aberto, setorInicial, estrutura, onFechar }: {
   const [gravando, setGravando] = useState(false);
   const [terminou, setTerminou] = useState(false);
   const [erros, setErros] = useState<string[]>([]);
+  const [confirmouTecnicas, setConfirmouTecnicas] = useState(false);
+  const [semGesGravadas, setSemGesGravadas] = useState<string[]>([]);
 
   // Reabrir começa do zero (ou do setor de onde se abriu).
   useEffect(() => {
@@ -63,25 +68,43 @@ export function CadastroGuiado({ aberto, setorInicial, estrutura, onFechar }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [aberto, setorInicial]);
 
+  // A confirmação vale só para a revisão que a pessoa leu: mudou algo, confirma de novo.
+  useEffect(() => { setConfirmouTecnicas(false); }, [r, etapa]);
+
   const setorId = r.setor.modo === "existente" ? r.setor.id : null;
   const setorNome = r.setor.modo === "existente" ? r.setor.nome : r.setor.nome.trim();
+  const revisao = useMemo(() => revisarRascunho(r, dados), [r, dados]);
+  const podeGravar = revisao.impeditivas.length === 0 && (revisao.tecnicas.length === 0 || confirmouTecnicas);
 
   const avancar = () => {
     const problemas: string[] = [];
     if (etapa === 0) {
       if (r.setor.modo === "novo" && !r.setor.nome.trim()) problemas.push("Informe o nome do setor.");
       if (r.setor.modo === "existente" && !r.setor.id) problemas.push("Escolha o setor.");
+      if (r.setor.modo === "novo" && nomesSemelhantes(r.setor.nome, dados.setores).some((p) => p.tipo === "igual")) {
+        problemas.push("Já existe um setor com este nome. Use o setor já cadastrado ou mude o nome.");
+      }
     }
-    if (etapa === 1 && funcoesValidas(r).length === 0) problemas.push("Cadastre ao menos uma função.");
+    if (etapa === 1) {
+      if (funcoesValidas(r).length === 0) problemas.push("Cadastre ao menos uma função.");
+      problemas.push(...validarRascunho(r).filter((e) => e.startsWith("A função")));
+      if (duplicidadesSemDecisao(r, dados).length) {
+        problemas.push("Há função com nome igual ou parecido a uma já cadastrada. Use a já cadastrada ou confirme que é outra função.");
+      }
+    }
     if (etapa === 2) problemas.push(...validarRascunho(r).filter((e) => e.includes("grupo")));
     setErros(problemas);
     if (problemas.length === 0) setEtapa((e) => Math.min(e + 1, ETAPAS.length - 1));
   };
 
   const gravar = async () => {
-    const problemas = validarRascunho(r);
+    const problemas = [...revisao.impeditivas];
+    if (!problemas.length && revisao.tecnicas.length && !confirmouTecnicas) {
+      problemas.push("Confirme os pontos técnicos da revisão antes de gravar.");
+    }
     setErros(problemas);
     if (problemas.length) return;
+    setSemGesGravadas(revisao.funcoesSemGes);
     setGravando(true);
     const res = await gravarEstruturaGuiada(r, {
       salvarAmbiente: (a) => nucleo.salvarAmbienteNoBanco(a as any) as any,
@@ -130,13 +153,16 @@ export function CadastroGuiado({ aberto, setorInicial, estrutura, onFechar }: {
 
         <div className="flex-1 overflow-y-auto px-5 py-4">
           {passos ? (
-            <ResultadoGravacao passos={passos} ok={terminou} />
+            <ResultadoGravacao passos={passos} ok={terminou} semGes={semGesGravadas} />
           ) : (
             <>
               {etapa === 0 && <EtapaSetor r={r} setR={setR} estrutura={estrutura} />}
               {etapa === 1 && <EtapaFuncoes r={r} setR={setR} estrutura={estrutura} setorId={setorId} />}
               {etapa === 2 && <EtapaGes r={r} setR={setR} estrutura={estrutura} setorId={setorId} setorNome={setorNome} />}
-              {etapa === 3 && <EtapaRevisao r={r} estrutura={estrutura} setorNome={setorNome} />}
+              {etapa === 3 && (
+                <EtapaRevisao r={r} estrutura={estrutura} setorNome={setorNome} revisao={revisao}
+                  confirmou={confirmouTecnicas} onConfirmar={setConfirmouTecnicas} />
+              )}
             </>
           )}
           {erros.length > 0 && (
@@ -170,7 +196,7 @@ export function CadastroGuiado({ aberto, setorInicial, estrutura, onFechar }: {
               {etapa < ETAPAS.length - 1 ? (
                 <Button onClick={avancar}>Continuar</Button>
               ) : (
-                <Button onClick={gravar} disabled={gravando}>
+                <Button onClick={gravar} disabled={gravando || !podeGravar}>
                   {gravando && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden />} Salvar e continuar
                 </Button>
               )}
@@ -273,8 +299,29 @@ function EtapaFuncoes({ r, setR, estrutura, setorId }: PropsEtapa & { setorId: s
   }, [focarUltimo, r.funcoes.length]);
 
   const existentes = setorId ? dados.funcoes.filter((f) => f.setor_id === setorId) : [];
+  const gesDe = useMemo(() => gesPorFuncao(dados), [dados]);
+  const nomeSetor = (id?: string | null) => dados.setores.find((s) => s.id === id)?.nome ?? "";
+  const mudar = (chave: string, fn: (f: FuncaoRascunho) => FuncaoRascunho) =>
+    setR((p) => ({ ...p, funcoes: p.funcoes.map((f) => (f.chave === chave ? fn(f) : f)) }));
+  // Mudar o nome desfaz a confirmação de "é outra função": ela valia para o nome anterior.
   const alterar = (chave: string, campo: "nome" | "descricao", valor: string) =>
-    setR((p) => ({ ...p, funcoes: p.funcoes.map((f) => (f.chave === chave ? { ...f, [campo]: valor } : f)) }));
+    mudar(chave, (f) => (campo === "nome" ? { ...f, nome: valor, confirmouDuplicidade: false } : { ...f, descricao: valor }));
+  const usarExistente = (chave: string, id: string) => {
+    const ex = dados.funcoes.find((x) => x.id === id);
+    if (!ex) return;
+    setR((p) => {
+      const { [chave]: _fora, ...gesDaFuncao } = p.gesDaFuncao; // começa em "manter"
+      return {
+        ...p, gesDaFuncao,
+        funcoes: p.funcoes.map((f) => (f.chave === chave
+          ? { chave, nome: ex.nome, descricao: "", existenteId: ex.id, confirmouDuplicidade: false } : f)),
+      };
+    });
+  };
+  const desfazerUso = (chave: string) => setR((p) => {
+    const { [chave]: _fora, ...gesDaFuncao } = p.gesDaFuncao;
+    return { ...p, gesDaFuncao, funcoes: p.funcoes.map((f) => (f.chave === chave ? { chave, nome: f.nome, descricao: "" } : f)) };
+  });
   const adicionar = () => {
     setR((p) => ({ ...p, funcoes: [...p.funcoes, { chave: novaChave("f"), nome: "", descricao: "" }] }));
     setFocarUltimo(true);
@@ -296,9 +343,33 @@ function EtapaFuncoes({ r, setR, estrutura, setorId }: PropsEtapa & { setorId: s
       )}
       <ol className="space-y-3">
         {r.funcoes.map((f, i) => {
-          const semelhantes = nomesSemelhantes(f.nome, dados.funcoes);
-          const sugestoes = sugerirDescricoes(dados, f.nome).filter((t) => t !== f.descricao.trim());
           const ultimo = i === r.funcoes.length - 1;
+          if (f.existenteId) {
+            const ex = dados.funcoes.find((x) => x.id === f.existenteId);
+            const ges = gesDe.get(f.existenteId) ?? [];
+            const outroSetor = ex?.setor_id && ex.setor_id !== setorId;
+            return (
+              <li key={f.chave} className="rounded-lg border border-primary/40 bg-primary/5 p-3" aria-label={`Função ${i + 1}: já cadastrada`}>
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="min-w-0 text-sm">
+                    <span className="text-xs font-semibold text-muted-foreground">{i + 1}. Usando a função já cadastrada</span>
+                    <p className="break-words font-medium">{ex?.nome ?? f.nome}</p>
+                    <p className="text-xs text-muted-foreground">
+                      Setor: {nomeSetor(ex?.setor_id) || "sem setor"} · GES: {ges.length ? ges.map(rotuloGes).join(", ") : "sem GES"}
+                    </p>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Nada será criado nem regravado nela{outroSetor ? " — ela continua no setor dela" : ""}. Só o GES muda, e só se você escolher na próxima etapa.
+                    </p>
+                  </div>
+                  <Button type="button" size="sm" variant="outline" className="min-h-10" onClick={() => desfazerUso(f.chave)}>
+                    Desfazer
+                  </Button>
+                </div>
+              </li>
+            );
+          }
+          const semelhantes = funcoesSemelhantes(dados, f.nome);
+          const sugestoes = sugerirDescricoes(dados, f.nome).filter((t) => t !== f.descricao.trim());
           return (
             <li key={f.chave} className="rounded-lg border p-3">
               <div className="flex items-start gap-2">
@@ -308,15 +379,14 @@ function EtapaFuncoes({ r, setR, estrutura, setorId }: PropsEtapa & { setorId: s
                     aria-label={`Nome da função ${i + 1}`}
                     onChange={(e) => alterar(f.chave, "nome", e.target.value)}
                     onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (ultimo && f.nome.trim()) adicionar(); } }} />
-                  {semelhantes.length > 0 && (
-                    <p className="text-xs text-amber-800 dark:text-amber-300">
-                      {semelhantes[0].tipo === "igual" ? "Já existe função com este nome" : "Nome parecido com"}:{" "}
-                      {semelhantes.slice(0, 3).map((s) => {
-                        const setor = dados.setores.find((x) => x.id === s.item.setor_id)?.nome;
-                        return `${s.item.nome}${setor ? ` (${setor})` : ""}`;
-                      }).join(", ")}.
-                    </p>
-                  )}
+                  <AvisoDuplicidadeFuncao
+                    semelhantes={semelhantes}
+                    onUsar={(id) => usarExistente(f.chave, id)}
+                    rotuloUsar="Usar a já cadastrada"
+                    confirmado={!!f.confirmouDuplicidade}
+                    onConfirmar={(v) => mudar(f.chave, (x) => ({ ...x, confirmouDuplicidade: v }))}
+                    idConfirmacao={`dup-${f.chave}`}
+                  />
                   <Textarea value={f.descricao} rows={2} placeholder="Descrição das atividades (pode completar depois)"
                     aria-label={`Descrição da função ${i + 1}`}
                     onChange={(e) => alterar(f.chave, "descricao", e.target.value)} />
@@ -349,6 +419,7 @@ function EtapaFuncoes({ r, setR, estrutura, setorId }: PropsEtapa & { setorId: s
 /* ─── 3. GES ─────────────────────────────────────────────────────────────── */
 
 const DEPOIS = "depois";
+const MANTER = "manter";
 
 function EtapaGes({ r, setR, estrutura, setorId, setorNome }: PropsEtapa & { setorId: string | null; setorNome: string }) {
   const { dados } = estrutura;
@@ -359,12 +430,15 @@ function EtapaGes({ r, setR, estrutura, setorId, setorNome }: PropsEtapa & { set
   const outros = [...dados.ges].filter((g) => !idsSugeridos.has(g.id))
     .sort((a, b) => String(a.codigo).localeCompare(String(b.codigo), "pt-BR", { numeric: true }));
 
-  const valor = (e?: EscolhaGes) => (!e || e.tipo === "depois" ? DEPOIS : e.tipo === "existente" ? `e:${e.gesId}` : `n:${e.chave}`);
+  const gesDe = useMemo(() => gesPorFuncao(dados), [dados]);
+  const valor = (e: EscolhaGes) => (e.tipo === "depois" ? DEPOIS : e.tipo === "manter" ? MANTER
+    : e.tipo === "existente" ? `e:${e.gesId}` : `n:${e.chave}`);
   const escolher = (chave: string, v: string) => setR((p) => ({
     ...p,
     gesDaFuncao: {
       ...p.gesDaFuncao,
-      [chave]: v === DEPOIS ? { tipo: "depois" } : v.startsWith("e:") ? { tipo: "existente", gesId: v.slice(2) } : { tipo: "novo", chave: v.slice(2) },
+      [chave]: v === DEPOIS ? { tipo: "depois" } : v === MANTER ? { tipo: "manter" }
+        : v.startsWith("e:") ? { tipo: "existente", gesId: v.slice(2) } : { tipo: "novo", chave: v.slice(2) },
     },
   }));
   const criarGrupo = () => {
@@ -426,13 +500,28 @@ function EtapaGes({ r, setR, estrutura, setorId, setorNome }: PropsEtapa & { set
       <section className="space-y-2">
         <h3 className="text-sm font-semibold">GES de cada função</h3>
         <ul className="divide-y rounded-md border">
-          {funcoesValidas(r).map((f) => (
+          {funcoesValidas(r).map((f) => {
+            const escolha = escolhaDaFuncao(r, f);
+            const atuais = f.existenteId ? gesDe.get(f.existenteId) ?? [] : [];
+            const destino: GesEstrutura | null | undefined = escolha.tipo === "existente" ? dados.ges.find((g) => g.id === escolha.gesId)
+              : escolha.tipo === "novo" ? { id: "", codigo: "grupo novo", nome: r.gruposNovos.find((g) => g.chave === escolha.chave)?.nome } : null;
+            const transfere = !!destino && atuais.length > 0 && !(atuais.length === 1 && atuais[0].id === destino.id);
+            return (
             <li key={f.chave} className="grid gap-2 p-3 sm:grid-cols-[minmax(0,1fr)_16rem] sm:items-center">
-              <span className="text-sm font-medium">{f.nome.trim()}</span>
-              <Select value={valor(r.gesDaFuncao[f.chave])} onValueChange={(v) => escolher(f.chave, v)}>
+              <span className="min-w-0 break-words text-sm font-medium">
+                {f.nome.trim()}
+                {f.existenteId && <span className="block text-xs font-normal text-muted-foreground">já cadastrada</span>}
+              </span>
+              <Select value={valor(escolha)} onValueChange={(v) => escolher(f.chave, v)}>
                 <SelectTrigger aria-label={`GES de ${f.nome.trim()}`}><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value={DEPOIS}>Decidir depois (sem GES)</SelectItem>
+                  {f.existenteId ? (
+                    <SelectItem value={MANTER}>
+                      {atuais.length ? `Manter como está (${atuais.map((g) => g.codigo).join(", ")})` : "Manter como está (sem GES)"}
+                    </SelectItem>
+                  ) : (
+                    <SelectItem value={DEPOIS}>Decidir depois (sem GES)</SelectItem>
+                  )}
                   {r.gruposNovos.length > 0 && (
                     <SelectGroup>
                       <SelectLabel>Grupos novos</SelectLabel>
@@ -459,8 +548,14 @@ function EtapaGes({ r, setR, estrutura, setorId, setorNome }: PropsEtapa & { set
                   )}
                 </SelectContent>
               </Select>
+              {transfere && (
+                <p role="note" className="text-xs text-amber-800 sm:col-span-2 dark:text-amber-300">
+                  Atenção: esta função vai sair de {atuais.map(rotuloGes).join(", ")} e entrar em {rotuloGes(destino)}.
+                </p>
+              )}
             </li>
-          ))}
+            );
+          })}
         </ul>
         {sugestoes.length > 0 && (
           <ul className="space-y-1 text-xs text-muted-foreground">
@@ -476,47 +571,68 @@ function EtapaGes({ r, setR, estrutura, setorId, setorNome }: PropsEtapa & { set
 
 /* ─── 4. Revisão ─────────────────────────────────────────────────────────── */
 
-function EtapaRevisao({ r, estrutura, setorNome }: { r: RascunhoEstrutura; estrutura: EstruturaEmpresa; setorNome: string }) {
+function EtapaRevisao({ r, estrutura, setorNome, revisao, confirmou, onConfirmar }: {
+  r: RascunhoEstrutura; estrutura: EstruturaEmpresa; setorNome: string;
+  revisao: ReturnType<typeof revisarRascunho>; confirmou: boolean; onConfirmar: (v: boolean) => void;
+}) {
   const { dados } = estrutura;
   const funcoes = funcoesValidas(r);
   const grupos = gruposUsados(r);
-  const nomeGes = (f: { chave: string }) => {
-    const e = r.gesDaFuncao[f.chave];
-    if (!e || e.tipo === "depois") return null;
-    if (e.tipo === "existente") return rotuloGes(dados.ges.find((g) => g.id === e.gesId));
+  const gesDe = gesPorFuncao(dados);
+  const nomeGes = (f: FuncaoRascunho): string | null => {
+    const e = escolhaDaFuncao(r, f);
+    if (e.tipo === "depois") return null;
+    if (e.tipo === "manter") {
+      const atuais = gesDe.get(f.existenteId!) ?? [];
+      return atuais.length ? `${atuais.map(rotuloGes).join(", ")} (mantido)` : null;
+    }
+    if (e.tipo === "existente") return rotuloGes(dados.ges.find((g) => g.id === e.gesId)) || "GES não encontrado";
     const g = r.gruposNovos.find((x) => x.chave === e.chave);
     return `Novo: ${g?.nome.trim() || "grupo"}`;
   };
-  const semGes = funcoes.filter((f) => !nomeGes(f)).length;
-  const semDescricao = funcoes.filter((f) => !f.descricao.trim()).length;
-  const gruposSemTrab = grupos.filter((g) => g.trabalhadores === null).length;
-  const descartados = r.gruposNovos.length - grupos.length;
+  const novas = funcoes.filter((f) => !f.existenteId).length;
+  const reaproveitadas = funcoes.length - novas;
+  const associacoes = funcoes.filter((f) => {
+    const e = escolhaDaFuncao(r, f);
+    return e.tipo === "existente" || e.tipo === "novo";
+  }).length;
+  const descricaoDe = (f: FuncaoRascunho) => (f.existenteId
+    ? textoReal(dados.funcoes.find((x) => x.id === f.existenteId)?.descricao_atividades)
+    : f.descricao.trim());
 
   return (
     <div className="space-y-5">
-      <dl className="grid gap-1 text-sm">
-        <div className="flex gap-2"><dt className="text-muted-foreground">Setor:</dt>
-          <dd className="font-semibold">{setorNome} <span className="font-normal text-muted-foreground">({r.setor.modo === "novo" ? "novo" : "já cadastrado"})</span></dd></div>
-      </dl>
+      <section aria-label="Resumo da gravação" className="rounded-md border bg-muted/30 p-3 text-sm">
+        <h3 className="font-semibold">Resumo do que será gravado</h3>
+        <ul className="mt-1.5 space-y-0.5 text-muted-foreground">
+          <li>Setor: <strong className="text-foreground">{setorNome}</strong> ({r.setor.modo === "novo" ? "novo" : "já cadastrado"})</li>
+          <li>{novas} função(ões) nova(s){reaproveitadas ? ` · ${reaproveitadas} já cadastrada(s), sem regravar` : ""}</li>
+          <li>{grupos.length} grupo(s) novo(s) · {associacoes} função(ões) ligada(s) a um GES escolhido por você</li>
+          <li>{revisao.funcoesSemGes.length} função(ões) sem GES</li>
+        </ul>
+      </section>
 
-      <div className="overflow-hidden rounded-md border">
-        <table className="w-full text-sm">
-          <thead className="bg-muted/60 text-left text-[11px] uppercase tracking-wide text-muted-foreground">
-            <tr><th className="px-3 py-2">Função</th><th className="px-3 py-2">Descrição</th><th className="px-3 py-2">GES</th></tr>
-          </thead>
-          <tbody className="divide-y">
-            {funcoes.map((f) => (
-              <tr key={f.chave} className="align-top">
-                <td className="px-3 py-2 font-medium">{f.nome.trim()}</td>
-                <td className="px-3 py-2 text-xs text-muted-foreground">
-                  {f.descricao.trim() ? <span className="line-clamp-3">{f.descricao.trim()}</span> : <MarcaPendente>Sem descrição</MarcaPendente>}
-                </td>
-                <td className="px-3 py-2 text-xs">{nomeGes(f) ?? <MarcaPendente>Decidir depois</MarcaPendente>}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <ul className="divide-y rounded-md border" aria-label="Funções">
+        {funcoes.map((f) => {
+          const ges = nomeGes(f);
+          const desc = descricaoDe(f);
+          return (
+            <li key={f.chave} className="space-y-1 p-3 text-sm">
+              <p className="break-words font-medium">
+                {f.nome.trim()}
+                {f.existenteId && <span className="ml-1 text-xs font-normal text-muted-foreground">(já cadastrada)</span>}
+              </p>
+              <p className="text-xs">
+                <span className="text-muted-foreground">GES: </span>
+                {ges ?? <MarcaPendente>Sem GES — decidir depois</MarcaPendente>}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {desc ? <span className="line-clamp-2 break-words">{desc}</span> : <MarcaPendente>Sem descrição</MarcaPendente>}
+              </p>
+            </li>
+          );
+        })}
+      </ul>
 
       {grupos.length > 0 && (
         <div className="text-sm">
@@ -529,16 +645,21 @@ function EtapaRevisao({ r, estrutura, setorNome }: { r: RascunhoEstrutura; estru
         </div>
       )}
 
-      {(semGes > 0 || semDescricao > 0 || gruposSemTrab > 0 || descartados > 0) && (
-        <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200">
-          <p className="font-semibold">Pode salvar assim. Vai ficar pendente:</p>
-          <ul className="mt-1 list-inside list-disc">
-            {semGes > 0 && <li>{semGes} função(ões) sem GES</li>}
-            {semDescricao > 0 && <li>{semDescricao} função(ões) sem descrição das atividades</li>}
-            {gruposSemTrab > 0 && <li>{gruposSemTrab} grupo(s) sem nº de trabalhadores</li>}
-            {descartados > 0 && <li>{descartados} grupo(s) novo(s) sem nenhuma função não serão criados</li>}
-          </ul>
-        </div>
+      <BlocoRevisao categoria="impeditiva" titulo="Impeditivas — corrija antes de gravar" itens={revisao.impeditivas} />
+      <BlocoRevisao categoria="tecnica" titulo="Técnicas — exigem sua confirmação" itens={revisao.tecnicas}>
+        {revisao.tecnicas.length > 0 && revisao.impeditivas.length === 0 && (
+          <label htmlFor="confirmar-tecnicas" className="mt-2 flex min-h-10 cursor-pointer items-start gap-2 font-medium">
+            <Checkbox id="confirmar-tecnicas" checked={confirmou} onCheckedChange={(v) => onConfirmar(v === true)} className="mt-0.5" />
+            <span>Revisei os pontos técnicos acima e quero gravar assim.</span>
+          </label>
+        )}
+      </BlocoRevisao>
+      <BlocoRevisao categoria="complementar" titulo="Complementares — podem ser completadas depois" itens={revisao.complementares} />
+
+      {revisao.impeditivas.length === 0 && revisao.tecnicas.length === 0 && revisao.complementares.length === 0 && (
+        <p className="rounded-md border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-200">
+          Nenhuma pendência neste cadastro.
+        </p>
       )}
 
       <p className="text-xs text-muted-foreground">
@@ -548,7 +669,28 @@ function EtapaRevisao({ r, estrutura, setorNome }: { r: RascunhoEstrutura; estru
   );
 }
 
-function ResultadoGravacao({ passos, ok }: { passos: Passo[]; ok: boolean }) {
+const ESTILO_CATEGORIA = {
+  impeditiva: "border-red-300 bg-red-50 text-red-950 dark:border-red-900 dark:bg-red-950 dark:text-red-100",
+  tecnica: "border-amber-300 bg-amber-50 text-amber-950 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-100",
+  complementar: "border-border bg-muted/40 text-foreground",
+} as const;
+
+function BlocoRevisao({ categoria, titulo, itens, children }: {
+  categoria: keyof typeof ESTILO_CATEGORIA; titulo: string; itens: string[]; children?: React.ReactNode;
+}) {
+  if (itens.length === 0) return null;
+  return (
+    <section aria-label={titulo} className={cn("rounded-md border p-3 text-xs", ESTILO_CATEGORIA[categoria])}>
+      <h3 className="text-sm font-semibold">{titulo} ({itens.length})</h3>
+      <ul className="mt-1 list-inside list-disc space-y-0.5">
+        {itens.map((t) => <li key={t} className="break-words">{t}</li>)}
+      </ul>
+      {children}
+    </section>
+  );
+}
+
+function ResultadoGravacao({ passos, ok, semGes }: { passos: Passo[]; ok: boolean; semGes: string[] }) {
   return (
     <div className="space-y-4">
       <div role={ok ? "status" : "alert"} className={cn("flex gap-2 rounded-md border p-3 text-sm",
@@ -560,10 +702,10 @@ function ResultadoGravacao({ passos, ok }: { passos: Passo[]; ok: boolean }) {
       <ol className="space-y-1.5">
         {passos.map((p, i) => (
           <li key={i} className="flex items-start gap-2 text-sm">
-            {p.estado === "feito" ? <Check className="mt-0.5 h-4 w-4 text-emerald-600" aria-label="gravado" />
-              : p.estado === "falhou" ? <XCircle className="mt-0.5 h-4 w-4 text-red-600" aria-label="falhou" />
-                : <Circle className="mt-0.5 h-4 w-4 text-muted-foreground" aria-label="não gravado" />}
-            <span>
+            {p.estado === "feito" ? <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" aria-label="gravado" />
+              : p.estado === "falhou" ? <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" aria-label="falhou" />
+                : <Circle className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-label="não gravado" />}
+            <span className="min-w-0 break-words">
               {p.rotulo}
               <span className="ml-1 text-xs text-muted-foreground">
                 {p.estado === "feito" ? "— gravado" : p.estado === "falhou" ? "— falhou" : "— não gravado"}
@@ -573,6 +715,11 @@ function ResultadoGravacao({ passos, ok }: { passos: Passo[]; ok: boolean }) {
           </li>
         ))}
       </ol>
+      {ok && semGes.length > 0 && (
+        <p role="note" className="rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-100">
+          <strong>Ficaram sem GES:</strong> {semGes.join(", ")}. Elas aparecem em “O que falta” até você definir o grupo.
+        </p>
+      )}
     </div>
   );
 }

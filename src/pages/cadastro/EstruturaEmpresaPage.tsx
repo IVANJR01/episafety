@@ -56,7 +56,7 @@ export default function EstruturaEmpresaPage() {
         <div className="inline-flex rounded-lg bg-muted p-1" role="radiogroup" aria-label="Modo da tela">
           {(["simples", "avancado"] as const).map((m) => (
             <button key={m} type="button" role="radio" aria-checked={modo === m} onClick={() => trocar(m)}
-              className={cn("rounded-md px-3 py-1.5 text-sm font-medium transition",
+              className={cn("min-h-10 rounded-md px-3 py-1.5 text-sm font-medium transition",
                 modo === m ? "bg-background text-primary shadow-sm" : "text-muted-foreground hover:text-foreground")}>
               {m === "simples" ? "Modo simples" : "Modo avançado"}
             </button>
@@ -66,7 +66,7 @@ export default function EstruturaEmpresaPage() {
 
       {modo === "avancado"
         ? <EstruturaOcupacionalTab />
-        : <EstruturaSimples onAbrirAvancado={(aba) => trocar("avancado", aba)} />}
+        : <EstruturaSimples />}
     </div>
   );
 }

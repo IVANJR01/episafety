@@ -1,9 +1,9 @@
 import React, { useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { AlertTriangle, FileSpreadsheet, ListTree, Loader2, Plus, RefreshCw, Search, Wand2 } from "lucide-react";
+
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useEstruturaEmpresa } from "@/hooks/useEstruturaEmpresa";
 import { AlvoPendencia, filtrarArvore } from "@/lib/estruturaEmpresa";
 import { IndicadoresEstrutura } from "./IndicadoresEstrutura";
@@ -19,7 +19,7 @@ import { CadastroGuiado } from "./CadastroGuiado";
  * lado das pendências (o que falta). Editar abre um painel lateral; cadastrar
  * abre o cadastro guiado. Nenhuma aba para trocar.
  */
-export function EstruturaSimples({ onAbrirAvancado }: { onAbrirAvancado: (aba?: string) => void }) {
+export function EstruturaSimples() {
   const navigate = useNavigate();
   const estrutura = useEstruturaEmpresa();
   const { nucleo, dados, arvore, pendencias, indicadores } = estrutura;
@@ -28,7 +28,6 @@ export function EstruturaSimples({ onAbrirAvancado }: { onAbrirAvancado: (aba?: 
   const [abertos, setAbertos] = useState<Set<string> | true>(new Set());
   const [painel, setPainel] = useState<AlvoEdicao | null>(null);
   const [guiado, setGuiado] = useState<{ aberto: boolean; setorId: string | null }>({ aberto: false, setorId: null });
-  const [importar, setImportar] = useState(false);
   const pendenciasRef = useRef<HTMLDivElement>(null);
   const arvoreRef = useRef<HTMLDivElement>(null);
 
@@ -72,8 +71,10 @@ export function EstruturaSimples({ onAbrirAvancado }: { onAbrirAvancado: (aba?: 
       <div className="grid gap-3 sm:grid-cols-3">
         <AcaoPrincipal icone={Wand2} titulo="Montar estrutura" texto="Setor, funções e GES em um só cadastro guiado."
           destaque onClick={() => setGuiado({ aberto: true, setorId: null })} />
+        {/* Importação ainda não existe: o cartão aparece desativado, com "Em breve",
+            para ninguém achar que importou alguma coisa. */}
         <AcaoPrincipal icone={FileSpreadsheet} titulo="Importar planilha" texto="Várias funções de uma vez, a partir do Excel."
-          onClick={() => setImportar(true)} />
+          emBreve />
         <AcaoPrincipal icone={ListTree} titulo="Consultar estrutura completa" texto="Abrir todos os setores com suas funções e GES."
           onClick={() => { setBusca(""); setAbertos(true); rolar(arvoreRef); }} />
       </div>
@@ -99,7 +100,7 @@ export function EstruturaSimples({ onAbrirAvancado }: { onAbrirAvancado: (aba?: 
             abertos={busca.trim() ? true : abertos}
             onAlternar={alternar}
             onAbrir={(a) => setPainel(a.tipo === "setor" ? { tipo: "setor", id: a.id } : a)}
-            onAdicionarFuncoes={(setorId) => setGuiado({ aberto: true, setorId })}
+            onAdicionarFuncao={(setorId) => setPainel({ tipo: "funcao", setorId })}
           />
         </div>
 
@@ -118,32 +119,30 @@ export function EstruturaSimples({ onAbrirAvancado }: { onAbrirAvancado: (aba?: 
       <CadastroGuiado aberto={guiado.aberto} setorInicial={guiado.setorId} estrutura={estrutura}
         onFechar={() => setGuiado({ aberto: false, setorId: null })} />
 
-      {/* Importação com prévia é da Fase 3. Até lá, a tela diz isso — e
-          aponta o recurso que já existe, em vez de fingir que importou. */}
-      <Dialog open={importar} onOpenChange={setImportar}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Importar planilha</DialogTitle>
-            <DialogDescription>
-              A importação de Excel/CSV com modelo para baixar e prévia antes de gravar ainda não está pronta.
-            </DialogDescription>
-          </DialogHeader>
-          <p className="text-sm text-muted-foreground">
-            Hoje dá para colar uma lista de funções de uma vez no modo avançado, na aba Funções → “Colar em lote”.
-          </p>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setImportar(false)}>Fechar</Button>
-            <Button onClick={() => { setImportar(false); onAbrirAvancado("funcoes"); }}>Abrir “Colar em lote”</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }
 
-function AcaoPrincipal({ icone: Icone, titulo, texto, onClick, destaque }: {
-  icone: React.ElementType; titulo: string; texto: string; onClick: () => void; destaque?: boolean;
+function AcaoPrincipal({ icone: Icone, titulo, texto, onClick, destaque, emBreve }: {
+  icone: React.ElementType; titulo: string; texto: string; onClick?: () => void; destaque?: boolean; emBreve?: boolean;
 }) {
+  if (emBreve) {
+    return (
+      <button type="button" disabled aria-describedby="importar-em-breve"
+        className="flex cursor-not-allowed items-start gap-3 rounded-xl border border-dashed bg-muted/40 p-4 text-left opacity-80">
+        <Icone className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground" aria-hidden />
+        <span className="min-w-0">
+          <span className="flex flex-wrap items-center gap-2">
+            <span className="font-semibold text-muted-foreground">{titulo}</span>
+            <span id="importar-em-breve" className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground ring-1 ring-inset ring-border">
+              Em breve
+            </span>
+          </span>
+          <span className="block text-sm text-muted-foreground">{texto}</span>
+        </span>
+      </button>
+    );
+  }
   return (
     <button type="button" onClick={onClick}
       className={destaque

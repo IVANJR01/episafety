@@ -46,7 +46,7 @@ export function IndicadoresEstrutura({ indicadores, onVerPendencias }: {
             <div className={cn("mt-1 text-2xl font-bold tabular-nums", c.destaque ? "text-amber-700 dark:text-amber-400" : "text-foreground")}>
               {c.valor}
             </div>
-            {c.detalhe && <div className="mt-0.5 truncate text-xs text-muted-foreground">{c.detalhe}</div>}
+            {c.detalhe && <div className="mt-0.5 break-words text-xs text-muted-foreground">{c.detalhe}</div>}
           </>
         );
         const classe = cn(
