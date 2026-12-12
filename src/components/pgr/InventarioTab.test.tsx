@@ -426,6 +426,27 @@ describe("InventarioTab — agentes por GES", () => {
     expect(cod.closest("td")!.querySelector("button")!.getAttribute("aria-label")).toBe("Adicionar agente ao GES-01");
   });
 
+  it("setores seguidos com o mesmo ambiente mostram a descrição uma vez só", async () => {
+    const amb = "Ambiente fictício igual para todos";
+    tabelas = {
+      ...estruturaPcp,
+      ghe_ges: [{ id: "g01", codigo: "01", nome: "A", status: "ativo" }, { id: "g02", codigo: "02", nome: "B", status: "ativo" }],
+      pgr_inventario_itens: [
+        item({ id: "a", ghe_id: "g01", ges_id: "g01", setor: "ADMINISTRATIVO", descricao_ambiente: amb,
+          ghe: { id: "g01", codigo: "01", nome: "A" } }),
+        item({ id: "b", ghe_id: "g02", ges_id: "g02", setor: "COSTURA", descricao_ambiente: amb, perigo_descricao: "Agulha",
+          ghe: { id: "g02", codigo: "02", nome: "B" } }),
+      ],
+    };
+    montar();
+    await waitFor(() => expect(document.querySelectorAll("[data-ambiente]").length).toBeGreaterThan(0));
+    const celulas = document.querySelectorAll("[data-ambiente]");
+    expect(celulas).toHaveLength(1);
+    expect((celulas[0] as HTMLTableCellElement).rowSpan).toBe(2);
+    expect(screen.getByText("ADMINISTRATIVO")).toBeInTheDocument();
+    expect(screen.getByText("COSTURA")).toBeInTheDocument();
+  });
+
   it("'+ Agente' no resumo abre item novo já no GES", async () => {
     comItens();
     fireEvent.click(await screen.findByRole("button", { name: "Adicionar agente ao 02" }));

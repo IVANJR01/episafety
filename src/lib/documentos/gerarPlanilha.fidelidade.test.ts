@@ -18,6 +18,17 @@ const DADOS: DadosPlanilha = JSON.parse(
   fs.readFileSync(path.join(PACOTE, "exemplo/dados_exemplo.json"), "utf8"),
 );
 
+/*
+ * Diferença PROPOSITAL na coluna A (descrição do ambiente) do inventário,
+ * a partir da linha 6: o porte mescla setores seguidos com o mesmo ambiente
+ * numa célula só (pedido do cliente: o mesmo parágrafo repetido em cada
+ * setor poluía o documento). O resto da aba continua idêntico ao pacote.
+ */
+const ehAmbienteDoInventario = (endereco: string) => {
+  const m = /^A(\d+)(?::A\d+)?$/.exec(endereco);
+  return !!m && Number(m[1]) >= 6;
+};
+
 async function doExemplo(): Promise<AbaComparada[]> {
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.readFile(path.join(PACOTE, "exemplo/Inventario_Exemplo.xlsx"));
@@ -46,8 +57,10 @@ describe("planilha gerada x planilha do pacote", () => {
     const a = exemplo[i];
     const b = porte[i];
     /* Endereço a endereço, para a falha dizer QUAL célula divergiu. */
-    expect(Object.keys(b.celulas).sort()).toEqual(Object.keys(a.celulas).sort());
-    for (const endereco of Object.keys(a.celulas)) {
+    const fora = (e: string) => i === 0 && ehAmbienteDoInventario(e);
+    expect(Object.keys(b.celulas).filter((e) => !fora(e)).sort())
+      .toEqual(Object.keys(a.celulas).filter((e) => !fora(e)).sort());
+    for (const endereco of Object.keys(a.celulas).filter((e) => !fora(e))) {
       expect(b.celulas[endereco], `${a.nome}!${endereco}`).toEqual(a.celulas[endereco]);
     }
   }, 60_000);
@@ -56,7 +69,8 @@ describe("planilha gerada x planilha do pacote", () => {
     const [exemplo, porte] = await Promise.all([doExemplo(), doPorte()]);
     const a = exemplo[i];
     const b = porte[i];
-    expect(b.mescladas, `${a.nome}: mescladas`).toEqual(a.mescladas);
+    const semAmbiente = (l: string[]) => (i === 0 ? l.filter((e) => !ehAmbienteDoInventario(e)) : l);
+    expect(semAmbiente(b.mescladas), `${a.nome}: mescladas`).toEqual(semAmbiente(a.mescladas));
     /*
      * Única diferença PROPOSITAL: a coluna GES do inventário passou de 7 para
      * 9, para o código "GES-01" caber numa linha (pedido do cliente). Todas as
@@ -102,5 +116,26 @@ describe("coluna GES do inventário", () => {
     expect(cel.alignment?.wrapText).toBeFalsy();
     // A vizinha (Setor) continua quebrando linha normalmente.
     expect(ws.getCell(6, 2).alignment?.wrapText).toBe(true);
+  }, 60_000);
+});
+
+describe("descrição do ambiente no inventário", () => {
+  it("setores seguidos com o mesmo ambiente viram uma célula só na coluna A", async () => {
+    const amb = "Ambiente fictício único";
+    const dados: DadosPlanilha = {
+      ...DADOS,
+      inventario: ["ADM", "COSTURA", "LIMPEZA"].map((setor, k) => ({
+        ...(DADOS.inventario?.[0] ?? {}), ambiente: amb, setor, ghe: String(k + 1), funcao: `F${k}`,
+      })),
+    };
+    const buffer = await montarPlanilha(dados).xlsx.writeBuffer();
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(buffer);
+    const ws = wb.getWorksheet("INVENTÁRIO DE RISCOS")!;
+    expect(ws.getCell("A6").value).toBe(amb);
+    expect(ws.getCell("A8").isMerged).toBe(true);
+    expect(ws.getCell("A8").master.address).toBe("A6");
+    // O setor continua um por linha.
+    expect(ws.getCell("B7").master.address).toBe("B7");
   }, 60_000);
 });
