@@ -56,3 +56,18 @@ export function formatarCnae(v?: string | null): string {
   const d = s.replace(/\D/g, "");
   return d.length === 7 ? `${d.slice(0, 4)}-${d.slice(4, 5)}/${d.slice(5)}` : s;
 }
+
+/**
+ * Só as linhas da ficha que têm valor.
+ *
+ * A ficha de identificação saía com "—" em Nome Fantasia, CNAE secundário,
+ * endereço, bairro, cidade e CEP — campos que a empresa não tem (ou que o
+ * sistema nem pede). Linha vazia no documento parece descuido; sai só o que
+ * está preenchido. A Razão Social fica sempre, para a ficha nunca sumir.
+ */
+export function linhasPreenchidas(linhas: [string, string][]): [string, string][] {
+  return linhas.filter(([rotulo, valor], i) => {
+    const v = (valor ?? "").trim();
+    return (i === 0 && rotulo === "Razão Social") || (v !== "" && v !== "—" && v !== "-");
+  });
+}

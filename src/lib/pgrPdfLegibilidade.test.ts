@@ -290,5 +290,12 @@ describe("identificação da empresa", () => {
     expect(bruto).toContain("(1412-6/03) Tj");
     expect(bruto).toContain("(11.222.333/0001-44) Tj");
     expect(bruto).toContain("(03 \\(Três\\)) Tj");
+    // Campos sem dado não aparecem: nada de linha "Bairro: —".
+    expect(bruto).not.toContain("(Bairro) Tj");
+    expect(bruto).not.toContain("(Nome Fantasia) Tj");
+    expect(bruto).not.toContain("(CEP) Tj");
+    // E o que tem dado continua.
+    expect(bruto).toContain("(Cidade / UF) Tj");
+    expect(bruto).toContain("(Razão Social) Tj");
   }, 30_000);
 });

@@ -67,7 +67,10 @@ describe("a pré-visualização é o PDF", () => {
 
 describe("a identificação da empresa traz o que o Word traz", () => {
   it("todas as onze linhas, com os valores do cadastro", async () => {
-    const pdf = await render(CTX, { qrUrl: "https://x", pdfVersao: 1, comMarca: false });
+    /* Cadastro completo: com tudo preenchido, as onze linhas saem. Linha sem
+       dado é omitida (pedido do cliente) — por isso o nome fantasia entra aqui. */
+    const unidades = [{ ...(CTX.unidades as any[])[0], nome_fantasia: "TESTE" }];
+    const pdf = await render({ ...CTX, unidades } as never, { qrUrl: "https://x", pdfVersao: 1, comMarca: false });
     const texto = textoDo(pdf).join(" | ");
 
     for (const rotulo of [
