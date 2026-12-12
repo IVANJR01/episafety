@@ -16,6 +16,7 @@
  * A fidelidade é verificada por gerarPlanilha.fidelidade.test.ts, que roda o
  * script Python original e compara célula a célula, cor a cor, regra a regra.
  */
+import { LARGURA_GES_EXCEL } from "@/lib/codigoGesNumaLinha";
 import ExcelJS from "exceljs";
 
 const NAVY = "0F2A44";
@@ -153,7 +154,8 @@ function inventario(wb: ExcelJS.Workbook, dados: LinhaInventario[] | undefined, 
   ["PROBABILIDADE", "SEVERIDADE", "NÍVEL (P x S)", "CLASSIFICAÇÃO DO RISCO"].forEach((h, i) =>
     cab(ws, 4, 17 + i, h, { r2: 5 }));
 
-  const larg = [34, 14, 7, 26, 32, 13, 22, 22, 30, 11, 11, 13, 16, 34, 16, 13, 9, 9, 9, 15];
+  // GES de 7 para 9: com 7 o código "GES-01" quebrava em duas linhas.
+  const larg = [34, 14, LARGURA_GES_EXCEL, 26, 32, 13, 22, 22, 30, 11, 11, 13, 16, 34, 16, 13, 9, 9, 9, 15];
   larg.forEach((w, i) => largura(ws, i + 1, w));
   ws.getRow(4).height = 22;
   ws.getRow(5).height = 36;
@@ -180,7 +182,11 @@ function inventario(wb: ExcelJS.Workbook, dados: LinhaInventario[] | undefined, 
       cel.value = (v === undefined || v === null || v === "" ? null : v) as ExcelJS.CellValue;
       cel.border = BORDA;
       cel.font = { size: 9 };
-      cel.alignment = [2, 3, 6, 10, 11, 12, 17, 18].includes(i + 1) ? CENTRO : ESQ;
+      // GES (coluna 3) centralizado e SEM quebra de linha: o código é curto
+      // e tem de sair inteiro.
+      cel.alignment = i + 1 === 3
+        ? { ...CENTRO, wrapText: false }
+        : [2, 6, 10, 11, 12, 17, 18].includes(i + 1) ? CENTRO : ESQ;
     });
     /*
      * Nível e classificação são FÓRMULA, não valor gravado.
