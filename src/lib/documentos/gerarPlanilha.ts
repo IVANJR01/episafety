@@ -16,7 +16,7 @@
  * A fidelidade é verificada por gerarPlanilha.fidelidade.test.ts, que roda o
  * script Python original e compara célula a célula, cor a cor, regra a regra.
  */
-import { LARGURA_GES_EXCEL } from "@/lib/codigoGesNumaLinha";
+import { LARGURA_GES_EXCEL, numeroDoGes } from "@/lib/codigoGesNumaLinha";
 import ExcelJS from "exceljs";
 
 const NAVY = "0F2A44";
@@ -170,7 +170,9 @@ function inventario(wb: ExcelJS.Workbook, dados: LinhaInventario[] | undefined, 
     const r = r0 + k;
     CHAVES_INV.forEach((ch, i) => {
       const cel = ws.getCell(r, i + 1);
-      const v = (reg as Record<string, unknown>)[ch];
+      const bruto = (reg as Record<string, unknown>)[ch];
+      // GES sai só com o número (01, 02…): o cabeçalho da coluna já diz GES.
+      const v = ch === "ghe" && typeof bruto === "string" ? numeroDoGes(bruto) : bruto;
       /*
        * Vazio é célula VAZIA, não a string "".
        *
@@ -294,7 +296,7 @@ function plano(wb: ExcelJS.Workbook, dados: LinhaPlano[] | undefined, emp: Recor
   linhas.forEach((a, k) => {
     const r = r0 + k;
     const vals: (string | number)[] = [
-      a.setor ?? "", a.ghe ?? "", a.oque ?? "", a.porque ?? "", a.como ?? "",
+      a.setor ?? "", numeroDoGes(a.ghe), a.oque ?? "", a.porque ?? "", a.como ?? "",
       a.onde ?? "", a.quanto ?? "", a.prioridade ?? "",
       ...MESES.map((m) => ((a.meses ?? []).includes(m) ? "X" : "")),
       a.responsavel ?? "", a.status ?? "", a.afericao ?? "",

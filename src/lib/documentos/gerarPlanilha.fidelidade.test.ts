@@ -77,6 +77,19 @@ describe("planilha gerada x planilha do pacote", () => {
 });
 
 describe("coluna GES do inventário", () => {
+  it("mostra só o número do GES (01), no inventário e no plano de ação", async () => {
+    const dados: DadosPlanilha = {
+      ...DADOS,
+      inventario: [{ ...(DADOS.inventario?.[0] ?? {}), ghe: "GES-01" }],
+      plano: [{ ...(DADOS.plano?.[0] ?? {}), ghe: "GES-02" }],
+    };
+    const buffer = await montarPlanilha(dados).xlsx.writeBuffer();
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(buffer);
+    expect(wb.getWorksheet("INVENTÁRIO DE RISCOS")!.getCell(6, 3).value).toBe("01");
+    expect(wb.getWorksheet("PLANO DE AÇÃO 5W2H")!.getCell(6, 2).value).toBe("02");
+  }, 60_000);
+
   it("cabe o código numa linha: largura 9, centralizado e sem quebra", async () => {
     const buffer = await montarPlanilha(DADOS).xlsx.writeBuffer();
     const wb = new ExcelJS.Workbook();
