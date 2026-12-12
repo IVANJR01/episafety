@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { empresaComDadosDoPgr, formatarCnae, formatarCnpj } from "./identificacaoDoPgr";
+import { empresaComDadosDoPgr, formatarCnae, formatarCnpj, linhasPreenchidas } from "./identificacaoDoPgr";
 
 /** Dados fictícios. */
 const cadastro = { id: "e1", nome: "EMPRESA FICTÍCIA LTDA", cnpj: "11222333000144", cnae_principal: null, grau_risco: 2 };
@@ -45,5 +45,19 @@ describe("formatação", () => {
     expect(formatarCnae("1412603")).toBe("1412-6/03");
     expect(formatarCnae("1412-6/03")).toBe("1412-6/03");
     expect(formatarCnae("abc")).toBe("abc");
+  });
+});
+
+describe("linhasPreenchidas", () => {
+  it("tira as linhas vazias ou com traço e mantém a ordem", () => {
+    expect(linhasPreenchidas([
+      ["Razão Social", "EMPRESA FICTÍCIA"], ["Nome Fantasia", ""], ["CNPJ", "11.222.333/0001-44"],
+      ["Bairro", "  "], ["CEP", "—"], ["Telefone", "(00) 0000-0000"],
+    ])).toEqual([
+      ["Razão Social", "EMPRESA FICTÍCIA"], ["CNPJ", "11.222.333/0001-44"], ["Telefone", "(00) 0000-0000"],
+    ]);
+  });
+  it("a Razão Social fica mesmo vazia, para a ficha não sumir", () => {
+    expect(linhasPreenchidas([["Razão Social", ""], ["CNPJ", ""]])).toEqual([["Razão Social", ""]]);
   });
 });

@@ -1,7 +1,7 @@
 // PGR Parte 5 — PDF técnico interno + assinatura visual + QR Code
 // Storage: Supabase Storage privado (default) ou Google Drive BYOK (opcional).
 // Banco recebe apenas hash SHA-256 + bucket/path + tamanho — nunca o binário.
-import { empresaComDadosDoPgr, formatarCnae, formatarCnpj } from "./identificacaoDoPgr";
+import { empresaComDadosDoPgr, formatarCnae, formatarCnpj, linhasPreenchidas } from "./identificacaoDoPgr";
 import { LARGURA_GES_PDF_MM, fonteQueCabe, numeroDoGes } from "./codigoGesNumaLinha";
 import jsPDF from "jspdf";
 import { supabase } from "@/integrations/supabase/client";
@@ -541,7 +541,7 @@ export async function render(ctx: PgrPdfContext, opts: { qrUrl: string; pdfVersa
     ? principal.cnae_secundario.filter(Boolean).join("; ")
     : (principal?.cnae_secundario || "");
 
-  tabelaFicha(b, [
+  tabelaFicha(b, linhasPreenchidas([
     ["Razão Social", principal?.nome || ctx.empresaNome || ""],
     ["Nome Fantasia", principal?.nome_fantasia || ""],
     ["CNPJ", formatarCnpj(principal?.cnpj || ctx.empresaCnpj || "")],
@@ -553,24 +553,24 @@ export async function render(ctx: PgrPdfContext, opts: { qrUrl: string; pdfVersa
     ["Cidade / UF", [principal?.cidade, principal?.uf].filter(Boolean).join(" – ")],
     ["CEP", principal?.cep || ""],
     ["Telefone", principal?.telefone || ""],
-  ]);
+  ]));
 
   /* As filiais, quando existem, seguem na mesma ficha, uma por bloco. */
   unidades.slice(1).forEach((u: any) => {
     sub(b, `Filial: ${u.nome_fantasia || u.nome}`);
-    tabelaFicha(b, [
+    tabelaFicha(b, linhasPreenchidas([
       ["Razão Social", u.nome || ""],
-      ["CNPJ", u.cnpj || ""],
+      ["CNPJ", formatarCnpj(u.cnpj)],
       ["Endereço", enderecoDe(u)],
       ["Cidade / UF", [u.cidade, u.uf].filter(Boolean).join(" – ")],
-    ]);
+    ]));
   });
 
   title(b, "Responsável Técnico");
   const respTecnico = (ctx.responsaveis || []).find(
     (r: any) => r.papel === "responsavel_tecnico" || r.papel === "elaborador",
   ) as any;
-  tabelaFicha(b, [
+  tabelaFicha(b, linhasPreenchidas([
     ["Nome", respTecnico?.nome || pgr.resp_tec_nome || ""],
     ["Formação / Especialidade", respTecnico?.profissao || ""],
     [
@@ -578,7 +578,7 @@ export async function render(ctx: PgrPdfContext, opts: { qrUrl: string; pdfVersa
       [respTecnico?.registro_profissional, respTecnico?.uf_registro].filter(Boolean).join("/")
         || pgr.resp_tec_registro || "",
     ],
-  ]);
+  ]));
 
   /*
    * ── O corpo do documento vem de docsSst.ts ───────────────────────────────
