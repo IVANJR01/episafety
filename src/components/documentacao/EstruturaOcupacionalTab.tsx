@@ -17,6 +17,9 @@ import { EnderecoEstruturado, formatarEndereco } from "@/types/sst";
 import { mensagemErro } from "@/lib/erroSupabase";
 import { caracteristicasAmbiente, ordenarPorCodigoGes } from "@/lib/sstEstrutura";
 import { exportarFuncoes } from "@/lib/exportarFuncoes";
+import {
+  SEM_GES, gesAtuaisDaFuncao, gesParaVincular, mensagemDeGravacao, opcoesDeGes, resumoDoLote,
+} from "@/lib/estruturaAvancada";
 import { GesFormDialog } from "./GesFormDialog";
 import { GesExposicoesTab } from "./GesExposicoesTab";
 import { Building2, LayoutGrid, Workflow, Briefcase, Layers, ClipboardPaste, Plus, Edit2, Loader2, Trash2, AlertTriangle, Users, Download, Sparkles, FolderOpen, ChevronLeft, ChevronRight, ListTree, AlertCircle } from "lucide-react";
@@ -239,7 +242,9 @@ export function EstruturaOcupacionalTab({ only, abaInicial }: EstruturaProps = {
     activeFuncionarios,
     contagemTrabalhadoresPorSetor,
     contagemTrabalhadoresPorGes,
-  } = useNucleoMestreSst();
+    // Só grava quando o banco aceita: sem isto, uma recusa do banco ou queda
+    // de conexão terminava no cache do navegador e a tela dizia "salvo".
+  } = useNucleoMestreSst({ exigirPersistencia: true });
 
   const { toast } = useToast();
 
@@ -292,6 +297,10 @@ export function EstruturaOcupacionalTab({ only, abaInicial }: EstruturaProps = {
   const [loteTexto, setLoteTexto] = useState("");
   const [loteSetor, setLoteSetor] = useState("");
   const [loteSalvando, setLoteSalvando] = useState(false);
+  // GES das funções do lote: só entra em GES se a pessoa escolher um.
+  const [loteGes, setLoteGes] = useState<string>(SEM_GES);
+  // GES escolhido no formulário de uma função (mesma regra).
+  const [gesDaFuncao, setGesDaFuncao] = useState<string>(SEM_GES);
 
   const normalizar = (v: string) => (v || "").normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
@@ -367,10 +376,21 @@ export function EstruturaOcupacionalTab({ only, abaInicial }: EstruturaProps = {
 
   const loteNovas = loteLinhas.filter((l) => !l.repetida);
 
+  /**
+   * Grava as funções do lote, uma por vez.
+   *
+   * Antes, toda função do lote entrava sozinha no GES do setor. Agora só
+   * entra no GES que a pessoa escolheu no próprio formulário ("Não incluir
+   * agora" é o padrão). Se a gravação parar no meio, a mensagem diz quantas
+   * chegaram ao banco — as já gravadas são puladas na nova tentativa.
+   */
   const salvarLote = async () => {
     setLoteSalvando(true);
+    const total = loteNovas.length;
+    const setorNome = setores.find((st) => st.id === loteSetor)?.nome;
+    let gravadas = 0;
+    const semGes: string[] = [];
     try {
-      const vinculoSetor = (gheSetores as any[]).find((v) => v.setor_id === loteSetor);
       for (const linha of loteNovas) {
         const salva: any = await saveFuncao({
           nome: linha.nome,
@@ -378,29 +398,31 @@ export function EstruturaOcupacionalTab({ only, abaInicial }: EstruturaProps = {
           descricao_atividades: linha.descricao || null,
           _silencioso: true,
         } as any);
-        // Mesma regra do cadastro avulso: entra no GES do setor.
-        if (vinculoSetor?.ghe_id) {
-          await vincularGesFuncao({
-            ges_id: vinculoSetor.ghe_id,
-            funcao_id: salva.id,
-            nome_funcao: linha.nome,
-            setor_nome: setores.find((st) => st.id === loteSetor)?.nome,
-          });
+        gravadas += 1;
+        const gesId = gesParaVincular(loteGes, salva?.id, gheFuncoes);
+        if (gesId) {
+          try {
+            await vincularGesFuncao({
+              ges_id: gesId,
+              funcao_id: salva.id,
+              nome_funcao: linha.nome,
+              setor_nome: setorNome,
+            });
+          } catch (errGes) {
+            console.error(errGes);
+            semGes.push(linha.nome);
+          }
         }
       }
-      toast({
-        title: "Funções cadastradas",
-        description: `${loteNovas.length} função(ões) adicionada(s).`,
-      });
+      const r = resumoDoLote({ total, gravadas, semGes });
+      toast({ title: r.titulo, description: r.descricao, variant: r.erro ? "destructive" : undefined });
       setLoteTexto("");
+      setLoteGes(SEM_GES);
       setLoteAberto(false);
     } catch (err) {
       console.error(err);
-      toast({
-        title: "Erro ao cadastrar em lote",
-        description: mensagemErro(err, "função"),
-        variant: "destructive",
-      });
+      const r = resumoDoLote({ total, gravadas, semGes, erro: err });
+      toast({ title: r.titulo, description: r.descricao, variant: "destructive" });
     } finally {
       setLoteSalvando(false);
     }
@@ -437,6 +459,7 @@ export function EstruturaOcupacionalTab({ only, abaInicial }: EstruturaProps = {
     } else {
       setFormData(item || {});
     }
+    setGesDaFuncao(SEM_GES);
     setErroSalvar("");
     setOpenModal(true);
   };
@@ -478,41 +501,56 @@ export function EstruturaOcupacionalTab({ only, abaInicial }: EstruturaProps = {
         // do PGR e o Núcleo Mestre já leem essa estrutura (mudar isso exigiria
         // migrar dado de empresas que já têm PGR gerado).
         const ambienteSalvo = await saveAmbiente({
-          id: formData.ambiente_id || undefined,
+          id: dados.ambiente_id || undefined,
           nome: formData.nome,
           tipo_ambiente: formData.tipo_ambiente || "interno",
           pe_direito: formData.pe_direito || null,
           descricao: formData.descricao || null,
         } as any);
-        await saveSetor({
-          id: formData.id,
-          nome: formData.nome,
-          ambiente_id: (ambienteSalvo as any).id,
+        // Guarda o id do ambiente já gravado: se o setor falhar e a pessoa
+        // clicar em Salvar de novo, o mesmo ambiente é atualizado em vez de
+        // nascer um segundo.
+        dados = { ...dados, ambiente_id: ambienteSalvo.id };
+        setFormData(dados);
+        const setorSalvo = await saveSetor({
+          id: dados.id,
+          nome: dados.nome,
+          ambiente_id: ambienteSalvo.id,
         } as any);
+        dados = { ...dados, id: setorSalvo?.id ?? dados.id };
+        setFormData(dados);
         // Regra Arquitetural: Setor NÃO cria GES automaticamente.
         // O setor é salvo de forma independente. O GES é criado conscientemente dentro do Setor.
       }
       if (modalType === "processo") await saveProcesso(dados);
       if (modalType === "funcao") {
         const funcaoSalva = await saveFuncao(dados);
-        // A função entra no GES do seu setor. É `ghe_funcoes` que o "Quadro
-        // sinóptico de EPIs" do PDF lê — sem este vínculo, o GES criado junto
-        // com o Setor apareceria no documento sem ninguém dentro.
-        // Só entra no GES do setor quem ainda não está em grupo nenhum. Um
-        // setor pode ter mais de um GES — no PCP, os administrativos e o
-        // Ajudante de Confecção têm exposições diferentes — e reatribuir aqui
-        // desfaria essa separação a cada vez que a função fosse editada.
-        const jaEmAlgumGes = (gheFuncoes as any[]).some(
-          (v) => v.funcao_id === (funcaoSalva as any).id,
-        );
-        const vinculoSetor = (gheSetores as any[]).find((v) => v.setor_id === dados.setor_id);
-        if (!jaEmAlgumGes && vinculoSetor?.ghe_id) {
-          await vincularGesFuncao({
-            ges_id: vinculoSetor.ghe_id,
-            funcao_id: (funcaoSalva as any).id,
-            nome_funcao: dados.nome,
-            setor_nome: setores.find((st) => st.id === dados.setor_id)?.nome,
-          });
+        // A partir daqui a função existe no banco. Se o passo do GES falhar e
+        // a pessoa salvar de novo, atualiza esta mesma função (não cria outra).
+        dados = { ...dados, id: funcaoSalva?.id ?? dados.id };
+        setFormData(dados);
+        // A função só entra no GES que a pessoa escolheu. Antes, entrava
+        // sozinha no GES do setor — mas um setor pode ter mais de um GES (no
+        // PCP, os administrativos e o Ajudante de Confecção têm exposições
+        // diferentes), e quem decide o grupo é o responsável técnico.
+        const gesId = gesParaVincular(gesDaFuncao, dados.id, gheFuncoes);
+        if (gesId) {
+          try {
+            await vincularGesFuncao({
+              ges_id: gesId,
+              funcao_id: dados.id,
+              nome_funcao: dados.nome,
+              setor_nome: setores.find((st) => st.id === dados.setor_id)?.nome,
+            });
+          } catch (errGes) {
+            console.error(errGes);
+            setErroSalvar(
+              "A função foi gravada, mas não entrou no GES escolhido: "
+              + `${mensagemDeGravacao(errGes, "o vínculo com o GES")} `
+              + "Clique em Salvar para tentar incluir de novo.",
+            );
+            return;
+          }
         }
       }
       setOpenModal(false);
@@ -521,7 +559,7 @@ export function EstruturaOcupacionalTab({ only, abaInicial }: EstruturaProps = {
       // clicar em "Salvar" parecia não fazer efeito nenhum. A mensagem agora
       // aparece dentro do próprio formulário, onde a pessoa está olhando.
       console.error(err);
-      setErroSalvar(mensagemErro(err, ROTULO_MODAL[modalType]));
+      setErroSalvar(mensagemDeGravacao(err, ROTULO_MODAL[modalType]));
     } finally {
       setSalvando(false);
     }
@@ -636,6 +674,8 @@ export function EstruturaOcupacionalTab({ only, abaInicial }: EstruturaProps = {
   };
 
   const handleDelete = async () => {
+    // As exclusões agora conferem o retorno do banco (ver useNucleoMestreSst):
+    // se nada foi removido, o aviso de erro aparece e a lista não muda.
     try {
       if (deleteConfirm.type === "estabelecimento") await deleteEstabelecimento(deleteConfirm.id);
       if (deleteConfirm.type === "ambiente") await deleteAmbiente(deleteConfirm.id);
@@ -1196,7 +1236,7 @@ export function EstruturaOcupacionalTab({ only, abaInicial }: EstruturaProps = {
             <div>
               <Label>Setor de todas elas</Label>
               <Select value={loteSetor} onValueChange={setLoteSetor}>
-                <SelectTrigger><SelectValue placeholder="Selecione o setor..." /></SelectTrigger>
+                <SelectTrigger aria-label="Setor de todas elas"><SelectValue placeholder="Selecione o setor..." /></SelectTrigger>
                 <SelectContent>
                   {setores.map((s) => (
                     <SelectItem key={s.id} value={s.id}>{s.nome}</SelectItem>
@@ -1204,6 +1244,15 @@ export function EstruturaOcupacionalTab({ only, abaInicial }: EstruturaProps = {
                 </SelectContent>
               </Select>
             </div>
+
+            <CampoGes
+              id="lote-ges"
+              rotulo="Incluir as novas funções em um GES (opcional)"
+              valor={loteGes}
+              onChange={setLoteGes}
+              opcoes={opcoesDeGes(gesList, gheSetores, loteSetor)}
+              jaEsta={[]}
+            />
 
             <div>
               <Label>Funções</Label>
@@ -1571,7 +1620,7 @@ export function EstruturaOcupacionalTab({ only, abaInicial }: EstruturaProps = {
                     value={formData.setor_id || ""}
                     onValueChange={(val) => setFormData({ ...formData, setor_id: val })}
                   >
-                    <SelectTrigger><SelectValue placeholder="Selecione o setor..." /></SelectTrigger>
+                    <SelectTrigger aria-label="Setor Principal"><SelectValue placeholder="Selecione o setor..." /></SelectTrigger>
                     <SelectContent>
                       {setores.map((s) => (
                         <SelectItem key={s.id} value={s.id}>{s.nome}</SelectItem>
@@ -1579,6 +1628,15 @@ export function EstruturaOcupacionalTab({ only, abaInicial }: EstruturaProps = {
                     </SelectContent>
                   </Select>
                 </div>
+
+                <CampoGes
+                  id="funcao-ges"
+                  rotulo="Incluir em um GES (opcional)"
+                  valor={gesDaFuncao}
+                  onChange={setGesDaFuncao}
+                  opcoes={opcoesDeGes(gesList, gheSetores, formData.setor_id)}
+                  jaEsta={gesAtuaisDaFuncao(formData.id, gheFuncoes)}
+                />
 
                 {/* Sem CBO, nº de trabalhadores, jornada e treinamentos
                     obrigatórios: alimentavam só a linha de detalhe abaixo de
@@ -1619,6 +1677,46 @@ export function EstruturaOcupacionalTab({ only, abaInicial }: EstruturaProps = {
         setorId={formGes.setorId}
         onOpenChange={(aberto) => setFormGes((f) => ({ ...f, aberto }))}
       />
+    </div>
+  );
+}
+
+/**
+ * Campo "Incluir em um GES". Nada vem escolhido: o padrão é "Não incluir
+ * agora". Os GES ligados ao setor aparecem primeiro e marcados, só como
+ * indicação. Tirar ou mover a função de GES continua no formulário do GES.
+ */
+function CampoGes({ id, rotulo, valor, onChange, opcoes, jaEsta }: {
+  id: string;
+  rotulo: string;
+  valor: string;
+  onChange: (v: string) => void;
+  opcoes: { id: string; rotulo: string; doSetor: boolean }[];
+  jaEsta: string[];
+}) {
+  const nomesAtuais = opcoes.filter((o) => jaEsta.includes(o.id)).map((o) => o.rotulo);
+  return (
+    <div className="space-y-1">
+      <Label htmlFor={id}>{rotulo}</Label>
+      {nomesAtuais.length > 0 && (
+        <p className="text-xs text-muted-foreground">Já está em: {nomesAtuais.join(", ")}</p>
+      )}
+      <Select value={valor} onValueChange={onChange}>
+        <SelectTrigger id={id} aria-label={rotulo}><SelectValue /></SelectTrigger>
+        <SelectContent>
+          <SelectItem value={SEM_GES}>
+            {nomesAtuais.length ? "Não mudar o GES" : "Não incluir agora"}
+          </SelectItem>
+          {opcoes.map((o) => (
+            <SelectItem key={o.id} value={o.id} disabled={jaEsta.includes(o.id)}>
+              {o.rotulo}{o.doSetor ? " — ligado a este setor" : ""}{jaEsta.includes(o.id) ? " (já está)" : ""}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      <p className="text-xs text-muted-foreground">
+        A função só entra em um GES se você escolher aqui. Para tirar ou mudar de GES, use o formulário do GES.
+      </p>
     </div>
   );
 }

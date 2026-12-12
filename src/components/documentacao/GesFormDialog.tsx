@@ -34,7 +34,10 @@ export function GesFormDialog({
   const {
     gesList, funcoes, setores, gheFuncoes,
     saveGes, vincularGesSetor, definirFuncoesDoGes,
-  } = useNucleoMestreSst();
+    // O GES só conta como salvo se o banco aceitou (sem cair no cache do
+    // navegador): logo em seguida ele recebe setor e funções, que exigem o
+    // GES gravado de verdade.
+  } = useNucleoMestreSst({ exigirPersistencia: true });
   const { toast } = useToast();
 
   const [id, setId] = useState<string | undefined>();

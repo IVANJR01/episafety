@@ -7,6 +7,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { getCachedData, setCachedData } from "@/lib/offlineStorage";
 import { mensagemErro } from "@/lib/erroSupabase";
 import { unirPorId, unirPorIdENome } from "@/lib/unirCadastros";
+import { conferirExclusao, type EtapaExclusao } from "@/lib/estruturaAvancada";
 import {
   SstEstabelecimento,
   SstAmbiente,
@@ -64,7 +65,7 @@ function mapEstabelecimentoParaEmpresaConfig(activeEmpresaId: string) {
   };
 }
 
-async function resilientSaveItem<T extends { id?: string }>(
+export async function resilientSaveItem<T extends { id?: string }>(
   tableName: string,
   legacyTableName: string | null,
   item: Partial<T>,
@@ -177,10 +178,38 @@ async function resilientSaveItem<T extends { id?: string }>(
   return payload as T;
 }
 
+/**
+ * Apaga pelo id e devolve quantas linhas o banco confirmou ter apagado.
+ * `.select("id")` faz o PostgREST devolver as linhas apagadas: zero linhas
+ * sem erro quer dizer que a regra de acesso escondeu o registro (ou que ele
+ * não existe nesta tabela).
+ */
+async function apagarComConferencia(tabela: string, id: string): Promise<EtapaExclusao> {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- nome de tabela dinâmico
+    const { data, error } = await (supabase.from as any)(tabela).delete().eq("id", id).select("id");
+    return { tabela, error: error ?? null, linhas: Array.isArray(data) ? data.length : 0 };
+  } catch (e) {
+    return { tabela, error: { message: e instanceof Error ? e.message : String(e) }, linhas: 0 };
+  }
+}
+
 /** Une duas listas de mesmo formato por `id`, priorizando o registro da fonte primária em caso de conflito. */
 const unionById = unirPorId;
 
-export function useNucleoMestreSst() {
+/**
+ * `exigirPersistencia`: quando true, as gravações de estabelecimento,
+ * ambiente, setor, processo, função e GES só dão sucesso se o BANCO aceitou.
+ * Sem isso, uma recusa do banco (ou queda de conexão) terminava só no cache
+ * do navegador e a tela dizia "salvo" — o dado sumia na próxima atualização e
+ * nunca chegava ao PGR/PCMSO. A tela antiga do Modo avançado liga esta opção.
+ * As demais telas continuam como estavam até serem revisadas uma a uma (o
+ * levantamento de campo, por exemplo, pode depender do modo sem internet).
+ */
+export type OpcoesNucleoMestre = { exigirPersistencia?: boolean };
+
+export function useNucleoMestreSst(opcoes: OpcoesNucleoMestre = {}) {
+  const exigirBanco = opcoes.exigirPersistencia === true;
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const { empresaId: authEmpresaId, empresasIds, isSuperAdmin } = useAuth();
@@ -418,6 +447,7 @@ export function useNucleoMestreSst() {
         activeEmpresaId,
         mapEstabelecimentoParaEmpresaConfig(activeEmpresaId),
         ehProprio,
+        exigirBanco,
       );
     },
     onSuccess: () => {
@@ -434,7 +464,7 @@ export function useNucleoMestreSst() {
   const saveAmbienteMutation = useMutation({
     mutationFn: async (ambiente: Partial<SstAmbiente>) => {
       if (!activeEmpresaId) throw new Error("Nenhuma empresa ativa selecionada.");
-      return resilientSaveItem("sst_ambientes", null, ambiente, activeEmpresaId);
+      return resilientSaveItem("sst_ambientes", null, ambiente, activeEmpresaId, undefined, false, exigirBanco);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["supabase", "sst_ambientes"] });
@@ -449,7 +479,7 @@ export function useNucleoMestreSst() {
   const saveSetorMutation = useMutation({
     mutationFn: async (setor: Partial<SstSetor>) => {
       if (!activeEmpresaId) throw new Error("Nenhuma empresa ativa selecionada.");
-      return resilientSaveItem("sst_setores", "aso_setores", setor, activeEmpresaId);
+      return resilientSaveItem("sst_setores", "aso_setores", setor, activeEmpresaId, undefined, false, exigirBanco);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["supabase", "sst_setores"] });
@@ -464,7 +494,7 @@ export function useNucleoMestreSst() {
   const saveProcessoMutation = useMutation({
     mutationFn: async (processo: Partial<SstProcesso>) => {
       if (!activeEmpresaId) throw new Error("Nenhuma empresa ativa selecionada.");
-      return resilientSaveItem("sst_processos", null, processo, activeEmpresaId);
+      return resilientSaveItem("sst_processos", null, processo, activeEmpresaId, undefined, false, exigirBanco);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["supabase", "sst_processos"] });
@@ -481,7 +511,7 @@ export function useNucleoMestreSst() {
     // e daria uma pilha de toasts idênticos — lá o aviso é um só, no fim.
     mutationFn: async ({ _silencioso, ...funcao }: Partial<SstFuncao> & { _silencioso?: boolean }) => {
       if (!activeEmpresaId) throw new Error("Nenhuma empresa ativa selecionada.");
-      return resilientSaveItem("sst_funcoes", "aso_funcoes", funcao, activeEmpresaId);
+      return resilientSaveItem("sst_funcoes", "aso_funcoes", funcao, activeEmpresaId, undefined, false, exigirBanco);
     },
     onSuccess: (_data, variaveis) => {
       queryClient.invalidateQueries({ queryKey: ["supabase", "sst_funcoes"] });
@@ -523,6 +553,7 @@ export function useNucleoMestreSst() {
         // Sempre espelha em ghe_ges: o módulo ASO/RH (funcionarios.ghe_id -> ghe_ges)
         // precisa enxergar imediatamente todo GES criado/editado aqui no Inventário.
         true,
+        exigirBanco,
       );
     },
     onSuccess: (_data, variaveis) => {
@@ -565,12 +596,12 @@ export function useNucleoMestreSst() {
   });
 
   /**
-   * Liga uma Função ao GES do seu Setor (tabela ghe_funcoes).
+   * Liga uma Função a um GES (tabela ghe_funcoes).
    *
-   * Sem isto, o GES criado junto com o Setor nasceria sem função nenhuma — e é
-   * `ghe_funcoes` que o "Quadro sinóptico de EPIs" do PDF do PGR lê para dizer
-   * quem usa cada equipamento. O vínculo é gravado ao salvar a Função (e não só
-   * ao salvar o Setor) porque as funções entram depois, uma a uma.
+   * É `ghe_funcoes` que o "Quadro sinóptico de EPIs" do PDF do PGR lê para
+   * dizer quem usa cada equipamento. Quem chama decide o GES: a tela antiga
+   * só liga a função ao GES que a pessoa escolheu — nunca ao GES do setor por
+   * conta própria. Não tira a função de outro GES.
    */
   const vincularGesFuncaoMutation = useMutation({
     mutationFn: async (
@@ -723,10 +754,14 @@ export function useNucleoMestreSst() {
   const deleteEstabelecimentoMutation = useMutation({
     mutationFn: async (id: string) => {
       const ehProprio = estabelecimentos.find((e) => e.id === id)?.tipo === "proprio";
-      await supabase.from("sst_estabelecimentos").delete().eq("id", id);
-      if (ehProprio) {
-        await supabase.from("empresa_config").delete().eq("id", id);
+      // Lê o erro de cada etapa: antes, se a primeira falhasse, a segunda
+      // (empresa_config) era tentada mesmo assim e a tela dizia "removido".
+      const etapas: EtapaExclusao[] = [];
+      etapas.push(await apagarComConferencia("sst_estabelecimentos", id));
+      if (ehProprio && !etapas[0].error) {
+        etapas.push(await apagarComConferencia("empresa_config", id));
       }
+      conferirExclusao(etapas, "o estabelecimento");
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["supabase", "sst_estabelecimentos"] });
@@ -740,7 +775,7 @@ export function useNucleoMestreSst() {
 
   const deleteAmbienteMutation = useMutation({
     mutationFn: async (id: string) => {
-      await supabase.from("sst_ambientes").delete().eq("id", id);
+      conferirExclusao([await apagarComConferencia("sst_ambientes", id)], "o ambiente");
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["supabase", "sst_ambientes"] });
@@ -753,8 +788,11 @@ export function useNucleoMestreSst() {
 
   const deleteSetorMutation = useMutation({
     mutationFn: async (id: string) => {
-      await supabase.from("sst_setores").delete().eq("id", id);
-      await supabase.from("aso_setores").delete().eq("id", id);
+      // O setor pode existir só na tabela nova, só na antiga (aso_setores, mesmo
+      // id) ou nas duas. Basta uma ter apagado; qualquer erro interrompe.
+      const etapas: EtapaExclusao[] = [await apagarComConferencia("sst_setores", id)];
+      if (!etapas[0].error) etapas.push(await apagarComConferencia("aso_setores", id));
+      conferirExclusao(etapas, "o setor");
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["supabase", "sst_setores"] });
@@ -767,7 +805,7 @@ export function useNucleoMestreSst() {
 
   const deleteProcessoMutation = useMutation({
     mutationFn: async (id: string) => {
-      await supabase.from("sst_processos").delete().eq("id", id);
+      conferirExclusao([await apagarComConferencia("sst_processos", id)], "o processo");
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["supabase", "sst_processos"] });
@@ -780,8 +818,9 @@ export function useNucleoMestreSst() {
 
   const deleteFuncaoMutation = useMutation({
     mutationFn: async (id: string) => {
-      await supabase.from("sst_funcoes").delete().eq("id", id);
-      await supabase.from("aso_funcoes").delete().eq("id", id);
+      const etapas: EtapaExclusao[] = [await apagarComConferencia("sst_funcoes", id)];
+      if (!etapas[0].error) etapas.push(await apagarComConferencia("aso_funcoes", id));
+      conferirExclusao(etapas, "a função");
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["supabase", "sst_funcoes"] });
