@@ -64,12 +64,12 @@ export async function buscarFontesDoPgr(
   const [empresa, pgr, responsaveis, inventario, acoes, revisoes, ges] = await Promise.all([
     (supabase.from as any)("empresa_config")
       .select(
-        "nome,nome_fantasia,cnpj,cnae_principal,cnae_secundario,grau_risco,endereco,logradouro,numero,complemento,bairro,cidade,uf,cep,telefone",
+        "id,nome,nome_fantasia,cnpj,cnae_principal,cnae_secundario,grau_risco,endereco,logradouro,numero,complemento,bairro,cidade,uf,cep,telefone",
       )
       .eq("id", empresaId)
       .maybeSingle(),
     (supabase.from as any)("pgr_documentos")
-      .select("versao,data_emissao,data_vigencia_inicio,data_vigencia_fim,resp_tec_nome,resp_tec_registro")
+      .select("versao,data_emissao,data_vigencia_inicio,data_vigencia_fim,resp_tec_nome,resp_tec_registro,unidade_id,cnpj_snapshot,cnae_principal,grau_risco")
       .eq("id", pgrId)
       .maybeSingle(),
     (supabase.from as any)("pgr_responsaveis")
