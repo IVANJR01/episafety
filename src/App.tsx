@@ -99,7 +99,7 @@ const LaudoInsalubridade = carregarPagina(() => import("@/pages/programas/LaudoI
 const LaudoPericulosidade = carregarPagina(() => import("@/pages/programas/LaudoPericulosidade"));
 
 const DocumentacaoSst = carregarPagina(() => import("@/pages/DocumentacaoSst"));
-const EstruturaOcupacionalPage = carregarPagina(() => import("@/pages/cadastro/EstruturaOcupacionalPage"));
+const EstruturaEmpresaPage = carregarPagina(() => import("@/pages/cadastro/EstruturaEmpresaPage"));
 const ArquivoDigitalModule = carregarPagina(() => import("@/pages/arquivo-digital/ArquivoDigitalModule"));
 const SstExpressDashboard = carregarPagina(() => import("@/pages/sst-express/SstExpressDashboard"));
 const ExtintoresDashboard = carregarPagina(() => import("@/pages/extintores/ExtintoresDashboard"));
@@ -344,7 +344,7 @@ function ProtectedRoute() {
         {/* Standalone detail page without tabs */}
         <Route path="/arquivo-digital/dossie/:id" element={<NetworkErrorBoundary><DossieColaborador /></NetworkErrorBoundary>} />
         
-        <Route path="/cadastro/estrutura" element={<NetworkErrorBoundary><EstruturaOcupacionalPage /></NetworkErrorBoundary>} />
+        <Route path="/cadastro/estrutura" element={<NetworkErrorBoundary><EstruturaEmpresaPage /></NetworkErrorBoundary>} />
         <Route path="/cadastro/estrutura-ocupacional" element={<Navigate to="/cadastro/estrutura" replace />} />
         <Route path="/estrutura-ocupacional" element={<Navigate to="/cadastro/estrutura" replace />} />
         

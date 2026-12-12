@@ -353,6 +353,10 @@ export function useNucleoMestreSst() {
         quantidade_trabalhadores: numTrabalhadores,
         qtd_trabalhadores: numTrabalhadores,
         trabalhadores_cadastrados: doCadastro ?? 0,
+        // O número DIGITADO no grupo, sem a contagem do cadastro por cima.
+        // `trabalhadores` acima mistura os dois; a tela Estrutura da Empresa
+        // precisa mostrá-los separados (informado × vinculado).
+        trabalhadores_informados: (manual !== undefined && manual !== null && manual !== "") ? Number(manual) : null,
       };
     });
   }, [uniaoGes, contagemTrabalhadoresPorGes]);
@@ -840,7 +844,63 @@ export function useNucleoMestreSst() {
     },
   });
 
+  /*
+   * GRAVAÇÕES CONFIRMADAS (usadas pela tela "Estrutura da Empresa").
+   *
+   * As mutations acima, quando o banco recusa, guardam o registro só no
+   * navegador e dizem "salvo com sucesso" — o dado some no próximo aparelho.
+   * Estas exigem que o banco aceite: se recusar, lançam o erro real para a
+   * tela mostrar. Setor e função não caem na tabela legada por baixo: ou
+   * gravam no Núcleo Mestre, ou falham. GES continua espelhado em ghe_ges,
+   * como sempre (o ASO/RH lê de lá).
+   *
+   * Não emitem toast: quem chama diz o resultado no lugar certo da tela.
+   */
+  const exigirEmpresa = () => {
+    if (!activeEmpresaId) throw new Error("Nenhuma empresa ativa selecionada.");
+    return activeEmpresaId;
+  };
+  const salvarAmbienteNoBanco = async (ambiente: Partial<SstAmbiente>) => {
+    const salvo = await resilientSaveItem("sst_ambientes", null, ambiente, exigirEmpresa(), undefined, false, true);
+    queryClient.invalidateQueries({ queryKey: ["supabase", "sst_ambientes"] });
+    return salvo;
+  };
+  const salvarSetorNoBanco = async (setor: Partial<SstSetor>) => {
+    const salvo = await resilientSaveItem("sst_setores", null, setor, exigirEmpresa(), undefined, false, true);
+    queryClient.invalidateQueries({ queryKey: ["supabase", "sst_setores"] });
+    return salvo;
+  };
+  const salvarFuncaoNoBanco = async (funcao: Partial<SstFuncao>) => {
+    const salva = await resilientSaveItem("sst_funcoes", null, funcao, exigirEmpresa(), undefined, false, true);
+    queryClient.invalidateQueries({ queryKey: ["supabase", "sst_funcoes"] });
+    return salva;
+  };
+  const salvarGesNoBanco = async (ges: Partial<SstGes>) => {
+    const salvo = await resilientSaveItem(
+      "sst_ges", "ghe_ges", ges, exigirEmpresa(),
+      (g: any) => ({
+        id: g.id,
+        empresa_id: g.empresa_id,
+        codigo: g.codigo,
+        nome: g.nome || g.codigo,
+        descricao: g.criterio_agrupamento || g.descricao || null,
+        trabalhadores_expostos: g.trabalhadores ?? null,
+        status: "ativo",
+      }),
+      true,
+      true,
+    );
+    queryClient.invalidateQueries({ queryKey: ["supabase", "sst_ges"] });
+    queryClient.invalidateQueries({ queryKey: ["supabase", "ghe_ges"] });
+    queryClient.invalidateQueries({ queryKey: ["cad-ghe-list"] });
+    return salvo;
+  };
+
   return {
+    salvarAmbienteNoBanco,
+    salvarSetorNoBanco,
+    salvarFuncaoNoBanco,
+    salvarGesNoBanco,
     estabelecimentos: effectiveEstabelecimentos,
     ambientes,
     setores: effectiveSetores,
