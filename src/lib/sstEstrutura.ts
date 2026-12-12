@@ -351,3 +351,31 @@ export function setorDoGesPelaEstrutura(
     || e.gheSetores.find((v) => v.ghe_id === gesId && v.setor_id)?.setor_id;
   return (setorId && e.setores.find((s) => s.id === setorId)?.nome?.trim()) || "";
 }
+
+/** Nome de setor para comparar: sem acento, sem caixa, espaços únicos. */
+export function chaveDoSetor(nome?: string | null): string {
+  return (nome || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase().replace(/\s+/g, " ").trim();
+}
+
+/**
+ * Quantos colaboradores ativos cada setor tem, pela chave `chaveDoSetor`.
+ *
+ * O setor de cada pessoa é o do GES dela na estrutura; o texto gravado no
+ * cadastro só conta quando o GES não leva a setor nenhum. Antes contava só o
+ * texto — e com acento mantido de um lado e tirado do outro: "SERVIÇOS
+ * GERAIS" nunca batia com "servicos gerais", e quem estava no GES certo com
+ * o texto velho ficava fora do setor.
+ */
+export function contarColaboradoresPorSetor(
+  funcionarios: { setor?: string | null; ghe_id?: string | null }[],
+  e: Parameters<typeof setorDoGesPelaEstrutura>[1],
+): Map<string, number> {
+  const mapa = new Map<string, number>();
+  for (const f of funcionarios) {
+    const chave = chaveDoSetor(setorDoGesPelaEstrutura(f.ghe_id, e) || f.setor);
+    if (!chave) continue;
+    mapa.set(chave, (mapa.get(chave) ?? 0) + 1);
+  }
+  return mapa;
+}
