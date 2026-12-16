@@ -1,3 +1,4 @@
+import { mensagemDaFuncao, AVISO_CONTA_EXISTENTE } from "@/lib/respostaFuncao";
 import { useState, useEffect } from "react";
 import { Building2, Plus, Trash2, Users, UserPlus, Eye, EyeOff, GitBranch, Crown, Pencil, Search } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
@@ -184,14 +185,16 @@ export default function AdminEmpresas() {
         body: { email: emailLower, password: assignSenha, nome },
       });
       if (fnError || (fnData?.error && !fnData?.already_exists)) {
-        toast({ title: "Erro ao criar conta", description: fnData?.error || fnError?.message, variant: "destructive" });
+        toast({ title: "Erro ao criar conta", description: await mensagemDaFuncao(fnData, fnError), variant: "destructive" });
         setAssigning(false); return;
       }
       if (fnData?.user_id) {
         await (supabase.from as any)("profiles").update({ empresa_id: assignEmpresaId }).eq("user_id", fnData.user_id);
         await ensureUsuarioLiberado(assignEmpresaId);
       }
-      toast({ title: fnData?.already_exists ? "Usuário existente vinculado!" : "Usuário criado e vinculado!" });
+      toast(fnData?.already_exists
+        ? { title: "Usuário existente vinculado!", description: AVISO_CONTA_EXISTENTE }
+        : { title: "Usuário criado e vinculado!" });
       setAssignOpen(false); setAssignEmail(""); setAssignNome(""); setAssignSenha("");
       await loadData();
     } catch (err: any) {

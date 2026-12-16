@@ -1,3 +1,4 @@
+import { mensagemDaFuncao, AVISO_CONTA_EXISTENTE } from "@/lib/respostaFuncao";
 import { useState, useEffect, useMemo } from "react";
 import { Shield, UserPlus, Trash2, Save, Eye, EyeOff, Building2, Crown, GitBranch, Pencil, UserX, UserCheck, Power, Copy, AlertTriangle } from "lucide-react";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
@@ -214,7 +215,7 @@ export default function UsuariosLiberados() {
       });
 
       if (fnError || (fnData?.error && !fnData?.already_exists)) {
-        toast({ title: "Erro ao criar conta", description: fnData?.error || fnError?.message, variant: "destructive" });
+        toast({ title: "Erro ao criar conta", description: await mensagemDaFuncao(fnData, fnError), variant: "destructive" });
         setAddingUser(false);
         return;
       }
@@ -239,7 +240,9 @@ export default function UsuariosLiberados() {
             .then(() => {})
             .catch(() => {});
         }
-        toast({ title: fnData?.already_exists ? "Usuário existente vinculado!" : "Usuário criado com sucesso!" });
+        toast(fnData?.already_exists
+          ? { title: "Usuário existente vinculado!", description: AVISO_CONTA_EXISTENTE }
+          : { title: "Usuário criado com sucesso!" });
         setNovoEmail(""); setNovoNome(""); setNovaSenha(""); setNovoEmpresaId(""); setNovoContratoId("");
         setNewOpen(false);
         await loadUsuarios();
