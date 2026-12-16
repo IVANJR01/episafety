@@ -21,6 +21,16 @@ import { toast } from "sonner";
 import { PgrStatus, PGR_STATUS_LABEL } from "@/lib/pgrTypes";
 import PcmsoProfissionalModal from "./PcmsoProfissionalModal";
 import { buscarProfissionalPorCrm } from "@/lib/consultaCrm";
+import {
+  acharMesmoRegistro,
+  ehFonoaudiologo,
+  padronizarNome,
+  rotuloProfissional,
+  textoRegistro,
+  unicosPorRegistro,
+  ROTULO_ATRIBUICAO,
+  type Atribuicao,
+} from "@/lib/profissionalSaude";
 
 interface PcmsoCapaTabProps {
   pcmso: any;
@@ -85,7 +95,7 @@ export default function PcmsoCapaTab({ pcmso }: PcmsoCapaTabProps) {
     queryKey: ["medicos-trabalho-lista", alvoEmpresaId],
     queryFn: async () => {
       let q = (supabase.from as any)("aso_medicos")
-        .select("id, nome, crm, uf_crm, responsavel_pcmso, empresa_id")
+        .select("id, nome, crm, uf_crm, responsavel_pcmso, empresa_id, ativo, created_at")
         .eq("ativo", true);
 
       if (alvoEmpresaId) {
@@ -96,7 +106,7 @@ export default function PcmsoCapaTab({ pcmso }: PcmsoCapaTabProps) {
 
       if (!data || data.length === 0) {
         const fb = await (supabase.from as any)("aso_medicos")
-          .select("id, nome, crm, uf_crm, responsavel_pcmso, empresa_id")
+          .select("id, nome, crm, uf_crm, responsavel_pcmso, empresa_id, ativo, created_at")
           .eq("ativo", true)
           .order("nome");
         if (fb.data && fb.data.length > 0) {
@@ -114,6 +124,61 @@ export default function PcmsoCapaTab({ pcmso }: PcmsoCapaTabProps) {
     },
     enabled: true,
   });
+
+  // Cada profissional uma vez só (mesmo conselho + número + UF = mesma pessoa).
+  // O coordenador já escolhido é o cadastro que fica visível no grupo.
+  const medicosUnicos = unicosPorRegistro(medicos as any[], [medicoId]);
+
+  // Atribuições deste PCMSO (examinador, exames clínicos, fono, outro).
+  // O coordenador não é gravado aqui: vem de medico_coordenador_id.
+  const { data: atribuicoesInfo, refetch: refetchAtribuicoes } = useQuery({
+    queryKey: ["pcmso-profissionais", pcmso.id],
+    queryFn: async () => {
+      const { data, error } = await (supabase.from as any)("pcmso_profissionais")
+        .select("id, profissional_id, atribuicao")
+        .eq("pcmso_id", pcmso.id);
+      // Erro = tabela ainda não criada no banco: a tela avisa e não grava.
+      if (error) return { disponivel: false, linhas: [] as any[] };
+      return { disponivel: true, linhas: (data || []) as any[] };
+    },
+    enabled: !!pcmso.id,
+  });
+  const atribuicoesDisponiveis = atribuicoesInfo?.disponivel ?? false;
+  const atribuicoesLinhas = atribuicoesInfo?.linhas ?? [];
+
+  /** Atribuições do profissional, considerando cadastros repetidos do mesmo registro. */
+  const atribuicoesDe = (m: any): Atribuicao[] => {
+    const mesmos = new Set(
+      (medicos as any[]).filter((x) => textoRegistro(x) === textoRegistro(m)).map((x) => x.id),
+    );
+    const lista: Atribuicao[] = [];
+    if (medicoId && mesmos.has(medicoId)) lista.push("coordenador");
+    for (const a of atribuicoesLinhas) {
+      if (mesmos.has(a.profissional_id) && !lista.includes(a.atribuicao)) lista.push(a.atribuicao);
+    }
+    return lista;
+  };
+
+  const alternarAtribuicao = async (m: any, atr: Atribuicao) => {
+    if (!atribuicoesDisponiveis) return;
+    const mesmos = new Set(
+      (medicos as any[]).filter((x) => textoRegistro(x) === textoRegistro(m)).map((x) => x.id),
+    );
+    const existentes = atribuicoesLinhas.filter((a) => mesmos.has(a.profissional_id) && a.atribuicao === atr);
+    const resp = existentes.length
+      ? await (supabase.from as any)("pcmso_profissionais").delete().in("id", existentes.map((a) => a.id))
+      : await (supabase.from as any)("pcmso_profissionais").insert({
+          empresa_id: pcmso.empresa_id || alvoEmpresaId,
+          pcmso_id: pcmso.id,
+          profissional_id: m.id,
+          atribuicao: atr,
+        });
+    if (resp.error) {
+      toast.error("Não foi possível alterar a atribuição: " + resp.error.message);
+      return;
+    }
+    refetchAtribuicoes();
+  };
 
   const updateMutation = useMutation({
     mutationFn: async (dados: any) => {
@@ -185,12 +250,12 @@ export default function PcmsoCapaTab({ pcmso }: PcmsoCapaTabProps) {
     const medIdFinal = val === "none" ? null : val;
     const med = medicos.find((m: any) => m.id === medIdFinal);
     if (med) {
-      setMedicoNome(med.nome);
+      setMedicoNome(padronizarNome(med.nome));
       setMedicoCrm(med.crm);
       setMedicoUf(med.uf || med.uf_crm || "CE");
       updateMutation.mutate({
         medico_coordenador_id: medIdFinal,
-        medico_nome: med.nome,
+        medico_nome: padronizarNome(med.nome),
         medico_crm: med.crm,
         medico_uf: med.uf || med.uf_crm || null,
       });
@@ -214,11 +279,20 @@ export default function PcmsoCapaTab({ pcmso }: PcmsoCapaTabProps) {
       toast.error("Informe pelo menos Nome e CRM do médico.");
       return;
     }
+    // Antes de cadastrar, procura o mesmo registro (conselho + número + UF).
+    // Achou: usa o cadastro existente em vez de criar outro.
+    const existente = acharMesmoRegistro(medicos as any[], { crm: medicoCrm, uf_crm: medicoUf || "CE" });
+    if (existente) {
+      handleMedicoChange(existente.id);
+      setModoManualMedico(false);
+      toast.info(`Já cadastrado: ${rotuloProfissional(existente)}. Usando o cadastro existente.`);
+      return;
+    }
     try {
       const { data, error } = await (supabase.from as any)("aso_medicos")
         .insert({
           empresa_id: alvoEmpresaId || null,
-          nome: medicoNome,
+          nome: padronizarNome(medicoNome),
           crm: medicoCrm,
           uf_crm: medicoUf || "CE",
           responsavel_pcmso: true,
@@ -360,9 +434,9 @@ export default function PcmsoCapaTab({ pcmso }: PcmsoCapaTabProps) {
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="none" className="text-muted-foreground italic">Selecione...</SelectItem>
-                      {medicos.map((m) => (
+                      {medicosUnicos.map((m: any) => (
                         <SelectItem key={m.id} value={m.id}>
-                          Dr(a). {m.nome} (CRM: {m.crm}-{m.uf})
+                          {rotuloProfissional(m)}
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -517,41 +591,58 @@ export default function PcmsoCapaTab({ pcmso }: PcmsoCapaTabProps) {
               Nenhum profissional cadastrado na base da empresa. Use o botão acima para adicionar.
             </p>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
-              {medicos.map((m: any) => {
-                const isFono = (m.uf_crm || "").toUpperCase().includes("CRFA") || (m.crm || "").toUpperCase().includes("CRFA");
-                const isCoord = m.id === medicoId || m.responsavel_pcmso;
-
-                return (
-                  <div
-                    key={m.id}
-                    className="p-2.5 rounded-lg border bg-slate-50/50 dark:bg-slate-900/20 text-xs flex flex-col justify-between gap-1.5"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <span className="font-semibold text-foreground truncate">
-                        {isFono
-                          ? m.nome
-                          : /^dr[aªº\.]*\s+/i.test((m.nome || "").trim())
-                          ? m.nome.trim()
-                          : `Dr(a). ${(m.nome || "").trim()}`}
-                      </span>
-                      {isCoord && (
-                        <Badge className="text-[10px] bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-200 shrink-0 border-none">
-                          Coordenador
-                        </Badge>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-1.5 text-muted-foreground flex-wrap">
-                      <Badge variant="outline" className="text-[10px] font-mono px-1.5 py-0">
-                        {isFono ? `CRFa: ${m.crm}/${m.uf_crm || "8"}` : `CRM: ${m.crm}/${m.uf_crm || "CE"}`}
+            <div className="space-y-2">
+              {!atribuicoesDisponiveis && (
+                <p className="text-[11px] text-amber-700 dark:text-amber-300 bg-amber-500/10 border border-amber-500/20 rounded p-2">
+                  As atribuições por PCMSO ficam disponíveis após a atualização do banco. Até lá, o PDF lista os
+                  profissionais ativos da empresa, cada um uma vez só.
+                </p>
+              )}
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
+                {medicosUnicos.map((m: any) => {
+                  const fono = ehFonoaudiologo(m);
+                  const atuais = atribuicoesDe(m);
+                  const opcoes: Atribuicao[] = fono ? ["fonoaudiologo", "outro"] : ["examinador", "exame_clinico", "outro"];
+                  return (
+                    <div
+                      key={m.id}
+                      className="p-2.5 rounded-lg border bg-slate-50/50 dark:bg-slate-900/20 text-xs flex flex-col gap-1.5 min-w-0"
+                    >
+                      <span className="font-semibold text-foreground break-words">{padronizarNome(m.nome)}</span>
+                      <Badge variant="outline" className="text-[10px] font-mono px-1.5 py-0 w-fit">
+                        {textoRegistro(m)}
                       </Badge>
-                      <span className="text-[10px]">
-                        {isFono ? "Fonoaudiólogo(a)" : "Médico Examinador"}
-                      </span>
+                      <div className="flex flex-wrap gap-1">
+                        {atuais.includes("coordenador") && (
+                          <Badge className="text-[10px] bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-200 border-none">
+                            {ROTULO_ATRIBUICAO.coordenador}
+                          </Badge>
+                        )}
+                        {opcoes.map((atr) => {
+                          const ativa = atuais.includes(atr);
+                          return (
+                            <button
+                              key={atr}
+                              type="button"
+                              disabled={formDisabled || !atribuicoesDisponiveis}
+                              onClick={() => alternarAtribuicao(m, atr)}
+                              aria-pressed={ativa}
+                              className={`text-[10px] rounded-full border px-2 py-0.5 transition-colors disabled:opacity-60 ${
+                                ativa
+                                  ? "bg-emerald-100 text-emerald-800 border-emerald-300 dark:bg-emerald-900/40 dark:text-emerald-200"
+                                  : "text-muted-foreground border-dashed hover:bg-muted"
+                              }`}
+                            >
+                              {ativa ? "✓ " : "+ "}
+                              {ROTULO_ATRIBUICAO[atr]}
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
             </div>
           )}
         </CardContent>

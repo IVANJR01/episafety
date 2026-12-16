@@ -3,6 +3,15 @@ import { periodicidadeEmTexto } from "@/lib/examesDoGes";
 import { examesSugeridosCompletos, riscosDoInventario } from "@/lib/matrizSaudeDoGes";
 import { carregarLogoDataUrl } from "@/lib/logoParaPdf";
 import { carregarEmissor } from "@/lib/emissorDocumentos";
+import {
+  montarHabilitados,
+  padronizarNome,
+  textoAtribuicoes,
+  textoRegistro,
+  unicosPorRegistro,
+  type AtribuicaoPcmso,
+  type ProfissionalCadastro,
+} from "@/lib/profissionalSaude";
 
 export interface PcmsoCargoItem {
   id: string;
@@ -66,8 +75,72 @@ export interface PcmsoAmbienteItem {
 
 export interface PcmsoMedicoExaminadorItem {
   nome: string;
-  crm: string;
-  uf: string;
+  /** Registro já formatado: "CRM 10790/CE", "CRFa 1234/8". */
+  registro: string;
+  /** Atribuições no PCMSO: "Médico Coordenador, Médico Examinador". */
+  atribuicoes: string;
+}
+
+/**
+ * Lista da seção "Médicos examinadores e profissionais habilitados".
+ *
+ * Fonte: coordenador do PCMSO + atribuições gravadas em
+ * `pcmso_profissionais`. Enquanto essa tabela não existir no banco, usa os
+ * médicos ativos da empresa como examinadores — mas sem repetir registro e
+ * sem repetir o coordenador. Nunca preenche com médicos fixos no código.
+ */
+async function carregarProfissionaisHabilitados(
+  pcmso: any,
+  empresaId: string,
+  coordenadorDigitado: { nome: string; crm: string; uf: string },
+): Promise<PcmsoMedicoExaminadorItem[]> {
+  const { data: cadastrosRaw } = await (supabase.from as any)("aso_medicos")
+    .select("id, nome, crm, uf_crm, ativo, created_at")
+    .or(`empresa_id.eq.${empresaId},empresa_id.is.null`);
+  const cadastros: ProfissionalCadastro[] = cadastrosRaw || [];
+  const coordId: string | null = pcmso.medico_coordenador_id || null;
+
+  // O coordenador escolhido entra mesmo se for de outra empresa ou desativado.
+  if (coordId && !cadastros.some((c) => c.id === coordId)) {
+    const { data: coord } = await (supabase.from as any)("aso_medicos")
+      .select("id, nome, crm, uf_crm, ativo, created_at")
+      .eq("id", coordId)
+      .maybeSingle();
+    if (coord) cadastros.push(coord);
+  }
+
+  let atribuicoes: AtribuicaoPcmso[] = [];
+  const res = pcmso.id
+    ? await (supabase.from as any)("pcmso_profissionais")
+        .select("profissional_id, atribuicao")
+        .eq("pcmso_id", pcmso.id)
+    : { data: [], error: null };
+  if (res.error) {
+    // Tabela ainda não criada: comportamento antigo, sem as repetições.
+    const coord = cadastros.find((c) => c.id === coordId);
+    const unicos = unicosPorRegistro(cadastros, [coordId]);
+    atribuicoes = unicos
+      .filter((c) => c.id !== coordId && (!coord || textoRegistro(c) !== textoRegistro(coord)))
+      .map((c) => ({ profissional_id: c.id, atribuicao: "examinador" as const }));
+  } else {
+    atribuicoes = res.data || [];
+  }
+
+  const linhas: PcmsoMedicoExaminadorItem[] = montarHabilitados(cadastros, coordId, atribuicoes).map((h) => ({
+    nome: h.nome,
+    registro: h.registro,
+    atribuicoes: textoAtribuicoes(h.atribuicoes),
+  }));
+
+  // Coordenador digitado à mão (sem cadastro): entra no topo, uma vez.
+  if (!coordId && coordenadorDigitado.nome) {
+    linhas.unshift({
+      nome: coordenadorDigitado.nome,
+      registro: textoRegistro({ crm: coordenadorDigitado.crm, uf_crm: coordenadorDigitado.uf }),
+      atribuicoes: "Médico Coordenador",
+    });
+  }
+  return linhas;
 }
 
 export interface PcmsoAcaoCronogramaItem {
@@ -237,11 +310,12 @@ export async function carregarPcmsoPdfContexto(pcmsoId: string): Promise<PcmsoPd
     logo_url: empData.logo_url,
   };
 
-  // 3. Médico Coordenador
+  // 3. Médico Coordenador — vem do próprio PCMSO. Sem valor presumido:
+  // antes, sem médico, o PDF saía com um médico fixo no código.
   let medicoCoord = {
-    nome: pcmso.medico_nome || "Roger Catunda Rocha",
-    crm: pcmso.medico_crm || "6353",
-    uf: pcmso.medico_uf || "CE",
+    nome: padronizarNome(pcmso.medico_nome),
+    crm: pcmso.medico_crm || "",
+    uf: pcmso.medico_uf || "",
   };
 
   if (pcmso.medico_coordenador_id) {
@@ -252,37 +326,15 @@ export async function carregarPcmsoPdfContexto(pcmsoId: string): Promise<PcmsoPd
 
     if (medData) {
       medicoCoord = {
-        nome: medData.nome || medicoCoord.nome,
+        nome: padronizarNome(medData.nome) || medicoCoord.nome,
         crm: medData.crm || medicoCoord.crm,
         uf: medData.uf_crm || medicoCoord.uf,
       };
     }
   }
 
-  // 4. Médicos examinadores parceiros
-  const { data: medicosList } = await (supabase.from as any)("aso_medicos")
-    .select("nome, crm, uf_crm")
-    .or(`empresa_id.eq.${empresaId},empresa_id.is.null`)
-    .eq("ativo", true)
-    .order("nome");
-
-  const medicosExaminadores: PcmsoMedicoExaminadorItem[] = (medicosList && medicosList.length > 0)
-    ? medicosList.map((m: any) => ({
-        nome: m.nome,
-        crm: m.crm,
-        uf: m.uf_crm || "CE",
-      }))
-    : [
-        { nome: "Dr. Anthony Saker Filho", crm: "5303", uf: "CE" },
-        { nome: "Dra. Ana Carolina Oliveira Cavalcante", crm: "27437", uf: "CE" },
-        { nome: "Dr. Carlos Virgílio de Andrade Chaves", crm: "10790", uf: "CE" },
-        { nome: "Dr. Francisco Aquino Nascimento", crm: "7465", uf: "CE" },
-        { nome: "Dr. Gabriel de Oliveira Cavalcante", crm: "27505", uf: "CE" },
-        { nome: "Dr. José Renato Ribeiro de Menezes Neto", crm: "29519", uf: "CE" },
-        { nome: "Dr. João Pedro Nobre Tomaz", crm: "27531", uf: "CE" },
-        { nome: "Dra. Renata Paula Oliveira Silva", crm: "9407", uf: "CRF-CE" },
-        { nome: "Dr. Wladimir de Freitas Pereira", crm: "22805", uf: "CE" },
-      ];
+  // 4. Profissionais habilitados DESTE PCMSO (uma linha por registro).
+  const medicosExaminadores = await carregarProfissionaisHabilitados(pcmso, empresaId, medicoCoord);
 
   // 5. Ambientes
   const { data: ambientesRaw } = await (supabase.from as any)("sst_ambientes")

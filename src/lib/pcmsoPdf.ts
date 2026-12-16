@@ -509,6 +509,10 @@ export async function renderPcmsoPdf(ctx: PcmsoPdfContext, opts?: { qrUrl?: stri
   });
 
   const { empresa, medicoCoordenador, pcmso, emissor } = ctx;
+  // Sem coordenador não há PCMSO (NR-07): o documento não sai com médico presumido.
+  if (!medicoCoordenador?.nome?.trim()) {
+    throw new Error("Defina o Médico Coordenador na Etapa 1 antes de gerar o PDF do PCMSO.");
+  }
   const anoCapa = (pcmso.data_emissao || pcmso.data_vigencia_inicio || new Date().toISOString()).slice(0, 4);
   const vigenciaInicio = fmtDate(pcmso.data_vigencia_inicio);
   const vigenciaFim = fmtDate(pcmso.data_vigencia_fim);
@@ -1205,40 +1209,48 @@ export async function renderPcmsoPdf(ctx: PcmsoPdfContext, opts?: { qrUrl?: stri
     "Médicos examinadores, fonoaudiólogos e profissionais de saúde legalmente habilitados e autorizados pelo Médico Coordenador a realizar as avaliações clínicas e exames complementares ocupacionais (NR-07):"
   );
 
+  // Uma linha por profissional (cadastro único pelo registro), com as
+  // atribuições dele neste PCMSO. Coordenador que também examina sai uma vez.
   ensureSpace(b, (ctx.medicosExaminadores.length + 1) * 6 + 6);
+  const xRegistro = MARGEM + 88;
+  const xAtrib = MARGEM + 122;
   doc.setFillColor(COR_PRIMARIA[0], COR_PRIMARIA[1], COR_PRIMARIA[2]);
   doc.rect(MARGEM, b.y, LARGURA_UTIL, 6, "F");
   doc.setFont("helvetica", "bold");
   doc.setFontSize(7.5);
   doc.setTextColor(255, 255, 255);
   doc.text("NOME DO PROFISSIONAL", MARGEM + 3, b.y + 4.2);
-  doc.text("REGISTRO PROFISSIONAL", MARGEM + 110, b.y + 4.2);
-  doc.text("CONSELHO / UF", DIREITA - 4, b.y + 4.2, { align: "right" });
+  doc.text("REGISTRO / CONSELHO / UF", xRegistro, b.y + 4.2);
+  doc.text("ATRIBUIÇÕES NO PCMSO", xAtrib, b.y + 4.2);
   b.y += 6;
 
   ctx.medicosExaminadores.forEach((med, idx) => {
+    doc.setFontSize(7.5);
+    const nomeLinhas: string[] = doc.splitTextToSize(med.nome, xRegistro - MARGEM - 5);
+    const atribLinhas: string[] = doc.splitTextToSize(med.atribuicoes, DIREITA - xAtrib - 2);
+    const altura = Math.max(6, Math.max(nomeLinhas.length, atribLinhas.length) * 3.4 + 2.6);
+    ensureSpace(b, altura);
     doc.setDrawColor(COR_BORDA[0], COR_BORDA[1], COR_BORDA[2]);
     doc.setFillColor(idx % 2 === 0 ? 255 : COR_CINZA_CLARO[0], idx % 2 === 0 ? 255 : COR_CINZA_CLARO[1], idx % 2 === 0 ? 255 : COR_CINZA_CLARO[2]);
-    doc.rect(MARGEM, b.y, LARGURA_UTIL, 6, "FD");
+    doc.rect(MARGEM, b.y, LARGURA_UTIL, altura, "FD");
 
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(7.5);
     doc.setTextColor(COR_PRIMARIA[0], COR_PRIMARIA[1], COR_PRIMARIA[2]);
-    doc.text(med.nome, MARGEM + 3, b.y + 4.2);
-
-    const ufUpper = (med.uf || "").toUpperCase();
-    const crmUpper = (med.crm || "").toUpperCase();
-    const isFono = ufUpper.includes("CRFA") || crmUpper.includes("CRFA") || ufUpper.includes("CRF");
-    const regTexto = isFono
-      ? (crmUpper.startsWith("CRFA") ? crmUpper : `CRFa ${med.crm}`)
-      : `CRM ${med.crm}`;
+    doc.text(nomeLinhas, MARGEM + 3, b.y + 4.2);
 
     doc.setFont("helvetica", "normal");
     doc.setTextColor(COR_TEXTO[0], COR_TEXTO[1], COR_TEXTO[2]);
-    doc.text(regTexto, MARGEM + 110, b.y + 4.2);
-    doc.text(med.uf || "CE", DIREITA - 8, b.y + 4.2, { align: "right" });
-    b.y += 6;
+    doc.text(med.registro, xRegistro, b.y + 4.2);
+    doc.text(atribLinhas, xAtrib, b.y + 4.2);
+    b.y += altura;
   });
+  if (ctx.medicosExaminadores.length === 0) {
+    doc.setFont("helvetica", "italic");
+    doc.setFontSize(7.5);
+    doc.setTextColor(COR_TEXTO[0], COR_TEXTO[1], COR_TEXTO[2]);
+    doc.text("Nenhum profissional habilitado informado neste PCMSO.", MARGEM + 3, b.y + 4.2);
+    b.y += 6;
+  }
   b.y += 6;
 
   // =========================================================================
