@@ -1,7 +1,34 @@
 project_id = "estmuducawmftvpbeutm"
 
+# verify_jwt = false quer dizer: o Supabase NÃO exige login para chegar na
+# função. Só pode ficar assim quando a própria função confere quem chamou
+# (ou quando quem chama não tem como mandar login). Tem que bater com o que
+# está publicado: publicar com a opção errada derruba agendamento ou backup.
+
 # Chamada só pelo cron (net.http_post), sem sessão de usuário por trás —
 # não tem JWT de plataforma pra verificar. A autorização real é o header
 # x-cron-secret, checado dentro da própria function.
 [functions.alertas-vencimento-sst]
+verify_jwt = false
+
+# Chamada pelo agendamento (cabeçalho x-chave-backup, conferido no Vault) e
+# pela tela de Backups (super admin, conferido dentro da função).
+[functions.backup-diario]
+verify_jwt = false
+
+# Chamada só pelo agendamento, a cada 2 minutos (cabeçalho x-chave-backup).
+[functions.copiar-assinaturas-importadas]
+verify_jwt = false
+
+# A volta do Google (OAuth) não traz login; o pedido é conferido pelo
+# "state" guardado no banco, e o início exige super admin.
+[functions.google-drive]
+verify_jwt = false
+
+# Abre imagem pública do Google Drive em <img>, que não manda login.
+[functions.gdrive-proxy]
+verify_jwt = false
+
+# Desativada (responde 410). Publicada assim; mantida igual.
+[functions.resend-dominio]
 verify_jwt = false
