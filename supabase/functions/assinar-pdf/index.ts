@@ -24,6 +24,7 @@ import { P12Signer } from "npm:@signpdf/signer-p12@3.3.0";
 import forge from "npm:node-forge@1.3.1";
 import { Buffer } from "node:buffer";
 import { escolherFolha, titularDe, type CertificadoLike } from "./escolherCertificado.ts";
+import { autorizarAssinatura, type VerificadorDeAcesso } from "./autorizacao.ts";
 
 /** Teto do arquivo aceito. Ficha de EPI tem ~40 KB; isto é folga larga. */
 const LIMITE_PDF_BYTES = 15 * 1024 * 1024;
@@ -174,9 +175,55 @@ async function assinar(
   }
 }
 
+/**
+ * As três perguntas da autorização, feitas direto à API do Supabase com a
+ * service_role (as mesmas chamadas que o supabase-js faria). Qualquer
+ * resposta fora do esperado vira "não" — ou erro, que a regra trata como
+ * "não foi possível conferir".
+ */
+function verificadorSupabase(): VerificadorDeAcesso {
+  const url = Deno.env.get("SUPABASE_URL") ?? "";
+  const chave = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+  const rpc = async (nome: string, args: Record<string, string>): Promise<boolean> => {
+    const r = await fetch(`${url}/rest/v1/rpc/${nome}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", apikey: chave, Authorization: `Bearer ${chave}` },
+      body: JSON.stringify(args),
+    });
+    if (!r.ok) throw new Error(`${nome} respondeu ${r.status}`);
+    return (await r.json()) === true;
+  };
+  return {
+    async usuarioDoToken(token) {
+      // A chave pública (anon) não é usuário: o Auth devolve 401 para ela.
+      const r = await fetch(`${url}/auth/v1/user`, {
+        headers: { apikey: chave, Authorization: `Bearer ${token}` },
+      });
+      if (!r.ok) return null;
+      const u = await r.json().catch(() => null) as { id?: unknown } | null;
+      return typeof u?.id === "string" && u.id ? u.id : null;
+    },
+    empresaAutorizada: (userId, empresaId) =>
+      rpc("is_empresa_authorized", { _user_id: userId, _empresa_id: empresaId }),
+    temPermissao: (userId, permissao) =>
+      rpc("has_permission", { _user_id: userId, _permission: permissao }),
+  };
+}
+
+/** Impressão digital do PDF recebido, para o registro de quem assinou o quê. */
+async function sha256Hex(bytes: Uint8Array): Promise<string> {
+  // Cópia em ArrayBuffer próprio: o tipo exigido pelo digest no Deno 2.
+  const h = new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(bytes)));
+  return Array.from(h, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 Deno.serve(async (req) => {
   const corsHeaders = resolveCors(req);
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
+  const resposta = (status: number, corpo: unknown) =>
+    new Response(JSON.stringify(corpo), {
+      status, headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
 
   const ok = await checkRateLimit({ key: clientKey(req, null, "assinar-pdf"), limit: 30, windowSeconds: 60 });
   if (!ok) {
@@ -186,6 +233,19 @@ Deno.serve(async (req) => {
   }
 
   try {
+    const corpo = await req.json().catch(() => null) as {
+      pdfBase64?: string; motivo?: string; nome?: string; local?: string; contato?: string;
+      empresa_id?: unknown;
+    } | null;
+    if (!corpo) return resposta(400, { success: false, error: "Pedido inválido" });
+
+    /*
+     * Quem pede, ANTES de tocar no certificado. Sem isto qualquer visitante
+     * do site conseguia um PDF assinado em nome da empresa (CRIT-01).
+     */
+    const acesso = await autorizarAssinatura(req.headers.get("Authorization"), corpo.empresa_id, verificadorSupabase());
+    if (!acesso.ok) return resposta(acesso.status, { success: false, error: acesso.erro });
+
     // Segredo do painel primeiro, Vault como reserva: quem administra pode
     // trocar o certificado pelo painel sem mexer no banco, e quem não
     // consegue colar 5.400 caracteres ali tem o outro caminho.
@@ -212,9 +272,7 @@ Deno.serve(async (req) => {
       }), { status: 503, headers: { ...corsHeaders, "Content-Type": "application/json" } });
     }
 
-    const { pdfBase64, motivo, nome, local, contato } = await req.json() as {
-      pdfBase64?: string; motivo?: string; nome?: string; local?: string; contato?: string;
-    };
+    const { pdfBase64, motivo, nome, local, contato } = corpo;
     if (!pdfBase64) {
       return new Response(JSON.stringify({ success: false, error: "PDF não enviado" }), {
         status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" },
@@ -248,6 +306,10 @@ Deno.serve(async (req) => {
       "O segredo CERT_A1_PFX_BASE64 (cole o conteúdo do arquivo .base64, não o caminho dele)",
     );
     const { assinado, senhaUsada } = await assinar(comPlaceholder, pfxBytes, senha);
+
+    // Registro de quem assinou o quê: só ids e a impressão digital do PDF,
+    // nenhum dado pessoal. É o que permite rastrear um documento suspeito.
+    console.log(`[assinar-pdf] assinado user=${acesso.userId} empresa=${acesso.empresaId} sha256=${await sha256Hex(bytes)}`);
 
     return new Response(JSON.stringify({
       success: true,

@@ -1625,7 +1625,7 @@ export default function Entregas() {
           leitor.onerror = reject;
           leitor.readAsDataURL(blobFinal);
         });
-        const { data: resp } = await supabase.functions.invoke("assinar-pdf", {
+        const { data: respOk, error: erroAssinatura } = await supabase.functions.invoke("assinar-pdf", {
           body: {
             pdfBase64: b64,
             motivo: `Ficha de EPI - ${func.nome}${emp.nome ? ` - ${emp.nome}` : ""}`,
@@ -1640,8 +1640,23 @@ export default function Entregas() {
              */
             nome: "Safety Soluções",
             local: emp.endereco || "Brasil",
+            // A função só assina para quem é desta empresa e pode gerar a
+            // ficha; sem a empresa ela recusa (achado CRIT-01 da auditoria).
+            // A do trabalhador vale mais que a ativa na tela (filial).
+            empresa_id: func.empresa_id || empresaId,
           },
         });
+        /*
+         * Resposta fora de 2xx (sem login, sem permissão, tela antiga) chega
+         * como `error`, com o motivo no corpo. Sem ler o corpo, a pessoa via
+         * só "ficha gerada" e nunca sabia por que saiu sem certificado.
+         */
+        type RespostaAssinatura = {
+          success?: boolean; pdfBase64?: string; error?: string;
+          configuracaoAusente?: boolean; certificado?: { validoAte?: string };
+        };
+        const contexto = (erroAssinatura as { context?: { json?: () => Promise<RespostaAssinatura> } } | null)?.context;
+        const resp: RespostaAssinatura | null = respOk ?? await contexto?.json?.().catch(() => null) ?? null;
         if (resp?.success && resp.pdfBase64) {
           const bin = atob(resp.pdfBase64);
           const bytes = new Uint8Array(bin.length);
