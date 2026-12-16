@@ -1,3 +1,4 @@
+import { acharMesmoRegistro, padronizarNome, rotuloProfissional } from "@/lib/profissionalSaude";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -48,8 +49,16 @@ export default function AsoMedicos() {
 
   const save = async () => {
     if (!form.nome || !form.crm) return toast.error("Nome e CRM são obrigatórios");
-    const payload = { ...form, empresa_id: form.empresa_id ?? empresaId };
+    const payload = { ...form, nome: padronizarNome(form.nome), empresa_id: form.empresa_id ?? empresaId };
     delete payload.created_at; delete payload.updated_at;
+    // Mesmo conselho + número + UF já cadastrado (ativo): não cria nem duplica.
+    if (payload.ativo !== false) {
+      const outro = acharMesmoRegistro(
+        (medicos as any[]).filter((m) => !editing || m.id !== editing.id),
+        { crm: payload.crm, uf_crm: payload.uf_crm },
+      );
+      if (outro) return toast.error(`Já existe cadastro ativo com este registro: ${rotuloProfissional(outro)}.`);
+    }
     const { error } = editing
       ? await supabase.from("aso_medicos").update(payload).eq("id", editing.id)
       : await supabase.from("aso_medicos").insert(payload);

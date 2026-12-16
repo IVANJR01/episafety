@@ -11,6 +11,7 @@ import { UserPlus, Save, Search, Loader2, Sparkles, CheckCircle2, UserCheck } fr
 import { supabase } from "@/integrations/supabase/client";
 import { buscarProfissionalPorCrm, CATALOGO_MEDICOS_OCUPACIONAIS } from "@/lib/consultaCrm";
 import { toast } from "sonner";
+import { acharMesmoRegistro, padronizarNome, rotuloProfissional } from "@/lib/profissionalSaude";
 
 interface PcmsoProfissionalModalProps {
   open: boolean;
@@ -43,7 +44,7 @@ export default function PcmsoProfissionalModal({
     queryKey: ["aso-medicos-atalho-todos"],
     queryFn: async () => {
       const { data } = await (supabase.from as any)("aso_medicos")
-        .select("id, nome, crm, uf_crm, telefone, email, cpf, responsavel_pcmso")
+        .select("id, nome, crm, uf_crm, telefone, email, cpf, responsavel_pcmso, empresa_id, ativo")
         .eq("ativo", true)
         .order("nome");
       return data || [];
@@ -145,9 +146,20 @@ export default function PcmsoProfissionalModal({
         ? (conselhoUf.toUpperCase().includes("CRFA") ? conselhoUf.toUpperCase() : `CRFa-${conselhoUf.toUpperCase()}`)
         : conselhoUf.toUpperCase();
 
-      // Formata nome para garantir padrão sem prefixo dobrado
-      let nomeFinal = nome.trim();
-      nomeFinal = nomeFinal.replace(/^(dr[aªº\.]*|doutor[a]?)\s+/i, "");
+      // Nome sem títulos (Dr., Dra., Dr(a)., mesmo repetidos).
+      const nomeFinal = padronizarNome(nome);
+
+      // Mesmo conselho + número + UF já cadastrado para esta empresa: não cria outro.
+      const daEmpresa = (profissionaisCadastrados as any[]).filter(
+        (p) => !p.empresa_id || p.empresa_id === empresaId,
+      );
+      const existente = acharMesmoRegistro(daEmpresa, { crm: registroFinal, uf_crm: ufFinal });
+      if (existente) {
+        toast.info(`Já cadastrado: ${rotuloProfissional(existente)}. Nenhum cadastro novo foi criado.`);
+        onSuccess();
+        onOpenChange(false);
+        return;
+      }
 
       const { error } = await (supabase.from as any)("aso_medicos").insert({
         empresa_id: empresaId || null,

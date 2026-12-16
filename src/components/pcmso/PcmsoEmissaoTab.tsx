@@ -81,7 +81,7 @@ export default function PcmsoEmissaoTab({ pcmso }: PcmsoEmissaoTabProps) {
   // Condições impeditivas
   const semPgr = !pcmso.pgr_base_id;
   const semMedico = !pcmso.medico_coordenador_id && !pcmso.medico_nome;
-  const prontoParaAtivar = !semPgr;
+  const prontoParaAtivar = !semPgr && !semMedico;
 
   return (
     <div className="space-y-6 max-w-4xl mx-auto">
