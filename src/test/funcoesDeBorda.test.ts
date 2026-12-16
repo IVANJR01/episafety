@@ -108,7 +108,6 @@ describe("repositório × retrato das publicadas", () => {
     // Lista de pendências do ALTO-03/ALTO-04. Publicou uma? Tire daqui e do
     // "nao_publicadas" do retrato. Apareceu outra? É chamada nova para nada.
     expect(quebradas).toEqual([
-      "admin-set-password",
       "alertas-vencimento-sst",
       "analyze-certificate",
       "gdrive-token",

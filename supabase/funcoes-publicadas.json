@@ -1,29 +1,63 @@
 {
-  "_leia": "Retrato das Edge Functions publicadas no Supabase (produção). Conferido em 2026-12-16 pela lista do painel. Atualize sempre que publicar, apagar ou renomear uma função. O teste src/test/funcoesDeBorda.test.ts compara este arquivo com as pastas de supabase/functions e com o config.toml.",
+  "_leia": "Retrato das Edge Functions publicadas no Supabase (produção). Conferido em 2026-12-16 pela lista do painel (admin-set-password publicada no endereço certo nesse dia). Atualize sempre que publicar, apagar ou renomear uma função. O teste src/test/funcoesDeBorda.test.ts compara este arquivo com as pastas de supabase/functions e com o config.toml.",
   "publicadas": {
-    "assinar-pdf": { "verify_jwt": true },
-    "assinatura-importada": { "verify_jwt": true },
-    "backup-diario": { "verify_jwt": false },
-    "cleanup-storage": { "verify_jwt": true },
-    "consulta-ca": { "verify_jwt": true },
-    "copiar-assinaturas-importadas": { "verify_jwt": false },
-    "create-user": { "verify_jwt": true },
-    "gdrive-proxy": { "verify_jwt": false },
-    "google-drive": { "verify_jwt": false },
-    "importacao-assistida": { "verify_jwt": true },
-    "portal-rh-aso-download": { "verify_jwt": true },
-    "resend-dominio": { "verify_jwt": false },
-    "send-purchase-email": { "verify_jwt": true },
-    "signed-url": { "verify_jwt": true },
-    "sugerir-nr": { "verify_jwt": true },
-    "update-profile": { "verify_jwt": true },
+    "admin-set-password": {
+      "verify_jwt": true
+    },
+    "assinar-pdf": {
+      "verify_jwt": true
+    },
+    "assinatura-importada": {
+      "verify_jwt": true
+    },
+    "backup-diario": {
+      "verify_jwt": false
+    },
+    "cleanup-storage": {
+      "verify_jwt": true
+    },
+    "consulta-ca": {
+      "verify_jwt": true
+    },
+    "copiar-assinaturas-importadas": {
+      "verify_jwt": false
+    },
+    "create-user": {
+      "verify_jwt": true
+    },
+    "gdrive-proxy": {
+      "verify_jwt": false
+    },
+    "google-drive": {
+      "verify_jwt": false
+    },
+    "importacao-assistida": {
+      "verify_jwt": true
+    },
+    "portal-rh-aso-download": {
+      "verify_jwt": true
+    },
+    "resend-dominio": {
+      "verify_jwt": false
+    },
+    "send-purchase-email": {
+      "verify_jwt": true
+    },
+    "signed-url": {
+      "verify_jwt": true
+    },
+    "sugerir-nr": {
+      "verify_jwt": true
+    },
+    "update-profile": {
+      "verify_jwt": true
+    },
     "swift-endpoint": {
       "verify_jwt": true,
-      "sem_pasta": "É a admin-set-password publicada com o endereço errado (nome interno admin-set-password, endereço swift-endpoint). A tela chama admin-set-password, que não existe publicada: o botão de trocar senha não funciona."
+      "sem_pasta": "Cópia antiga da admin-set-password publicada com o endereço errado. Desde 2026-12-16 a admin-set-password está no endereço certo e a tela não usa mais esta; apagar só com autorização."
     }
   },
   "nao_publicadas": {
-    "admin-set-password": "Publicada por engano com o endereço swift-endpoint (ver acima).",
     "alertas-vencimento-sst": "O agendamento diário (cron 'arquivo-digital-alertas-vencimento') chama este endereço, que responde 404.",
     "analyze-certificate": "A tela chama; responde 404 (ALTO-04).",
     "gdrive-storage": "Nenhuma tela chama.",
