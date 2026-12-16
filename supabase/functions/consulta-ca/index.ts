@@ -18,7 +18,10 @@ const LIMITE_FOTO_BYTES = 3 * 1024 * 1024;
 async function baixarFoto(url: string): Promise<{ dataUrl: string; tipo: string; bytes: number } | null> {
   try {
     const r = await fetch(url, {
-      headers: { "User-Agent": "Mozilla/5.0", Referer: "https://consultaca.com/" },
+      headers: {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+        Referer: "https://consultaca.com/",
+      },
       signal: AbortSignal.timeout(10_000),
     });
     if (!r.ok) return null;
@@ -32,10 +35,6 @@ async function baixarFoto(url: string): Promise<{ dataUrl: string; tipo: string;
   } catch {
     return null;
   }
-}
-function extractText(html: string, pattern: RegExp): string | null {
-  const match = html.match(pattern);
-  return match ? match[1].trim() : null;
 }
 
 function parseConsultaCA(html: string, ca: string) {
@@ -173,17 +172,13 @@ Deno.serve(async (req) => {
      * Não expõe nada que já não esteja na página pública do CA.
      */
     if (diagnostico) {
-      const ogs = [...html.matchAll(/<meta[^>]+(?:property|name)=["'](og:image|twitter:image)[^>]*>/gi)]
-        .map((m) => m[0]).slice(0, 5);
-      const imgs = [...html.matchAll(/<img[^>]*>/gi)].map((m) => m[0].slice(0, 220)).slice(0, 25);
+      // Só os endereços da pasta de fotos de CA: é o que a regra de
+      // extrairImagem.ts procura, então é o que interessa conferir.
+      const fotos = [...html.matchAll(/(?:src|href)=["']([^"']*\/files\/fotos_ca\/[^"']+)["']/gi)]
+        .map((m) => m[1]).slice(0, 10);
       return new Response(JSON.stringify({
         success: true,
-        diagnostico: {
-          tamanho_html: html.length,
-          escolhida: data.imagem_url,
-          metas_de_imagem: ogs,
-          tags_img: imgs,
-        },
+        diagnostico: { tamanho_html: html.length, escolhida: data.imagem_url, fotos_de_ca_na_pagina: fotos },
       }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
     }
 
@@ -192,7 +187,9 @@ Deno.serve(async (req) => {
     let foto: { dataUrl: string; tipo: string; bytes: number } | null = null;
     if (comFoto && data.imagem_url) foto = await baixarFoto(data.imagem_url);
 
-    console.log('CA data found:', JSON.stringify({ ...data, imagem_url: data.imagem_url }));
+    // No registro vai só o número, o endereço da foto e o tamanho dela —
+    // não a ficha inteira nem a foto em base64.
+    console.log('CA data found:', JSON.stringify({ ca: data.ca, imagem_url: data.imagem_url, foto_bytes: foto?.bytes ?? null }));
 
     return new Response(
       JSON.stringify({ success: true, data: { ...data, foto } }),
