@@ -11,6 +11,7 @@ import { assinaturaDiretoDaOrigem, assinaturaEmArquivo, dataUrlDaAssinatura } fr
 import ImportarHistoricoEpiDialog from "@/components/entregas/ImportarHistoricoEpiDialog";
 import ImportarFichasAssinadasDialog from "@/components/entregas/ImportarFichasAssinadasDialog";
 import { useState, useRef, useMemo, useCallback, useEffect } from "react";
+import { episParaEscolher, mostrarLocalDeBaixa, rotuloSalvarEntrega } from "@/lib/entregaSimples";
 import { useFormDraft } from "@/hooks/useFormDraft";
 import { Plus, Trash2, FileText, Search, Loader2, PenLine, CheckCircle2, AlertCircle, ScanFace, ShieldCheck, Camera, WifiOff, RotateCcw, Link } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -485,6 +486,12 @@ export default function Entregas() {
   const [quickRegisterTamanho, setQuickRegisterTamanho] = useState("");
   const [quickRegisterSaving, setQuickRegisterSaving] = useState(false);
   const [epiDropdownResults, setEpiDropdownResults] = useState<EPI[]>([]);
+  /** Lista de EPIs aberta ao tocar no campo, mesmo sem digitar (como no app de campo). */
+  const [listaEpiAberta, setListaEpiAberta] = useState(false);
+  /** Lista de trabalhadores aberta ao tocar no campo. */
+  const [listaFuncAberta, setListaFuncAberta] = useState(false);
+  /** Abre o seletor de unidade de origem (fica fechado numa linha "Sai de: …"). */
+  const [trocarUnidade, setTrocarUnidade] = useState(false);
   const [epiList, setEpiList] = useState<EpiItem[]>([]);
   const [contractEpis, setContractEpis] = useState<EPI[]>([]);
 
@@ -592,6 +599,7 @@ export default function Entregas() {
     });
     setEpiCaSearch("");
     setEpiDropdownResults([]);
+    setListaEpiAberta(false);
   }, [epiList, epis, entregas, form.funcionario_id, form.data]);
 
   const confirmarItem = useCallback(() => {
@@ -639,19 +647,14 @@ export default function Entregas() {
     setEpiList(prev => prev.filter(e => e.epi.id !== epiId));
   };
 
+  // Lista aberta: todos os EPIs ao tocar no campo; filtra a cada letra.
   useEffect(() => {
-    const term = epiCaSearch.trim().toLowerCase();
-    if (!term || term.length < 2) {
+    if (!listaEpiAberta) {
       setEpiDropdownResults([]);
       return;
     }
-    const matched = availableEpis.filter(e =>
-      e.nome.toLowerCase().includes(term) ||
-      (e.descricao && e.descricao.toLowerCase().includes(term)) ||
-      (e.ca && e.ca.includes(term))
-    );
-    setEpiDropdownResults(matched);
-  }, [epiCaSearch, availableEpis]);
+    setEpiDropdownResults(episParaEscolher(availableEpis, epiCaSearch));
+  }, [epiCaSearch, availableEpis, listaEpiAberta]);
 
   const handleSearchCA = async () => {
     if (!epiCaSearch.trim()) return;
@@ -1744,7 +1747,7 @@ export default function Entregas() {
                 problema de alcance, então segue como botão comum. */}
             {canCreate && (
               <Button onClick={() => { refetchEpis(); setOpen(true); }} className="hidden lg:inline-flex text-xs sm:text-sm">
-                <Plus className="w-4 h-4 mr-1 sm:mr-2" />Nova Entrega
+                <Plus className="w-4 h-4 mr-1 sm:mr-2" />Nova entrega
               </Button>
             )}
           </>
@@ -2104,58 +2107,49 @@ export default function Entregas() {
         </AlertDialogContent>
       </AlertDialog>
 
-      <Dialog open={open} onOpenChange={v => { setOpen(v); if (!v) { setFormFuncSearch(""); setEpiCaSearch(""); setEpiList([]); setEpiDropdownResults([]); setDescarteSubstituicao(true); setDescarteDescricao(""); setDevolucaoTarget(null); setDevolucaoObs(""); setDevolucaoDestino("estoque"); } }}>
-        <DialogContent className="sm:max-w-lg">
+      <Dialog open={open} onOpenChange={v => { setOpen(v); if (!v) { setFormFuncSearch(""); setEpiCaSearch(""); setEpiList([]); setEpiDropdownResults([]); setDescarteSubstituicao(true); setDescarteDescricao(""); setDevolucaoTarget(null); setDevolucaoObs(""); setDevolucaoDestino("estoque"); setListaEpiAberta(false); setListaFuncAberta(false); setTrocarUnidade(false); } }}>
+        {/* No celular a entrega ocupa a tela toda, como no app de campo. */}
+        <DialogContent className="sm:max-w-lg max-sm:h-[100dvh] max-sm:max-h-[100dvh] max-sm:w-screen max-sm:max-w-none max-sm:rounded-none max-sm:overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>Nova Movimentação</DialogTitle>
+            <DialogTitle>{normalizeEntregaTipo(form.tipo) === "devolucao" ? "Devolução de EPI" : "Nova entrega de EPI"}</DialogTitle>
             {contratoId && contractEpis.length > 0 && (
               <p className="text-xs text-muted-foreground">Usando estoque do contrato ({contractEpis.length} EPIs disponíveis)</p>
             )}
+            {/*
+              Formato simples (dezembro/2026): Trabalhador → Data → EPI →
+              Salvar → assinatura. O seletor "Movimentação" saiu do topo; a
+              devolução, que é menos comum, fica num link. O motivo
+              (entrega, substituição, perda, dano) é de cada EPI.
+            */}
+            {podeDevolver && (
+              <button
+                type="button"
+                className="self-start text-xs text-primary underline-offset-2 hover:underline"
+                onClick={() => {
+                  const devolvendo = normalizeEntregaTipo(form.tipo) === "devolucao";
+                  setForm({ ...form, tipo: devolvendo ? "entrega" : "devolucao" });
+                  setDevolucaoTarget(null);
+                }}
+              >
+                {normalizeEntregaTipo(form.tipo) === "devolucao" ? "📦 Voltar para entrega" : "↩️ Registrar devolução"}
+              </button>
+            )}
           </DialogHeader>
           <div className="grid gap-4 py-2">
-            <div>
-              <Label>Movimentação</Label>
-              {/* O motivo (entrega, substituição, perda, dano) agora é de cada
-                  EPI, escolhido ao adicioná-lo. Aqui só se separa entrega de
-                  devolução, que tem outro fluxo. */}
-              <Select value={normalizeEntregaTipo(form.tipo) === "devolucao" ? "devolucao" : "entrega"} onValueChange={v => setForm({ ...form, tipo: normalizeEntregaTipo(v) })}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                 <SelectContent>
-                  <SelectItem value="entrega">📦 Entrega de EPI</SelectItem>
-                  {podeDevolver && <SelectItem value="devolucao">↩️ Devolução</SelectItem>}
-                </SelectContent>
-              </Select>
-            </div>
-
-            {/* Devolução é o EPI voltando: não há unidade de onde ele sai. */}
-            <div className={normalizeEntregaTipo(form.tipo) === "devolucao" ? "hidden" : ""}>
-              <Label>Local de Baixa (Unidade de Origem)</Label>
-              <Select value={form.unidade_origem_id || ""} onValueChange={v => setForm({ ...form, unidade_origem_id: v })}>
-                <SelectTrigger className="min-h-[44px]"><SelectValue placeholder="Selecione a unidade..." /></SelectTrigger>
-                <SelectContent>
-                  {unidades.map(u => (
-                    <SelectItem key={u.id} value={u.id}>
-                      {u.nome} {u.tipo === "matriz" ? "(Matriz)" : u.tipo === "filial" ? "(Filial)" : ""}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <p className="text-[11px] text-muted-foreground mt-1">De onde o EPI está saindo para esta entrega</p>
-            </div>
-
             <div>
               <Label>Trabalhador</Label>
               <Input
                 placeholder="Buscar por matrícula, nome ou CPF..."
                 value={formFuncSearch}
-                onChange={e => { setFormFuncSearch(e.target.value); setForm({...form, funcionario_id: ""}); setDevolucaoTarget(null); }}
-                className="mb-2"
+                onFocus={() => { if (!form.funcionario_id) setListaFuncAberta(true); }}
+                onChange={e => { setFormFuncSearch(e.target.value); setForm({...form, funcionario_id: ""}); setDevolucaoTarget(null); setListaFuncAberta(true); }}
+                className="mb-2 min-h-[44px]"
               />
-              {formFuncSearch && formFilteredFuncs.length > 0 && !form.funcionario_id && (
-                <div className="border rounded-md max-h-40 overflow-y-auto">
-                  {formFilteredFuncs.map(f => (
+              {(formFuncSearch || listaFuncAberta) && formFilteredFuncs.length > 0 && !form.funcionario_id && (
+                <div className="border rounded-md max-h-60 overflow-y-auto">
+                  {formFilteredFuncs.slice(0, 60).map(f => (
                     <button key={f.id} type="button" className="w-full text-left px-3 py-2.5 hover:bg-accent transition-colors border-b last:border-b-0"
-                      onClick={() => { setForm({...form, funcionario_id: f.id}); setFormFuncSearch(f.nome); setDevolucaoTarget(null); }}>
+                      onClick={() => { setForm({...form, funcionario_id: f.id}); setFormFuncSearch(f.nome); setDevolucaoTarget(null); setListaFuncAberta(false); }}>
                       <span className="block text-sm font-semibold leading-snug">
                         {f.matricula ? `${f.matricula} - ` : ""}{f.nome}
                       </span>
@@ -2175,8 +2169,36 @@ export default function Entregas() {
                 pelo próprio fluxo de devolução. */}
             <div className={normalizeEntregaTipo(form.tipo) === "devolucao" ? "hidden" : ""}>
               <Label>Data de entrega</Label>
-              <Input type="date" value={form.data} onChange={e => setForm({...form, data: e.target.value})} />
+              <Input type="date" value={form.data} onChange={e => setForm({...form, data: e.target.value})} className="min-h-[44px]" />
             </div>
+
+            {/* Local de baixa: já vem marcada a unidade da empresa. Fica numa
+                linha só ("Sai de: …  trocar"); o seletor abre ao tocar em
+                trocar, ou sozinho quando não há unidade marcada. */}
+            {normalizeEntregaTipo(form.tipo) !== "devolucao" && (
+              trocarUnidade || !form.unidade_origem_id || (unidades.length > 0 && !unidades.some(u => u.id === form.unidade_origem_id)) ? (
+                <div>
+                  <Label>Local de baixa (unidade de origem)</Label>
+                  <Select value={form.unidade_origem_id || ""} onValueChange={v => { setForm({ ...form, unidade_origem_id: v }); setTrocarUnidade(false); }}>
+                    <SelectTrigger className="min-h-[44px]"><SelectValue placeholder="Selecione a unidade..." /></SelectTrigger>
+                    <SelectContent>
+                      {unidades.map(u => (
+                        <SelectItem key={u.id} value={u.id}>
+                          {u.nome} {u.tipo === "matriz" ? "(Matriz)" : u.tipo === "filial" ? "(Filial)" : ""}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <p className="text-[11px] text-muted-foreground mt-1">De onde o EPI está saindo para esta entrega</p>
+                </div>
+              ) : mostrarLocalDeBaixa(unidades) ? (
+                <p className="text-xs text-muted-foreground -mt-2">
+                  Sai de: <span className="font-medium text-foreground">{getName(unidades, form.unidade_origem_id)}</span>
+                  {" · "}
+                  <button type="button" className="text-primary underline-offset-2 hover:underline" onClick={() => setTrocarUnidade(true)}>trocar</button>
+                </p>
+              ) : null
+            )}
 
             {/* Devolução: escolhe entre o que o colaborador tem em mãos, em vez
                 de buscar no catálogo. É essa entrega que será marcada como
@@ -2238,10 +2260,12 @@ export default function Entregas() {
               <p className="text-[11px] text-muted-foreground mb-1">É possível pesquisar o EPI por CA ou nome.</p>
               <div className="flex gap-2">
                 <Input
-                  placeholder="Digite o CA ou o nome do EPI..."
+                  placeholder="Toque para ver a lista ou digite o CA / nome..."
                   value={epiCaSearch}
-                  onChange={e => { setEpiCaSearch(e.target.value); setEpiDropdownResults([]); }}
+                  onFocus={() => setListaEpiAberta(true)}
+                  onChange={e => { setEpiCaSearch(e.target.value); setListaEpiAberta(true); }}
                   onKeyDown={e => e.key === "Enter" && handleSearchCA()}
+                  className="min-h-[44px]"
                 />
                 <Button type="button" variant="outline" onClick={handleSearchCA} disabled={epiSearching}>
                   {epiSearching ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
@@ -2414,7 +2438,7 @@ export default function Entregas() {
               </Button>
             ) : (
               <Button onClick={handleSave} disabled={epiList.length === 0 || saving}>
-                {saving ? "Salvando..." : `Continuar p/ Assinatura (${epiList.length} EPI${epiList.length !== 1 ? "s" : ""})`}
+                {rotuloSalvarEntrega(epiList.length, saving)}
               </Button>
             )}
           </DialogFooter>
