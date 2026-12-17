@@ -1,0 +1,178 @@
+/**
+ * O conteúdo da Ordem de Serviço: o que entra em cada campo e como o texto
+ * aparece no PDF.
+ *
+ * Por que existe (OS do GES-02 COSTURA, dezembro/2026):
+ *   - A descrição da atividade não vinha sozinha. A tela só buscava a
+ *     descrição da função no escopo "Por Função"; emitida "Por GES" ou
+ *     "Por funcionário", o campo ficava vazio — mesmo com a função
+ *     cadastrada e descrita — e o técnico colava o texto à mão.
+ *   - O PDF mostrava a exposição como está no banco ("continua", sem
+ *     acento), quebras de linha do texto colado no meio da frase e os
+ *     riscos em texto corrido, sem os possíveis danos.
+ *
+ * Sem React, sem Supabase e sem jsPDF: só regra, para ser testada.
+ */
+import { GRUPO_RISCO_LABEL } from "./gesFicha";
+
+/* ------------------------------------------------------------------ */
+/* Descrição das atividades                                           */
+/* ------------------------------------------------------------------ */
+
+export type OrigemAtividades = "funcao" | "ges" | "manual" | "vazio";
+
+/**
+ * Qual texto vai no campo "Atividades desenvolvidas".
+ *
+ * Ordem de preferência: a descrição da FUNÇÃO (é o que a pessoa faz), a do
+ * GES e, por último, nada. Vale para qualquer escopo — o escopo diz para
+ * quem a OS é, não de onde vem a descrição.
+ *
+ * O que o técnico escreveu à mão não é apagado: só é trocado o texto que
+ * está vazio ou que foi a própria tela que preencheu da última vez
+ * (`ultimaAutomatica`).
+ */
+export function atividadesParaOs(entrada: {
+  descricaoFuncao?: string | null;
+  descricaoGes?: string | null;
+  atual?: string | null;
+  ultimaAutomatica?: string | null;
+}): { texto: string; origem: OrigemAtividades } {
+  const atual = (entrada.atual || "").trim();
+  const ultima = (entrada.ultimaAutomatica || "").trim();
+  const escritoAMao = atual !== "" && atual !== ultima;
+  if (escritoAMao) return { texto: entrada.atual as string, origem: "manual" };
+
+  const funcao = textoCorrido(entrada.descricaoFuncao);
+  if (funcao) return { texto: funcao, origem: "funcao" };
+  const ges = textoCorrido(entrada.descricaoGes);
+  if (ges) return { texto: ges, origem: "ges" };
+  return { texto: "", origem: "vazio" };
+}
+
+/* ------------------------------------------------------------------ */
+/* Texto                                                              */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Junta as quebras de linha que caem no meio da frase.
+ *
+ * Texto colado de PDF ou de e-mail chega com uma quebra a cada linha
+ * visual ("apoio às operações\nprodutivas"). Quebra depois de ponto final,
+ * dois-pontos ou ponto e vírgula, ou linha que começa com marcador de
+ * lista, é de propósito e fica. Linha em branco separa parágrafo e fica.
+ */
+export function textoCorrido(texto: string | null | undefined): string {
+  const linhas = (texto || "").replace(/\r\n?/g, "\n").split("\n").map((l) => l.replace(/[ \t]+/g, " ").trim());
+  const saida: string[] = [];
+  for (const linha of linhas) {
+    if (!linha) {
+      if (saida.length && saida[saida.length - 1] !== "") saida.push("");
+      continue;
+    }
+    const anterior = saida[saida.length - 1];
+    const comecaLista = /^([-•*–—]|\d+[.)])\s/.test(linha);
+    const fimDeFrase = anterior !== undefined && /[.:;!?]$/.test(anterior);
+    if (anterior && !comecaLista && !fimDeFrase) {
+      saida[saida.length - 1] = `${anterior} ${linha}`;
+    } else {
+      saida.push(linha);
+    }
+  }
+  while (saida.length && saida[saida.length - 1] === "") saida.pop();
+  return saida.join("\n");
+}
+
+/** Exposição como gente escreve: o banco guarda o valor do enum. */
+const EXPOSICAO: Record<string, string> = {
+  continua: "Contínua",
+  "contínua": "Contínua",
+  intermitente: "Intermitente",
+  eventual: "Eventual",
+  ocasional: "Ocasional",
+  habitual: "Habitual",
+  nao_aplicavel: "Não se aplica",
+};
+
+export function rotuloExposicao(valor: string | null | undefined): string {
+  const v = (valor || "").trim();
+  if (!v) return "—";
+  const conhecido = EXPOSICAO[v.toLowerCase()];
+  if (conhecido) return conhecido;
+  const comEspaco = v.replace(/_/g, " ");
+  return comEspaco.charAt(0).toUpperCase() + comEspaco.slice(1);
+}
+
+/** Data do banco ("2026-12-15" ou com hora) em dd/mm/aaaa, sem o fuso puxar para o dia anterior. */
+export function dataBr(valor: string | null | undefined): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec((valor || "").trim());
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : "—";
+}
+
+/** CNPJ com pontuação; o que não for CNPJ volta como veio. */
+export function cnpjFormatado(valor: string | null | undefined): string {
+  const d = (valor || "").replace(/\D/g, "");
+  if (d.length !== 14) return (valor || "").trim() || "—";
+  return `${d.slice(0, 2)}.${d.slice(2, 5)}.${d.slice(5, 8)}/${d.slice(8, 12)}-${d.slice(12)}`;
+}
+
+/* ------------------------------------------------------------------ */
+/* Riscos                                                             */
+/* ------------------------------------------------------------------ */
+
+export interface RiscoParaTabela {
+  grupo?: string | null;
+  descricao: string;
+  fonte?: string | null;
+  exposicao?: string | null;
+  lesoes?: string | null;
+}
+
+/** Ordem da NR-01/eSocial: físico, químico, biológico, ergonômico, acidente. */
+const ORDEM_GRUPO = ["fisico", "quimico", "biologico", "ergonomico", "acidente", "outro"];
+
+/**
+ * Linhas da tabela de riscos: [grupo, agente/perigo, fonte, exposição,
+ * possíveis danos]. Campo vazio vira "—", nunca célula em branco que
+ * pareça esquecimento.
+ */
+export function linhasDeRiscos(riscos: RiscoParaTabela[]): string[][] {
+  const pos = (g: string) => {
+    const i = ORDEM_GRUPO.indexOf(g);
+    return i === -1 ? ORDEM_GRUPO.length : i;
+  };
+  return [...(riscos || [])]
+    .filter((r) => (r?.descricao || "").trim())
+    .map((r, i) => ({ r, i, g: (r.grupo || "outro").trim().toLowerCase() }))
+    .sort((a, b) => pos(a.g) - pos(b.g) || a.i - b.i)
+    .map(({ r, g }) => [
+      GRUPO_RISCO_LABEL[g] || rotuloExposicao(g),
+      textoCorrido(r.descricao),
+      textoCorrido(r.fonte) || "—",
+      rotuloExposicao(r.exposicao),
+      textoCorrido(r.lesoes) || "—",
+    ]);
+}
+
+/* ------------------------------------------------------------------ */
+/* Ciência do trabalhador                                             */
+/* ------------------------------------------------------------------ */
+
+/**
+ * A declaração que dá valor à OS: sem ela, a assinatura não diz o que foi
+ * recebido. NR-01, 1.4.1 "b" (o empregador informa por ordem de serviço) e
+ * CLT, art. 158 (o empregado cumpre as normas e as instruções recebidas).
+ */
+export const DECLARACAO_CIENCIA =
+  "Declaro que recebi, li e compreendi esta Ordem de Serviço, que fui informado(a) dos riscos " +
+  "da minha atividade, das medidas de prevenção e dos EPIs que devo usar, e que me comprometo a " +
+  "cumpri-la. Estou ciente de que a recusa injustificada em observar as instruções de segurança " +
+  "constitui ato faltoso (CLT, art. 158, parágrafo único).";
+
+/** "Fortaleza/CE, ____/____/______" — a data fica em branco para o trabalhador preencher ao assinar. */
+export function linhaLocalEData(cidade?: string | null, uf?: string | null): string {
+  const c = (cidade || "").trim();
+  const u = (uf || "").trim().toUpperCase();
+  const local = c && u ? `${c}/${u}` : c || "________________________";
+  return `${local}, ____/____/________`;
+}

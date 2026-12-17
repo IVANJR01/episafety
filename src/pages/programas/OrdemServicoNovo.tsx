@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
@@ -18,6 +18,7 @@ import {
   funcionariosDoGes,
 } from "@/lib/ordemServicoDoGes";
 import { loadGheFicha, riscosToSnapshot, GRUPO_RISCO_LABEL } from "@/lib/gesFicha";
+import { atividadesParaOs } from "@/lib/osDocumento";
 import { OsEscopo, OsRiscoSnapshot, OsEpiSnapshot, OrdemServicoSst } from "@/lib/osTypes";
 
 export default function OrdemServicoNovo() {
@@ -31,10 +32,16 @@ export default function OrdemServicoNovo() {
 
   const [empresas, setEmpresas] = useState<{ id: string; nome: string }[]>([]);
   const [ghes, setGhes] = useState<{ id: string; codigo: string; nome: string; empresa_id: string }[]>([]);
-  const [funcoes, setFuncoes] = useState<{ id: string; nome_funcao: string; ghe_id: string }[]>([]);
+  const [funcoes, setFuncoes] = useState<{ id: string; nome_funcao: string; ghe_id: string; funcao_id?: string | null }[]>([]);
   /** ghe_id -> setor, do inventário do PGR. Ver rotuloDoGes. */
   const [setorPorGes, setSetorPorGes] = useState<Record<string, string>>({});
   const [funcionarios, setFuncionarios] = useState<{ id: string; nome: string; matricula: string | null; empresa_id: string }[]>([]);
+  /*
+   * O último texto de atividades que a própria tela preencheu. Se o campo
+   * ainda tem esse texto, trocar a função troca a descrição; se o técnico
+   * escreveu outra coisa, o texto dele fica. Ver atividadesParaOs.
+   */
+  const atividadesAutomaticas = useRef("");
 
   const [form, setForm] = useState<any>({
     empresa_id: empresaId || "",
@@ -211,10 +218,20 @@ export default function OrdemServicoNovo() {
     if (aviso) toast.warning(aviso.titulo, { description: aviso.detalhe });
 
     setForm((f: any) => ({ ...f, ghe_id: gheId, funcao_id: funcaoId }));
-    carregarDoGhe(gheId, funcaoId, form.escopo);
+    /*
+     * A lista vai junto: `setFuncoes` acima só vale no próximo desenho da
+     * tela, e sem ela a função escolhida não era achada — a descrição da
+     * atividade não vinha.
+     */
+    carregarDoGhe(gheId, funcaoId, form.escopo, lista);
   };
 
-  const carregarDoGhe = async (gheIdBruto: any = form.ghe_id, funcaoIdBruto: any = form.funcao_id, escopo = form.escopo) => {
+  const carregarDoGhe = async (
+    gheIdBruto: any = form.ghe_id,
+    funcaoIdBruto: any = form.funcao_id,
+    _escopo = form.escopo,
+    funcoesDoGes: { id: string; funcao_id?: string | null }[] = funcoes,
+  ) => {
     /* Tranca contra `onClick={carregarDoGhe}` — ver idOuPadrao. */
     const gheId = idOuPadrao(gheIdBruto, form.ghe_id);
     const funcaoId = idOuPadrao(funcaoIdBruto, "");
@@ -247,23 +264,24 @@ export default function OrdemServicoNovo() {
         setorDoGes = setorDoInventario(itens);
       }
       
-      const fnSelecionada = escopo === "funcao" && funcaoId 
-        ? funcoes.find((f: any) => f.id === funcaoId) 
+      /*
+       * A descrição da função vale em QUALQUER escopo. Antes só era buscada
+       * em "Por Função": a OS emitida "Por GES" ou "Por funcionário" saía
+       * com o campo vazio, mesmo com a função descrita no cadastro.
+       */
+      const fnSelecionada = funcaoId
+        ? (funcoesDoGes || []).find((f) => f.id === funcaoId)
         : null;
-      
-      let atividadesFuncao = null;
+
+      let atividadesFuncao: string | null = null;
       if (fnSelecionada?.funcao_id) {
         const { data: sstFn } = await (supabase as any)
           .from("sst_funcoes")
           .select("descricao_atividades")
           .eq("id", fnSelecionada.funcao_id)
           .maybeSingle();
-        if (sstFn?.descricao_atividades) {
-          atividadesFuncao = sstFn.descricao_atividades;
-        }
+        atividadesFuncao = sstFn?.descricao_atividades || null;
       }
-      
-      const atividades = atividadesFuncao || ficha.cabecalho.descricao_atividades || form.atividades;
       const medidas = [ficha.cabecalho.medidas_controle_existentes, ficha.cabecalho.medidas_controle_recomendadas]
         .filter(Boolean)
         .join("\n") || medidasDoGes;
@@ -274,7 +292,16 @@ export default function OrdemServicoNovo() {
       setForm((f: any) => ({
         ...f,
         titulo: f.titulo || `Ordem de Serviço — ${rotuloDoGes(ficha.cabecalho as any, setorDoGes)}`,
-        atividades,
+        atividades: (() => {
+          const r = atividadesParaOs({
+            descricaoFuncao: atividadesFuncao,
+            descricaoGes: ficha.cabecalho.descricao_atividades,
+            atual: f.atividades,
+            ultimaAutomatica: atividadesAutomaticas.current,
+          });
+          if (r.origem === "funcao" || r.origem === "ges") atividadesAutomaticas.current = r.texto;
+          return r.texto;
+        })(),
         riscos_snapshot: riscos,
         /* O snapshot da OS guarda nome e CA; o inventário só tem o nome. */
         epis_snapshot: f.epis_snapshot?.length
@@ -286,6 +313,11 @@ export default function OrdemServicoNovo() {
         responsabilidades: f.responsabilidades ||
           "Cumprir integralmente as medidas de segurança; usar corretamente os EPIs fornecidos; comunicar imediatamente ao superior qualquer condição insegura; não realizar atividade para a qual não tenha sido treinado.",
       }));
+      if (fnSelecionada && !(atividadesFuncao || "").trim() && !(ficha.cabecalho.descricao_atividades || "").trim()) {
+        toast.warning("A função escolhida está sem descrição de atividades.", {
+          description: "Escreva a descrição aqui ou complete o cadastro da função para as próximas OS.",
+        });
+      }
       if (riscos.length === 0) {
         toast.warning("Este GES não tem risco no inventário do PGR.", {
           description: "Cadastre os riscos no PGR — a Ordem de Serviço precisa informá-los ao trabalhador (NR-01, 1.4.1 'b').",

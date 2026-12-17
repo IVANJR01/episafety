@@ -1,0 +1,130 @@
+import { describe, expect, it } from "vitest";
+import { gerarOsPdf, OsPdfContext } from "./osPdf";
+import { OrdemServicoSst } from "./osTypes";
+
+/*
+ * PDF da OS com dados FICTÍCIOS, no formato da OS do GES-02 COSTURA que
+ * saiu ruim em dezembro/2026: 3 riscos, sem EPI, texto colado com quebra
+ * no meio da frase.
+ */
+function osFicticia(extra: Partial<OrdemServicoSst> = {}): OrdemServicoSst {
+  return {
+    id: "00000000-0000-4000-8000-000000000001",
+    empresa_id: "00000000-0000-4000-8000-000000000002",
+    ghe_id: null, funcao_id: null, funcionario_id: null,
+    escopo: "ghe",
+    titulo: "Ordem de Serviço — GES-02 — COSTURA",
+    atividades: "Auxilia nas atividades de costura, preparação, separação, conferência, organização e distribuição de peças e materiais, abastecimento de máquinas e apoio às operações\nprodutivas, preparando os produtos para as etapas seguintes do processo de produção.",
+    riscos_snapshot: [
+      { grupo: "ergonomico", descricao: "Psicossociais", fonte: "Excesso de demandas no trabalho (sobrecarga)", exposicao: "continua" },
+      { grupo: "ergonomico", descricao: "Postura inadequada", fonte: "Permanência sentada e movimentos repetitivos.", exposicao: "continua", lesoes: "Dores lombares" },
+      { grupo: "acidente", descricao: "Perfuração", fonte: "Contato acidental com a agulha da máquina de costura.", exposicao: "continua" },
+    ],
+    epis_snapshot: [],
+    medidas_preventivas: "Ajuste da cadeira e bancada, pausas e alternância de atividades.\nCuidados durante a operação da máquina",
+    /* Os textos padrão que a tela preenche, no tamanho real. */
+    proibicoes: "É proibido executar a atividade sem os EPIs indicados, sem treinamento, sob efeito de álcool ou substâncias entorpecentes, ou fora dos procedimentos operacionais estabelecidos.",
+    procedimentos_acidente: "Em caso de acidente: interromper a atividade, prestar primeiros socorros, acionar o supervisor imediato e o SESMT, isolar o local e comunicar formalmente para abertura de CAT.",
+    responsabilidades: null,
+    responsavel_tecnico_nome: "Técnico Fictício de Segurança",
+    responsavel_tecnico_registro: "00000/UF",
+    status: "emitida", versao: 1, data_emissao: "2026-12-15",
+    pdf_hash: null, pdf_drive_view_link: null, pdf_gerado_em: null,
+    created_at: "2026-12-15T00:00:00Z", updated_at: "2026-12-15T00:00:00Z",
+    ...extra,
+  };
+}
+
+function contexto(os = osFicticia()): OsPdfContext {
+  return {
+    os,
+    empresaNome: "EMPRESA FICTÍCIA DE CONFECÇÃO LTDA",
+    empresaCnpj: "11222333000181",
+    empresaCidade: "Cidade Exemplo", empresaUf: "CE",
+    gheNome: "GES-02 — COSTURA",
+    funcaoNome: "AUXILIAR DE COSTURA",
+    funcionarioNome: "PESSOA FICTÍCIA DA SILVA",
+    funcionarioMatricula: null,
+  };
+}
+
+/* Cada texto escrito no PDF (jsPDF grava sem compressão), com a página e a altura em mm. */
+interface TextoNaPagina { pagina: number; yMm: number; texto: string }
+function textosDoPdf(doc: ReturnType<typeof gerarOsPdf>): TextoNaPagina[] {
+  const paginas = (doc as unknown as { internal: { pages: string[][] } }).internal.pages;
+  const saida: TextoNaPagina[] = [];
+  paginas.forEach((conteudo, i) => {
+    if (!conteudo) return;
+    for (const m of conteudo.join("\n").matchAll(/([\d.]+) ([\d.]+) Td\s*\((.*?)\) Tj/g)) {
+      saida.push({ pagina: i, yMm: 297 - (Number(m[2]) * 25.4) / 72, texto: m[3] });
+    }
+  });
+  return saida;
+}
+function textoDoPdf(ctx: OsPdfContext): string {
+  return textosDoPdf(gerarOsPdf(ctx)).map((t) => t.texto).join(" ");
+}
+
+describe("PDF da Ordem de Serviço", () => {
+  /* Para olhar o PDF: OS_PDF_AMOSTRA=/caminho/amostra.pdf npx vitest run src/lib/osPdf.test.ts */
+  it.runIf(!!process.env.OS_PDF_AMOSTRA)("grava a amostra fictícia", async () => {
+    const { writeFileSync } = await import("node:fs");
+    writeFileSync(process.env.OS_PDF_AMOSTRA as string, Buffer.from(gerarOsPdf(contexto()).output("arraybuffer")));
+  });
+
+  it("a OS típica cabe numa página só — assinatura junto do texto", () => {
+    const doc = gerarOsPdf(contexto());
+    expect(doc.getNumberOfPages()).toBe(1);
+  });
+
+  it("tem a declaração de ciência e a linha de local e data", () => {
+    const t = textoDoPdf(contexto());
+    expect(t).toMatch(/Declaro que recebi, li e compreendi/);
+    expect(t).toMatch(/Cidade Exemplo\/CE, ____\/____\/________/);
+  });
+
+  it("exposição com acento e tabela com os possíveis danos", () => {
+    const t = textoDoPdf(contexto());
+    expect(t).toMatch(/Cont\S*nua/);
+    expect(t).not.toMatch(/\bcontinua\b/);
+    expect(t).toMatch(/Poss\S*veis danos/);
+    expect(t).toMatch(/Dores lombares/);
+  });
+
+  it("junta a quebra de linha do meio da frase (as duas palavras na mesma linha do PDF)", () => {
+    const linhas = textosDoPdf(gerarOsPdf(contexto())).map((t) => t.texto);
+    expect(linhas.some((l) => /opera\S*es produtivas/.test(l))).toBe(true);
+  });
+
+  it("CNPJ pontuado e data de emissão certa", () => {
+    const t = textoDoPdf(contexto());
+    expect(t).toMatch(/11\.222\.333\/0001-81/);
+    expect(t).toMatch(/15\/12\/2026/);
+  });
+
+  it("com qualquer número de riscos, nada é escrito por cima do rodapé", () => {
+    for (let n = 1; n <= 40; n++) {
+      const riscos = Array.from({ length: n }, (_, i) => ({
+        grupo: "fisico", descricao: `Agente fictício ${i + 1}`, fonte: "Fonte fictícia", exposicao: "intermitente",
+      }));
+      const doc = gerarOsPdf(contexto(osFicticia({ riscos_snapshot: riscos })));
+      const corpo = textosDoPdf(doc).filter((t) => !/^P\S*gina \d|vers\S*o 1$/.test(t.texto));
+      const fora = corpo.filter((t) => t.yMm > 286);
+      expect(fora, `com ${n} riscos`).toEqual([]);
+    }
+  });
+
+  it("OS longa passa para a segunda página sem partir a ciência da assinatura", () => {
+    const muitos = Array.from({ length: 30 }, (_, i) => ({
+      grupo: "fisico", descricao: `Agente fictício ${i + 1}`, fonte: "Fonte fictícia", exposicao: "intermitente",
+    }));
+    const doc = gerarOsPdf(contexto(osFicticia({ riscos_snapshot: muitos })));
+    const paginas = doc.getNumberOfPages();
+    expect(paginas).toBeGreaterThan(1);
+    // Declaração e assinaturas estão na mesma (última) página.
+    const porPagina = (doc as unknown as { internal: { pages: string[][] } }).internal.pages.slice(1).map((p) => p.join("\n"));
+    const ultima = porPagina[porPagina.length - 1];
+    expect(ultima).toMatch(/Declaro que recebi/);
+    expect(ultima).toMatch(/PESSOA FICT/);
+  });
+});

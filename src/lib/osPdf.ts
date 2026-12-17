@@ -1,209 +1,249 @@
-// Gerador de PDF profissional para Ordem de Serviço de SST.
-// Layout: capa + identificação + atividades + riscos + EPIs + medidas + proibições +
-// procedimentos em caso de acidente + responsabilidades + campo de assinatura.
+// Gerador do PDF da Ordem de Serviço de SST (NR-01, 1.4.1 "b").
+//
+// Refeito em dezembro/2026. A versão anterior saía em texto corrido: riscos
+// numa frase só, sem os possíveis danos, "exposição: continua" sem acento,
+// quebras de linha do texto colado no meio da frase, e as assinaturas
+// sozinhas numa segunda página — sem nenhuma declaração do que o
+// trabalhador estava assinando. O conteúdo de cada campo vem de
+// `osDocumento.ts`, que é testado; aqui é só a diagramação.
 import jsPDF from "jspdf";
-import { OrdemServicoSst, OsRiscoSnapshot, OsEpiSnapshot } from "@/lib/osTypes";
-import { GRUPO_RISCO_LABEL } from "@/lib/gesFicha";
+import autoTable, { UserOptions } from "jspdf-autotable";
+import { OrdemServicoSst, OsEpiSnapshot } from "@/lib/osTypes";
+import {
+  textoCorrido, linhasDeRiscos, dataBr, cnpjFormatado,
+  DECLARACAO_CIENCIA, linhaLocalEData,
+} from "@/lib/osDocumento";
 
 export interface OsPdfContext {
   os: OrdemServicoSst;
   empresaNome: string | null;
   empresaCnpj: string | null;
+  /** Para "Local e data" da ciência. Opcionais: sem eles a linha fica em branco. */
+  empresaCidade?: string | null;
+  empresaUf?: string | null;
   gheNome: string | null;
   funcaoNome: string | null;
   funcionarioNome: string | null;
   funcionarioMatricula: string | null;
 }
 
-const MARGIN = 15;
+const M = 14;               // margem
 const PAGE_W = 210;
-const CONTENT_W = PAGE_W - MARGIN * 2;
+const PAGE_H = 297;
+const W = PAGE_W - M * 2;   // largura útil
+const RODAPE = 285;         // nada passa daqui
+const AZUL: [number, number, number] = [30, 41, 59];
+const CINZA_CLARO: [number, number, number] = [241, 245, 249];
 
-function ensureSpace(doc: jsPDF, y: number, needed = 20): number {
-  if (y + needed > 280) {
+const ESCOPO: Record<string, string> = {
+  funcionario: "Por funcionário",
+  funcao: "Por função",
+  ghe: "Por GES",
+};
+
+function cabe(doc: jsPDF, y: number, altura: number): number {
+  if (y + altura > RODAPE) {
     doc.addPage();
-    return 20;
+    return 18;
   }
   return y;
 }
 
-function sectionTitle(doc: jsPDF, title: string, y: number): number {
-  y = ensureSpace(doc, y, 12);
-  doc.setFillColor(30, 41, 59);
-  doc.rect(MARGIN, y, CONTENT_W, 7, "F");
+function titulo(doc: jsPDF, texto: string, y: number): number {
+  y = cabe(doc, y, 16);
+  doc.setFillColor(...AZUL);
+  doc.rect(M, y, W, 5.6, "F");
   doc.setTextColor(255, 255, 255);
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(10);
-  doc.text(title, MARGIN + 2, y + 5);
+  doc.setFontSize(9);
+  doc.text(texto, M + 2, y + 4);
   doc.setTextColor(0, 0, 0);
   doc.setFont("helvetica", "normal");
-  return y + 10;
+  return y + 7.6;
 }
 
-function paragraph(doc: jsPDF, text: string | null | undefined, y: number, fontSize = 9): number {
-  if (!text || !text.trim()) return y;
-  doc.setFontSize(fontSize);
-  const lines = doc.splitTextToSize(text, CONTENT_W);
-  for (const line of lines) {
-    y = ensureSpace(doc, y, 5);
-    doc.text(line, MARGIN, y);
-    y += 5;
-  }
-  return y + 1;
-}
-
-function riscosSection(doc: jsPDF, riscos: OsRiscoSnapshot[], y: number): number {
-  if (!riscos.length) {
-    return paragraph(doc, "Não há riscos identificados para este GES.", y);
-  }
-  const grouped: Record<string, OsRiscoSnapshot[]> = {};
-  for (const r of riscos) {
-    const g = r.grupo || "outro";
-    (grouped[g] = grouped[g] || []).push(r);
-  }
+/** Parágrafos com as quebras de linha arrumadas (ver textoCorrido). */
+function paragrafo(doc: jsPDF, texto: string | null | undefined, y: number, vazio = "—"): number {
+  const limpo = textoCorrido(texto) || vazio;
   doc.setFontSize(9);
-  for (const grupo of Object.keys(grouped)) {
-    y = ensureSpace(doc, y, 8);
-    doc.setFont("helvetica", "bold");
-    doc.text(`• ${GRUPO_RISCO_LABEL[grupo] || grupo}:`, MARGIN, y);
-    y += 5;
-    doc.setFont("helvetica", "normal");
-    for (const r of grouped[grupo]) {
-      const desc = `— ${r.descricao}${r.fonte ? ` (fonte: ${r.fonte})` : ""}${r.exposicao ? ` — exposição: ${r.exposicao}` : ""}`;
-      const lines = doc.splitTextToSize(desc, CONTENT_W - 5);
-      for (const line of lines) {
-        y = ensureSpace(doc, y, 5);
-        doc.text(line, MARGIN + 5, y);
-        y += 4.5;
-      }
+  doc.setFont("helvetica", "normal");
+  for (const bloco of limpo.split("\n")) {
+    if (!bloco) { y += 2; continue; }
+    for (const linha of doc.splitTextToSize(bloco, W)) {
+      y = cabe(doc, y, 5);
+      doc.text(linha, M, y + 3);
+      y += 4.2;
     }
-    y += 2;
   }
-  return y;
+  return y + 2.5;
 }
 
-function episSection(doc: jsPDF, epis: OsEpiSnapshot[], y: number): number {
-  if (!epis.length) {
-    return paragraph(doc, "Nenhum EPI vinculado no cadastro. Preencher conforme análise de risco.", y);
+const TABELA: Partial<UserOptions> = {
+  theme: "grid",
+  margin: { left: M, right: M, bottom: PAGE_H - RODAPE },
+  styles: { font: "helvetica", fontSize: 8.5, cellPadding: 1.3, lineColor: [203, 213, 225], lineWidth: 0.2, textColor: 20, valign: "middle" },
+  headStyles: { fillColor: CINZA_CLARO, textColor: 20, fontStyle: "bold" },
+};
+
+function fimDaTabela(doc: jsPDF): number {
+  return (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 4;
+}
+
+function identificacao(doc: jsPDF, ctx: OsPdfContext, y: number): number {
+  const { os } = ctx;
+  const rot = (t: string) => ({ content: t, styles: { fontStyle: "bold" as const, fillColor: CINZA_CLARO, cellWidth: 26 } });
+  const funcionario = ctx.funcionarioNome
+    ? `${ctx.funcionarioNome}${ctx.funcionarioMatricula ? ` (matr. ${ctx.funcionarioMatricula})` : ""}`
+    : "—";
+  autoTable(doc, {
+    ...TABELA,
+    startY: y,
+    body: [
+      [rot("Empresa"), { content: ctx.empresaNome || "—", colSpan: 3 }],
+      [rot("CNPJ"), cnpjFormatado(ctx.empresaCnpj), rot("Emissão"), dataBr(os.data_emissao)],
+      [rot("GES"), ctx.gheNome || "—", rot("Escopo"), ESCOPO[os.escopo] || "—"],
+      [rot("Função"), ctx.funcaoNome || "—", rot("Versão"), String(os.versao ?? 1)],
+      [rot("Funcionário"), { content: funcionario, colSpan: 3 }],
+    ],
+  });
+  return fimDaTabela(doc);
+}
+
+function riscos(doc: jsPDF, os: OrdemServicoSst, y: number): number {
+  const linhas = linhasDeRiscos(os.riscos_snapshot || []);
+  if (!linhas.length) {
+    return paragrafo(doc, "Nenhum risco cadastrado no inventário do PGR para este GES.", y);
   }
+  autoTable(doc, {
+    ...TABELA,
+    startY: y,
+    head: [["Grupo", "Agente / perigo", "Fonte geradora", "Exposição", "Possíveis danos à saúde"]],
+    body: linhas,
+    columnStyles: {
+      0: { cellWidth: 26, fontStyle: "bold" },
+      1: { cellWidth: 38 },
+      2: { cellWidth: 52 },
+      3: { cellWidth: 20 },
+    },
+  });
+  return fimDaTabela(doc);
+}
+
+function epis(doc: jsPDF, lista: OsEpiSnapshot[], y: number): number {
+  const validos = (lista || []).filter((e) => (e?.nome || "").trim());
+  if (!validos.length) {
+    return paragrafo(doc, "Nenhum EPI vinculado a esta atividade no inventário de riscos do PGR.", y);
+  }
+  autoTable(doc, {
+    ...TABELA,
+    startY: y,
+    head: [["EPI", "CA"]],
+    body: validos.map((e) => [e.nome.trim(), (e.ca || "").trim() || "—"]),
+    columnStyles: { 1: { cellWidth: 30, halign: "center" } },
+  });
+  return fimDaTabela(doc);
+}
+
+/** Altura do bloco de ciência + assinaturas, para não deixá-lo partido. */
+function alturaDaCiencia(doc: jsPDF): number {
   doc.setFontSize(9);
-  for (const e of epis) {
-    y = ensureSpace(doc, y, 5);
-    doc.text(`• ${e.nome}${e.ca ? ` — CA ${e.ca}` : ""}`, MARGIN, y);
-    y += 5;
-  }
-  return y + 1;
+  const linhas = doc.splitTextToSize(DECLARACAO_CIENCIA, W - 6).length;
+  // título + caixa da declaração + "Local e data" + espaço para assinar + nomes
+  return 7.6 + (linhas * 4.2 + 4) + 6 + 14 + 10;
+}
+
+function cienciaEAssinaturas(doc: jsPDF, ctx: OsPdfContext, y: number): number {
+  // O bloco vai inteiro para a página: declaração e assinatura juntas.
+  y = cabe(doc, y, alturaDaCiencia(doc));
+  y = titulo(doc, "9. CIÊNCIA DO TRABALHADOR E ASSINATURAS", y);
+
+  doc.setFontSize(9);
+  const linhas = doc.splitTextToSize(DECLARACAO_CIENCIA, W - 6);
+  const alturaCaixa = linhas.length * 4.2 + 4;
+  doc.setDrawColor(203, 213, 225);
+  doc.setFillColor(...CINZA_CLARO);
+  doc.rect(M, y, W, alturaCaixa, "FD");
+  doc.text(linhas, M + 3, y + 5);
+  y += alturaCaixa + 6;
+
+  doc.text(`Local e data: ${linhaLocalEData(ctx.empresaCidade, ctx.empresaUf)}`, M, y);
+  y += 14;
+
+  const larg = 82;
+  const xRt = PAGE_W - M - larg;
+  doc.setDrawColor(0, 0, 0);
+  doc.line(M, y, M + larg, y);
+  doc.line(xRt, y, xRt + larg, y);
+
+  doc.setFont("helvetica", "bold");
+  doc.text(ctx.funcionarioNome || " ", M, y + 4.5);
+  doc.text(ctx.os.responsavel_tecnico_nome || " ", xRt, y + 4.5);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(8);
+  doc.text(`Trabalhador${ctx.funcionarioMatricula ? ` — matr. ${ctx.funcionarioMatricula}` : ""}`, M, y + 8.5);
+  const regRt = (ctx.os.responsavel_tecnico_registro || "").trim();
+  doc.text(`Responsável técnico (SST)${regRt ? ` — ${regRt}` : ""}`, xRt, y + 8.5);
+  return y + 12;
 }
 
 export function gerarOsPdf(ctx: OsPdfContext): jsPDF {
-  const { os, empresaNome, empresaCnpj, gheNome, funcaoNome, funcionarioNome, funcionarioMatricula } = ctx;
+  const { os } = ctx;
   const doc = new jsPDF({ unit: "mm", format: "a4" });
 
   // Cabeçalho
-  doc.setFillColor(30, 41, 59);
-  doc.rect(0, 0, PAGE_W, 22, "F");
+  doc.setFillColor(...AZUL);
+  doc.rect(0, 0, PAGE_W, 18, "F");
   doc.setTextColor(255, 255, 255);
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(14);
-  doc.text("ORDEM DE SERVIÇO DE SEGURANÇA DO TRABALHO", PAGE_W / 2, 10, { align: "center" });
-  doc.setFontSize(9);
+  doc.setFontSize(13.5);
+  doc.text("ORDEM DE SERVIÇO DE SEGURANÇA E SAÚDE NO TRABALHO", PAGE_W / 2, 8.5, { align: "center" });
   doc.setFont("helvetica", "normal");
-  doc.text("NR-01 — item 1.4.1 alínea b (obrigação do empregador)", PAGE_W / 2, 16, { align: "center" });
+  doc.setFontSize(8.5);
+  doc.text("NR-01, item 1.4.1, alínea \"b\"  •  CLT, art. 157, inciso II", PAGE_W / 2, 14, { align: "center" });
   doc.setTextColor(0, 0, 0);
 
-  let y = 30;
+  let y = 23;
+  y = titulo(doc, "1. IDENTIFICAÇÃO", y);
+  y = identificacao(doc, ctx, y);
 
-  // Identificação
-  y = sectionTitle(doc, "1. IDENTIFICAÇÃO", y);
-  doc.setFontSize(9);
-  const dataEmissao = os.data_emissao ? new Date(os.data_emissao).toLocaleDateString("pt-BR") : "—";
-  const linhas = [
-    ["Empresa", empresaNome || "—"],
-    ["CNPJ", empresaCnpj || "—"],
-    ["Documento", `${os.titulo}  •  Versão ${os.versao}  •  Emitida em ${dataEmissao}`],
-    ["Escopo", os.escopo === "funcionario" ? "Por funcionário" : os.escopo === "funcao" ? "Por função" : "Por GES"],
-    ["GES", gheNome || "—"],
-    ["Função", funcaoNome || "—"],
-    ["Funcionário", funcionarioNome ? `${funcionarioNome}${funcionarioMatricula ? ` (matr. ${funcionarioMatricula})` : ""}` : "—"],
-  ];
-  for (const [k, v] of linhas) {
-    y = ensureSpace(doc, y, 5);
-    doc.setFont("helvetica", "bold");
-    doc.text(`${k}:`, MARGIN, y);
-    doc.setFont("helvetica", "normal");
-    const lines = doc.splitTextToSize(v, CONTENT_W - 35);
-    doc.text(lines, MARGIN + 32, y);
-    y += 5 * lines.length;
-  }
-  y += 2;
+  y = titulo(doc, "2. ATIVIDADES DESENVOLVIDAS", y);
+  y = paragrafo(doc, os.atividades, y, "Descrição das atividades não informada.");
 
-  // Atividades
-  y = sectionTitle(doc, "2. ATIVIDADES DESENVOLVIDAS", y);
-  y = paragraph(doc, os.atividades || "—", y);
+  y = titulo(doc, "3. RISCOS OCUPACIONAIS", y);
+  y = riscos(doc, os, y);
 
-  // Riscos
-  y = sectionTitle(doc, "3. RISCOS OCUPACIONAIS", y);
-  y = riscosSection(doc, os.riscos_snapshot || [], y);
+  y = titulo(doc, "4. EPIs OBRIGATÓRIOS", y);
+  y = epis(doc, os.epis_snapshot || [], y);
 
-  // EPIs
-  y = sectionTitle(doc, "4. EPIs OBRIGATÓRIOS", y);
-  y = episSection(doc, os.epis_snapshot || [], y);
+  y = titulo(doc, "5. MEDIDAS DE PREVENÇÃO E CONTROLE", y);
+  y = paragrafo(doc, os.medidas_preventivas, y);
 
-  // Medidas preventivas
-  y = sectionTitle(doc, "5. MEDIDAS PREVENTIVAS E DE CONTROLE", y);
-  y = paragraph(doc, os.medidas_preventivas || "—", y);
+  y = titulo(doc, "6. PROIBIÇÕES", y);
+  y = paragrafo(doc, os.proibicoes, y);
 
-  // Proibições
-  y = sectionTitle(doc, "6. PROIBIÇÕES", y);
-  y = paragraph(doc, os.proibicoes || "—", y);
+  y = titulo(doc, "7. PROCEDIMENTOS EM CASO DE ACIDENTE", y);
+  y = paragrafo(doc, os.procedimentos_acidente, y);
 
-  // Procedimentos em caso de acidente
-  y = sectionTitle(doc, "7. PROCEDIMENTOS EM CASO DE ACIDENTE", y);
-  y = paragraph(doc, os.procedimentos_acidente || "—", y);
-
-  // Responsabilidades
-  y = sectionTitle(doc, "8. RESPONSABILIDADES DO TRABALHADOR", y);
-  y = paragraph(
+  y = titulo(doc, "8. RESPONSABILIDADES DO TRABALHADOR", y);
+  y = paragrafo(
     doc,
     os.responsabilidades ||
-      "O trabalhador declara que recebeu, leu e compreendeu as orientações desta Ordem de Serviço. Compromete-se a cumprir integralmente as medidas de segurança, usar corretamente os EPIs fornecidos, comunicar imediatamente ao superior qualquer condição insegura e não realizar atividade para a qual não tenha sido treinado, sob pena das sanções previstas em lei e no regulamento interno.",
+      "Cumprir integralmente as medidas de segurança; usar corretamente os EPIs fornecidos; comunicar imediatamente ao superior qualquer condição insegura; não realizar atividade para a qual não tenha sido treinado.",
     y,
   );
 
-  // Assinaturas
-  y = ensureSpace(doc, y, 45);
-  y = sectionTitle(doc, "9. ASSINATURAS", y);
-  y += 10;
-  doc.setFontSize(9);
-
-  // Coluna trabalhador
-  doc.line(MARGIN, y, MARGIN + 80, y);
-  doc.text("Trabalhador", MARGIN, y + 5);
-  if (funcionarioNome) {
-    doc.setFont("helvetica", "bold");
-    doc.text(funcionarioNome, MARGIN, y + 10);
-    doc.setFont("helvetica", "normal");
-  }
-
-  // Coluna responsável técnico
-  const rx = MARGIN + 100;
-  doc.line(rx, y, rx + 80, y);
-  doc.text("Responsável Técnico (SST)", rx, y + 5);
-  if (os.responsavel_tecnico_nome) {
-    doc.setFont("helvetica", "bold");
-    doc.text(os.responsavel_tecnico_nome, rx, y + 10);
-    doc.setFont("helvetica", "normal");
-    if (os.responsavel_tecnico_registro) doc.text(os.responsavel_tecnico_registro, rx, y + 14);
-  }
+  cienciaEAssinaturas(doc, ctx, y);
 
   // Rodapé
-  const pages = (doc as any).internal.getNumberOfPages();
-  for (let i = 1; i <= pages; i++) {
+  const paginas = doc.getNumberOfPages();
+  for (let i = 1; i <= paginas; i++) {
     doc.setPage(i);
+    doc.setDrawColor(203, 213, 225);
+    doc.line(M, 288, PAGE_W - M, 288);
     doc.setFontSize(7);
-    doc.setTextColor(120, 120, 120);
-    doc.text(`Página ${i} de ${pages}`, PAGE_W - MARGIN, 292, { align: "right" });
-    doc.text(`OS ${os.titulo} • v${os.versao}`, MARGIN, 292);
+    doc.setTextColor(110, 110, 110);
+    doc.text(`${os.titulo} • versão ${os.versao}`, M, 292);
+    doc.text(`Página ${i} de ${paginas}`, PAGE_W - M, 292, { align: "right" });
     doc.setTextColor(0, 0, 0);
   }
 
