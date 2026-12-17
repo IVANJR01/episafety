@@ -1,6 +1,6 @@
 import React from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, within, cleanup } from "@testing-library/react";
+import { render, screen, fireEvent, within, cleanup, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import Entregas from "./Entregas";
@@ -140,5 +140,22 @@ describe("nova entrega no formato simples", () => {
     expect(within(d).getByText("EPI a devolver")).toBeTruthy();
     fireEvent.click(within(d).getByRole("button", { name: /Voltar para entrega/ }));
     expect(within(d).getByText("Nova entrega de EPI")).toBeTruthy();
+  });
+
+  it("ao escolher o EPI pergunta só quantidade e motivo — sem vida útil nem previsão de substituição", async () => {
+    const d = abrirNovaEntrega();
+    fireEvent.focus(within(d).getByPlaceholderText(/Toque para ver a lista/));
+    fireEvent.click(await within(d).findByText("CAPACETE FICTÍCIO"));
+    const q = await screen.findByText("Quantidade");
+    expect(q).toBeTruthy();
+    expect(screen.getByText("Motivo")).toBeTruthy();
+    expect(screen.queryByText(/Vida útil/i)).toBeNull();
+    expect(screen.queryByText(/Previsão de substituição/i)).toBeNull();
+    // Confirma e o item entra na lista, ainda sem esses dois campos.
+    fireEvent.click(screen.getByRole("button", { name: "OK" }));
+    await waitFor(() => expect(within(d).getByText(/EPIs adicionados \(1\)/)).toBeTruthy());
+    expect(within(d).queryByText(/Vida útil/i)).toBeNull();
+    expect(within(d).queryByText(/Previsão de substituição/i)).toBeNull();
+    expect(within(d).getByRole("button", { name: "Salvar e assinar (1 EPI)" })).toBeTruthy();
   });
 });
