@@ -2,6 +2,8 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 
 import { resolveCors } from "../_shared/cors.ts";
 import { checkRateLimit, clientKey } from "../_shared/rateLimit.ts";
+import { exigirUsuario, mensagensDoChat } from "../_shared/acessoIa.ts";
+import { verificadorIaSupabase } from "../_shared/verificadorIa.ts";
 const SYSTEM_PROMPT = `Você é o **Assistente de SST do EPISafety** — um especialista em Segurança e Saúde no Trabalho com profundo conhecimento das Normas Regulamentadoras (NRs) do Ministério do Trabalho e Emprego do Brasil.
 
 === SUA MISSÃO ===
@@ -73,8 +75,14 @@ serve(async (req) => {
     return new Response("ok", { headers: corsHeaders });
   }
 
+  const json = (status: number, corpo: unknown) =>
+    new Response(JSON.stringify(corpo), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
 
-  const __rl_ok = await checkRateLimit({ key: clientKey(req, null, "nr-chatbot"), limit: 30, windowSeconds: 60 });
+  // Só usuário logado: cada pergunta gasta crédito de IA (ALTO-04).
+  const usuario = await exigirUsuario(req.headers.get("Authorization"), verificadorIaSupabase());
+  if (!usuario.ok) return json(usuario.status, { error: usuario.erro });
+
+  const __rl_ok = await checkRateLimit({ key: clientKey(req, usuario.userId, "nr-chatbot"), limit: 30, windowSeconds: 60 });
   if (!__rl_ok) {
     return new Response(JSON.stringify({ error: "Rate limit excedido. Aguarde alguns segundos e tente novamente." }), {
       status: 429,
@@ -91,13 +99,8 @@ serve(async (req) => {
     }
 
     const { messages } = await req.json();
-
-    if (!messages || !Array.isArray(messages) || messages.length === 0) {
-      return new Response(JSON.stringify({ error: "Mensagens são obrigatórias" }), {
-        status: 400,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
+    const conversa = mensagensDoChat(messages);
+    if (!conversa.ok) return json(conversa.status, { error: conversa.erro });
 
     // Gemini via endpoint compatível com OpenAI. Removida a chamada de
     // reserva ao gateway de IA da Lovable — a conta está sob suspensão
@@ -114,7 +117,7 @@ serve(async (req) => {
         model: "gemini-2.5-flash",
         messages: [
           { role: "system", content: SYSTEM_PROMPT },
-          ...messages,
+          ...conversa.mensagens,
         ],
         stream: true,
       }),
@@ -146,7 +149,7 @@ serve(async (req) => {
     });
   } catch (e) {
     console.error("nr-chatbot error:", e);
-    return new Response(JSON.stringify({ error: e instanceof Error ? e.message : "Erro desconhecido" }), {
+    return new Response(JSON.stringify({ error: "Erro ao falar com a IA. Tente de novo." }), {
       status: 500,
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });

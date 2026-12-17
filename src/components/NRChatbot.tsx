@@ -5,6 +5,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Badge } from "@/components/ui/badge";
 import ReactMarkdown from "react-markdown";
+import { supabase } from "@/integrations/supabase/client";
+import { cabecalhoDaSessao } from "@/lib/cabecalhoDaSessao";
 
 interface Message {
   role: "user" | "assistant";
@@ -44,7 +46,7 @@ export default function NRChatbot({ embedded = false }: NRChatbotProps) {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY}`,
+        ...(await cabecalhoDaSessao(supabase, import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY)),
       },
       body: JSON.stringify({ messages: allMessages }),
     });
