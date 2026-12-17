@@ -83,9 +83,9 @@ describe("PDF da Ordem de Serviço", () => {
     expect(t).toMatch(/Cidade Exemplo\/CE, ____\/____\/________/);
   });
 
-  it("exposição com acento e tabela com os possíveis danos", () => {
+  it("exposição na palavra do PGR e tabela com os possíveis danos", () => {
     const t = textoDoPdf(contexto());
-    expect(t).toMatch(/Cont\S*nua/);
+    expect(t).toMatch(/Permanente/);
     expect(t).not.toMatch(/\bcontinua\b/);
     expect(t).toMatch(/Poss\S*veis danos/);
     expect(t).toMatch(/Dores lombares/);

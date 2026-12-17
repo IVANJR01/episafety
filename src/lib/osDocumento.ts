@@ -84,8 +84,12 @@ export function textoCorrido(texto: string | null | undefined): string {
 }
 
 /** Exposição como gente escreve: o banco guarda o valor do enum. */
+/*
+ * "continua" sai "Permanente", a palavra do PGR (ver exposicaoDoInventario):
+ * OS emitidas antes da correção guardaram o valor cru do banco.
+ */
 const EXPOSICAO: Record<string, string> = {
-  continua: "Contínua",
+  continua: "Permanente",
   "contínua": "Contínua",
   intermitente: "Intermitente",
   eventual: "Eventual",

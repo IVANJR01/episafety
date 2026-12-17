@@ -26,6 +26,7 @@ import { candidatosDeGes, indexarVinculos, type AlvoVinculo } from "@/lib/pgrGes
 import { descreverAmbiente, descreverProcesso, nomesUnicos } from "@/lib/sstEstrutura";
 import { ordenarInventario, alcanceDoBloco, abreBloco } from "@/lib/inventarioOrdem";
 import { resumoDeAgentesPorGes } from "@/lib/inventarioAgentes";
+import { exposicaoDoInventario } from "@/lib/exposicaoDoInventario";
 
 /** Linha de pgr_levantamento_preliminar, na forma que esta tela consome. */
 interface Levantado {
@@ -1011,7 +1012,7 @@ export default function InventarioTab({
                         </td>}
                         {detalhes && isFirstOfRisk && <td rowSpan={riskRowSpan} className="p-1.5 pt-2 border text-center align-middle bg-amber-50/30">{val(i.limite_tolerancia)}</td>}
                         {detalhes && isFirstOfRisk && <td rowSpan={riskRowSpan} className="p-1.5 pt-2 border text-center align-middle bg-amber-50/30">{intensidade}</td>}
-                        {isFirstOfRisk && <td rowSpan={riskRowSpan} className="p-1.5 pt-2 border text-center align-middle bg-amber-50/30">{val(i.tempo_exposicao ?? i.tipo_exposicao)}</td>}
+                        {isFirstOfRisk && <td rowSpan={riskRowSpan} className="p-1.5 pt-2 border text-center align-middle bg-amber-50/30">{val(exposicaoDoInventario(i))}</td>}
                         {detalhes && isFirstOfRisk && <td rowSpan={riskRowSpan} className="p-1.5 pt-2 border text-center align-middle bg-amber-50/30">{tecnica}</td>}
                         {isFirstOfRisk && <td rowSpan={riskRowSpan} className="p-1.5 pt-2 border text-center align-middle bg-amber-50/30">
                           <ExpandableText text={controles} />

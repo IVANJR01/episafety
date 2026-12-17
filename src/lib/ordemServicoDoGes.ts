@@ -13,6 +13,7 @@
  * É o mesmo defeito que o ASO tinha, agora no terceiro consumidor das
  * mesmas tabelas vazias.
  */
+import { exposicaoDoInventario } from "./exposicaoDoInventario";
 
 export interface ItemDoInventario {
   grupo?: string | null;
@@ -20,6 +21,7 @@ export interface ItemDoInventario {
   perigo_descricao?: string | null;
   fonte_geradora?: string | null;
   tipo_exposicao?: string | null;
+  tempo_exposicao?: string | null;
   lesoes?: string | null;
   limite_tolerancia?: string | number | null;
   epi?: string | string[] | null;
@@ -69,7 +71,8 @@ export function riscosDoInventarioParaOs(itens: ItemDoInventario[]): RiscoDaOs[]
        * de mais próximo, e é melhor que deixar o campo vazio na OS.
        */
       fonte: (it.fonte_geradora || "").trim() || (it.perigo_descricao || "").trim() || null,
-      exposicao: (it.tipo_exposicao || "").trim() || null,
+      /* A mesma exposição da tela e do PGR (ver exposicaoDoInventario). */
+      exposicao: exposicaoDoInventario(it) || null,
       lesoes: (it.lesoes || "").trim() || null,
       limite: it.limite_tolerancia != null ? String(it.limite_tolerancia) : null,
     });
