@@ -11,6 +11,7 @@
  * testável sem banco, e o teste consegue provar cada regra de conversão.
  */
 import { empresaComDadosDoPgr } from "@/lib/identificacaoDoPgr";
+import { exposicaoDoInventario } from "../exposicaoDoInventario";
 import { numeroDaRevisao } from "@/lib/pgrRevisao";
 import type { DadosDocumento, InventarioLinha, PlanoLinha } from "./gerarDocx";
 
@@ -281,7 +282,7 @@ function linhaInventario(i: InventarioRow): InventarioLinha {
     limite: txt(i.limite_tolerancia),
     intensidade,
     /* O tempo de exposição descrito, quando existe, diz mais que o tipo. */
-    exposicao: txt(i.tempo_exposicao) || EXPOSICAO_LABEL[txt(i.tipo_exposicao)] || "",
+    exposicao: exposicaoDoInventario(i),
     tecnica: txt(i.tecnica_utilizada),
     medidas: (i.controles_existentes || []).filter(Boolean).join("\n"),
     epi: txt(i.epi),

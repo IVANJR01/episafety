@@ -255,7 +255,7 @@ export default function OrdemServicoNovo() {
       if (riscos.length === 0) {
         const { data: inv } = await (supabase as any)
           .from("pgr_inventario_itens")
-          .select("grupo, tipo_agente, perigo_descricao, fonte_geradora, tipo_exposicao, lesoes, limite_tolerancia, epi, controles_existentes, medidas_existentes, setor")
+          .select("grupo, tipo_agente, perigo_descricao, fonte_geradora, tipo_exposicao, tempo_exposicao, lesoes, limite_tolerancia, epi, controles_existentes, medidas_existentes, setor")
           .eq("ghe_id", gheId);
         const itens = (inv || []) as any[];
         riscos = riscosDoInventarioParaOs(itens) as any;

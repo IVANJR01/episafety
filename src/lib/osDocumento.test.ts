@@ -65,8 +65,9 @@ describe("texto corrido", () => {
 });
 
 describe("como os campos aparecem no PDF", () => {
-  it("exposição com acento, não o valor do banco", () => {
-    expect(rotuloExposicao("continua")).toBe("Contínua");
+  it("exposição na palavra do PGR, não o valor do banco", () => {
+    expect(rotuloExposicao("continua")).toBe("Permanente");
+    expect(rotuloExposicao("Ocasional")).toBe("Ocasional");
     expect(rotuloExposicao("nao_aplicavel")).toBe("Não se aplica");
     expect(rotuloExposicao("")).toBe("—");
     expect(rotuloExposicao("outra_coisa")).toBe("Outra coisa");
@@ -93,8 +94,8 @@ describe("como os campos aparecem no PDF", () => {
     ]);
     expect(linhas).toEqual([
       ["Físicos", "Ruído", "Máquinas", "Intermitente", "PAIR"],
-      ["Ergonômicos", "Postura inadequada", "—", "Contínua", "—"],
-      ["Acidentes / Mecânicos", "Perfuração", "Agulha da máquina", "Contínua", "Ferimento no dedo"],
+      ["Ergonômicos", "Postura inadequada", "—", "Permanente", "—"],
+      ["Acidentes / Mecânicos", "Perfuração", "Agulha da máquina", "Permanente", "Ferimento no dedo"],
     ]);
   });
 });

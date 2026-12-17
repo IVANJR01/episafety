@@ -2,6 +2,7 @@
 // Storage: Supabase Storage privado (default) ou Google Drive BYOK (opcional).
 // Banco recebe apenas hash SHA-256 + bucket/path + tamanho — nunca o binário.
 import { empresaComDadosDoPgr, formatarCnae, formatarCnpj, linhasPreenchidas } from "./identificacaoDoPgr";
+import { exposicaoDoInventario } from "@/lib/exposicaoDoInventario";
 import { LARGURA_GES_PDF_MM, fonteQueCabe, numeroDoGes } from "./codigoGesNumaLinha";
 import jsPDF from "jspdf";
 import { supabase } from "@/integrations/supabase/client";
@@ -268,13 +269,6 @@ const CLASSE_DECISAO_CURTA: Record<PgrClasse, string> = {
   moderado: "Controle adicional, se possível/viável.",
   substancial: "Controle necessário.",
   intoleravel: "Ação imediata ou interrupção da atividade.",
-};
-
-const EXPOSICAO_PDF: Record<string, string> = {
-  continua: "Permanente",
-  intermitente: "Intermitente",
-  eventual: "Eventual",
-  nao_aplicavel: "",
 };
 
 const fmtMoeda = (v: number) =>
@@ -761,7 +755,8 @@ export async function render(ctx: PgrPdfContext, opts: { qrUrl: string; pdfVersa
           || (i.medicao_valor != null
             ? `${i.medicao_valor}${i.medicao_unidade ? " " + i.medicao_unidade : ""}`
             : "N.A"),
-        exposicao: i.tempo_exposicao || EXPOSICAO_PDF[i.tipo_exposicao] || i.tipo_exposicao || "N.A",
+        /* Mesma regra da tela e da OS: ver exposicaoDoInventario. */
+        exposicao: exposicaoDoInventario(i) || "N.A",
         tecnica: i.tecnica_utilizada || i.metodologia_avaliacao || i.tipo_avaliacao || "N.A",
         medidas: Array.isArray(i.controles_existentes)
           ? i.controles_existentes.filter(Boolean).join("; ")

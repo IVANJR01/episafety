@@ -59,7 +59,16 @@ describe("riscos que entram na OS", () => {
   it("leva lesões e exposição, que é o que a OS tem de informar", () => {
     const r = riscosDoInventarioParaOs([ITENS[0]])[0];
     expect(r.lesoes).toContain("Dores lombares");
-    expect(r.exposicao).toBe("continua");
+    expect(r.exposicao).toBe("Permanente");
+  });
+
+  it("a exposição é a mesma da tela do inventário: a que o técnico escolheu", () => {
+    /* GES-02, Psicossociais: "Ocasional" na tela e "Contínua" na OS. */
+    const r = riscosDoInventarioParaOs([{
+      grupo: "ergonomico", tipo_agente: "Psicossociais",
+      tipo_exposicao: "continua", tempo_exposicao: "Ocasional",
+    }])[0];
+    expect(r.exposicao).toBe("Ocasional");
   });
 });
 
