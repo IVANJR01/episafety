@@ -18,7 +18,7 @@ import {
   funcionariosDoGes,
 } from "@/lib/ordemServicoDoGes";
 import { loadGheFicha, riscosToSnapshot, GRUPO_RISCO_LABEL } from "@/lib/gesFicha";
-import { atividadesParaOs } from "@/lib/osDocumento";
+import { atividadesParaOs, tituloParaOs } from "@/lib/osDocumento";
 import { OsEscopo, OsRiscoSnapshot, OsEpiSnapshot, OrdemServicoSst } from "@/lib/osTypes";
 
 export default function OrdemServicoNovo() {
@@ -291,7 +291,7 @@ export default function OrdemServicoNovo() {
         "Em caso de acidente: interromper a atividade, prestar primeiros socorros, acionar o supervisor imediato e o SESMT, isolar o local e comunicar formalmente para abertura de CAT.";
       setForm((f: any) => ({
         ...f,
-        titulo: f.titulo || `Ordem de Serviço — ${rotuloDoGes(ficha.cabecalho as any, setorDoGes)}`,
+        titulo: tituloParaOs(rotuloDoGes(ficha.cabecalho as any, setorDoGes), f.titulo),
         atividades: (() => {
           const r = atividadesParaOs({
             descricaoFuncao: atividadesFuncao,

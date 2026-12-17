@@ -83,12 +83,25 @@ describe("PDF da Ordem de Serviço", () => {
     expect(t).toMatch(/Cidade Exemplo\/CE, ____\/____\/________/);
   });
 
-  it("exposição na palavra do PGR e tabela com os possíveis danos", () => {
+  it("riscos como o técnico escreve: tipo de agente e os agentes na mesma linha", () => {
+    const linhas = textosDoPdf(gerarOsPdf(contexto()));
+    const erg = linhas.find((l) => /^Ergon\S*mico:$/.test(l.texto));
+    expect(erg).toBeTruthy();
+    const agentes = linhas.find((l) => l.texto === "Psicossociais, Postura inadequada");
+    expect(agentes).toBeTruthy();
+    expect(Math.abs((agentes as TextoNaPagina).yMm - (erg as TextoNaPagina).yMm)).toBeLessThan(0.5);
+    expect(linhas.some((l) => /^Acidente:$/.test(l.texto))).toBe(true);
+    // Fonte, exposição e danos ficam no PGR, não na OS.
+    const t = linhas.map((l) => l.texto).join(" ");
+    expect(t).not.toMatch(/Fonte geradora|Poss\S*veis danos|Exposi\S*o/);
+    expect(t).not.toMatch(/Dores lombares|agulha da m/);
+  });
+
+  it("assinam o trabalhador e a empresa — o responsável técnico não aparece", () => {
     const t = textoDoPdf(contexto());
-    expect(t).toMatch(/Permanente/);
-    expect(t).not.toMatch(/\bcontinua\b/);
-    expect(t).toMatch(/Poss\S*veis danos/);
-    expect(t).toMatch(/Dores lombares/);
+    expect(t).toMatch(/EMPRESA FICT\S* DE CONFEC\S* LTDA/);
+    expect(t).toMatch(/Empregador \S* CNPJ 11\.222\.333\/0001-81/);
+    expect(t).not.toMatch(/T\S*cnico Fict\S*cio|00000\/UF|Respons\S*vel t\S*cnico/);
   });
 
   it("junta a quebra de linha do meio da frase (as duas palavras na mesma linha do PDF)", () => {
@@ -104,8 +117,9 @@ describe("PDF da Ordem de Serviço", () => {
 
   it("com qualquer número de riscos, nada é escrito por cima do rodapé", () => {
     for (let n = 1; n <= 40; n++) {
+      const grupos = ["fisico", "quimico", "biologico", "ergonomico", "acidente"];
       const riscos = Array.from({ length: n }, (_, i) => ({
-        grupo: "fisico", descricao: `Agente fictício ${i + 1}`, fonte: "Fonte fictícia", exposicao: "intermitente",
+        grupo: grupos[i % 5], descricao: `Agente fictício número ${i + 1} com nome comprido`, fonte: "Fonte fictícia", exposicao: "intermitente",
       }));
       const doc = gerarOsPdf(contexto(osFicticia({ riscos_snapshot: riscos })));
       const corpo = textosDoPdf(doc).filter((t) => !/^P\S*gina \d|vers\S*o 1$/.test(t.texto));
@@ -115,10 +129,9 @@ describe("PDF da Ordem de Serviço", () => {
   });
 
   it("OS longa passa para a segunda página sem partir a ciência da assinatura", () => {
-    const muitos = Array.from({ length: 30 }, (_, i) => ({
-      grupo: "fisico", descricao: `Agente fictício ${i + 1}`, fonte: "Fonte fictícia", exposicao: "intermitente",
-    }));
-    const doc = gerarOsPdf(contexto(osFicticia({ riscos_snapshot: muitos })));
+    const longo = Array.from({ length: 12 }, (_, i) =>
+      `Parágrafo fictício ${i + 1} da descrição das atividades, longo o bastante para ocupar algumas linhas do documento e empurrar a ciência.`).join("\n\n");
+    const doc = gerarOsPdf(contexto(osFicticia({ atividades: longo })));
     const paginas = doc.getNumberOfPages();
     expect(paginas).toBeGreaterThan(1);
     // Declaração e assinaturas estão na mesma (última) página.

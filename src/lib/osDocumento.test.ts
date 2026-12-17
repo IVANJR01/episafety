@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   atividadesParaOs, textoCorrido, rotuloExposicao, dataBr, cnpjFormatado,
-  linhasDeRiscos, linhaLocalEData, DECLARACAO_CIENCIA,
+  agentesPorTipo, tituloParaOs, linhaLocalEData, DECLARACAO_CIENCIA,
 } from "./osDocumento";
 
 /*
@@ -85,18 +85,37 @@ describe("como os campos aparecem no PDF", () => {
     expect(cnpjFormatado("")).toBe("—");
   });
 
-  it("riscos em tabela, na ordem físico → acidente, com os danos", () => {
-    const linhas = linhasDeRiscos([
+  it("riscos: tipo de agente e os agentes juntos, na ordem físico → acidente", () => {
+    const tipos = agentesPorTipo([
       { grupo: "acidente", descricao: "Perfuração", fonte: "Agulha da máquina", exposicao: "continua", lesoes: "Ferimento no dedo" },
+      { grupo: "ergonomico", descricao: "Psicossociais" },
       { grupo: "ergonomico", descricao: "Postura\ninadequada", fonte: null, exposicao: "continua" },
       { grupo: "fisico", descricao: "Ruído", fonte: "Máquinas", exposicao: "intermitente", lesoes: "PAIR" },
       { grupo: "fisico", descricao: "  " },
+      { grupo: "ergonomico", descricao: "psicossociais" },
     ]);
-    expect(linhas).toEqual([
-      ["Físicos", "Ruído", "Máquinas", "Intermitente", "PAIR"],
-      ["Ergonômicos", "Postura inadequada", "—", "Permanente", "—"],
-      ["Acidentes / Mecânicos", "Perfuração", "Agulha da máquina", "Permanente", "Ferimento no dedo"],
+    expect(tipos).toEqual([
+      { tipo: "Físico", agentes: ["Ruído"] },
+      { tipo: "Ergonômico", agentes: ["Psicossociais", "Postura inadequada"] },
+      { tipo: "Acidente", agentes: ["Perfuração"] },
     ]);
+  });
+
+  it("risco sem grupo vai para Outro, no fim", () => {
+    expect(agentesPorTipo([{ grupo: null, descricao: "Agente fictício" }, { grupo: "quimico", descricao: "Poeira" }]))
+      .toEqual([{ tipo: "Químico", agentes: ["Poeira"] }, { tipo: "Outro", agentes: ["Agente fictício"] }]);
+  });
+});
+
+describe("título da OS", () => {
+  it("acompanha o GES quando foi o sistema que escreveu", () => {
+    expect(tituloParaOs("GES-02 — COSTURA", "")).toBe("Ordem de Serviço — GES-02 — COSTURA");
+    expect(tituloParaOs("GES-02 — COSTURA", "Ordem de Serviço — GES-01 — ADMINISTRATIVO"))
+      .toBe("Ordem de Serviço — GES-02 — COSTURA");
+  });
+
+  it("não apaga o título escrito pelo técnico", () => {
+    expect(tituloParaOs("GES-02 — COSTURA", "OS das costureiras")).toBe("OS das costureiras");
   });
 });
 

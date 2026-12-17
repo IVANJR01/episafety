@@ -10,7 +10,7 @@ import jsPDF from "jspdf";
 import autoTable, { UserOptions } from "jspdf-autotable";
 import { OrdemServicoSst, OsEpiSnapshot } from "@/lib/osTypes";
 import {
-  textoCorrido, linhasDeRiscos, dataBr, cnpjFormatado,
+  textoCorrido, agentesPorTipo, dataBr, cnpjFormatado,
   DECLARACAO_CIENCIA, linhaLocalEData,
 } from "@/lib/osDocumento";
 
@@ -109,22 +109,19 @@ function identificacao(doc: jsPDF, ctx: OsPdfContext, y: number): number {
   return fimDaTabela(doc);
 }
 
+/** "Ergonômico: Psicossociais, Postura inadequada" — um tipo de agente por linha. */
 function riscos(doc: jsPDF, os: OrdemServicoSst, y: number): number {
-  const linhas = linhasDeRiscos(os.riscos_snapshot || []);
-  if (!linhas.length) {
+  const tipos = agentesPorTipo(os.riscos_snapshot || []);
+  if (!tipos.length) {
     return paragrafo(doc, "Nenhum risco cadastrado no inventário do PGR para este GES.", y);
   }
   autoTable(doc, {
     ...TABELA,
+    theme: "plain",
     startY: y,
-    head: [["Grupo", "Agente / perigo", "Fonte geradora", "Exposição", "Possíveis danos à saúde"]],
-    body: linhas,
-    columnStyles: {
-      0: { cellWidth: 26, fontStyle: "bold" },
-      1: { cellWidth: 38 },
-      2: { cellWidth: 52 },
-      3: { cellWidth: 20 },
-    },
+    styles: { ...TABELA.styles, fontSize: 9, cellPadding: { top: 0.8, bottom: 0.8, left: 0, right: 1 }, lineWidth: 0 },
+    body: tipos.map((t) => [`${t.tipo}:`, t.agentes.join(", ")]),
+    columnStyles: { 0: { cellWidth: 26, fontStyle: "bold" } },
   });
   return fimDaTabela(doc);
 }
@@ -169,20 +166,22 @@ function cienciaEAssinaturas(doc: jsPDF, ctx: OsPdfContext, y: number): number {
   doc.text(`Local e data: ${linhaLocalEData(ctx.empresaCidade, ctx.empresaUf)}`, M, y);
   y += 14;
 
+  // Assinam o trabalhador e a empresa (quem emite a OS é o empregador,
+  // NR-01 1.4.1 "b"). O responsável técnico não assina a OS.
   const larg = 82;
-  const xRt = PAGE_W - M - larg;
+  const xEmp = PAGE_W - M - larg;
   doc.setDrawColor(0, 0, 0);
   doc.line(M, y, M + larg, y);
-  doc.line(xRt, y, xRt + larg, y);
+  doc.line(xEmp, y, xEmp + larg, y);
 
   doc.setFont("helvetica", "bold");
   doc.text(ctx.funcionarioNome || " ", M, y + 4.5);
-  doc.text(ctx.os.responsavel_tecnico_nome || " ", xRt, y + 4.5);
+  doc.text(doc.splitTextToSize(ctx.empresaNome || " ", larg)[0], xEmp, y + 4.5);
   doc.setFont("helvetica", "normal");
   doc.setFontSize(8);
   doc.text(`Trabalhador${ctx.funcionarioMatricula ? ` — matr. ${ctx.funcionarioMatricula}` : ""}`, M, y + 8.5);
-  const regRt = (ctx.os.responsavel_tecnico_registro || "").trim();
-  doc.text(`Responsável técnico (SST)${regRt ? ` — ${regRt}` : ""}`, xRt, y + 8.5);
+  const cnpj = (ctx.empresaCnpj || "").trim();
+  doc.text(`Empregador${cnpj ? ` — CNPJ ${cnpjFormatado(cnpj)}` : ""}`, xEmp, y + 8.5);
   return y + 12;
 }
 
