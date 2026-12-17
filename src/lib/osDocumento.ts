@@ -13,7 +13,6 @@
  *
  * Sem React, sem Supabase e sem jsPDF: só regra, para ser testada.
  */
-import { GRUPO_RISCO_LABEL } from "./gesFicha";
 
 /* ------------------------------------------------------------------ */
 /* Descrição das atividades                                           */
@@ -135,27 +134,65 @@ export interface RiscoParaTabela {
 /** Ordem da NR-01/eSocial: físico, químico, biológico, ergonômico, acidente. */
 const ORDEM_GRUPO = ["fisico", "quimico", "biologico", "ergonomico", "acidente", "outro"];
 
+/** Tipo de agente no singular, como o técnico escreve na OS ("Ergonômico: ..."). */
+export const TIPO_DE_AGENTE: Record<string, string> = {
+  fisico: "Físico",
+  quimico: "Químico",
+  biologico: "Biológico",
+  ergonomico: "Ergonômico",
+  acidente: "Acidente",
+  outro: "Outro",
+};
+
+export interface AgentesDoTipo {
+  tipo: string;
+  agentes: string[];
+}
+
 /**
- * Linhas da tabela de riscos: [grupo, agente/perigo, fonte, exposição,
- * possíveis danos]. Campo vazio vira "—", nunca célula em branco que
- * pareça esquecimento.
+ * Riscos da OS do jeito que o trabalhador lê: um tipo de agente por linha,
+ * com os agentes daquele tipo juntos — "Ergonômico: Psicossociais, Postura
+ * inadequada". Decisão do técnico em dezembro/2026: a OS informa o agente e
+ * o tipo; fonte, exposição e danos continuam no inventário do PGR.
+ * Na ordem físico → acidente; agente repetido (mesmo nome) aparece uma vez.
  */
-export function linhasDeRiscos(riscos: RiscoParaTabela[]): string[][] {
+export function agentesPorTipo(riscos: RiscoParaTabela[]): AgentesDoTipo[] {
   const pos = (g: string) => {
     const i = ORDEM_GRUPO.indexOf(g);
     return i === -1 ? ORDEM_GRUPO.length : i;
   };
-  return [...(riscos || [])]
-    .filter((r) => (r?.descricao || "").trim())
-    .map((r, i) => ({ r, i, g: (r.grupo || "outro").trim().toLowerCase() }))
+  const porGrupo = new Map<string, string[]>();
+  for (const r of riscos || []) {
+    const agente = textoCorrido(r?.descricao);
+    if (!agente) continue;
+    const g = (r.grupo || "outro").trim().toLowerCase() || "outro";
+    const lista = porGrupo.get(g) || [];
+    if (!lista.some((a) => a.toLowerCase() === agente.toLowerCase())) lista.push(agente);
+    porGrupo.set(g, lista);
+  }
+  return [...porGrupo.entries()]
+    .map(([g, agentes], i) => ({ g, i, agentes }))
     .sort((a, b) => pos(a.g) - pos(b.g) || a.i - b.i)
-    .map(({ r, g }) => [
-      GRUPO_RISCO_LABEL[g] || rotuloExposicao(g),
-      textoCorrido(r.descricao),
-      textoCorrido(r.fonte) || "—",
-      rotuloExposicao(r.exposicao),
-      textoCorrido(r.lesoes) || "—",
-    ]);
+    .map(({ g, agentes }) => ({ tipo: TIPO_DE_AGENTE[g] || rotuloExposicao(g), agentes }));
+}
+
+/* ------------------------------------------------------------------ */
+/* Título                                                             */
+/* ------------------------------------------------------------------ */
+
+const PREFIXO_TITULO = "Ordem de Serviço — ";
+
+/**
+ * Título da OS ao escolher o GES. Antes ele só era preenchido se estivesse
+ * vazio: quem escolhia o GES-01 e depois trocava para o GES-02 ficava com
+ * "GES-01 — ADMINISTRATIVO" no rodapé de uma OS do GES-02. Agora o título
+ * automático acompanha o GES; o que o técnico escreveu à mão fica.
+ */
+export function tituloParaOs(rotuloDoGes: string, atual?: string | null): string {
+  const escrito = (atual || "").trim();
+  // Começa com "Ordem de Serviço — ": foi o sistema que escreveu.
+  if (!escrito || escrito.startsWith(PREFIXO_TITULO)) return `${PREFIXO_TITULO}${rotuloDoGes}`;
+  return escrito;
 }
 
 /* ------------------------------------------------------------------ */
