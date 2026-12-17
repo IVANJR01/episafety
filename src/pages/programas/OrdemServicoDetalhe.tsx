@@ -18,7 +18,7 @@ export default function OrdemServicoDetalhe() {
   const { id } = useParams();
   const { user } = useAuth();
   const [os, setOs] = useState<OrdemServicoSst | null>(null);
-  const [empresa, setEmpresa] = useState<{ nome: string; cnpj: string | null } | null>(null);
+  const [empresa, setEmpresa] = useState<{ nome: string; cnpj: string | null; cidade?: string | null; uf?: string | null } | null>(null);
   const [ghe, setGhe] = useState<{ codigo: string; nome: string } | null>(null);
   const [funcao, setFuncao] = useState<{ nome_funcao: string } | null>(null);
   const [funcionario, setFuncionario] = useState<{ nome: string; matricula: string | null } | null>(null);
@@ -34,7 +34,7 @@ export default function OrdemServicoDetalhe() {
     setOs(d);
 
     const [emp, g, f, fun] = await Promise.all([
-      (supabase as any).from("empresa_config").select("nome, cnpj").eq("id", d.empresa_id).maybeSingle(),
+      (supabase as any).from("empresa_config").select("nome, cnpj, cidade, uf").eq("id", d.empresa_id).maybeSingle(),
       d.ghe_id ? (supabase as any).from("ghe_ges").select("codigo, nome").eq("id", d.ghe_id).maybeSingle() : Promise.resolve({ data: null }),
       d.funcao_id ? (supabase as any).from("ghe_funcoes").select("nome_funcao").eq("id", d.funcao_id).maybeSingle() : Promise.resolve({ data: null }),
       d.funcionario_id ? (supabase as any).from("funcionarios").select("nome, matricula").eq("id", d.funcionario_id).maybeSingle() : Promise.resolve({ data: null }),
@@ -53,6 +53,8 @@ export default function OrdemServicoDetalhe() {
         os,
         empresaNome: empresa?.nome || null,
         empresaCnpj: empresa?.cnpj || null,
+        empresaCidade: empresa?.cidade || null,
+        empresaUf: empresa?.uf || null,
         gheNome: ghe ? `${ghe.codigo} — ${ghe.nome}` : null,
         funcaoNome: funcao?.nome_funcao || null,
         funcionarioNome: funcionario?.nome || null,
@@ -90,6 +92,8 @@ export default function OrdemServicoDetalhe() {
             os,
             empresaNome: empresa?.nome || null,
             empresaCnpj: empresa?.cnpj || null,
+            empresaCidade: empresa?.cidade || null,
+            empresaUf: empresa?.uf || null,
             gheNome: ghe ? `${ghe.codigo} — ${ghe.nome}` : null,
             funcaoNome: funcao?.nome_funcao || null,
             funcionarioNome: funcionario?.nome || null,
