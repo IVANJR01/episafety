@@ -73,7 +73,7 @@ import {
 import { situacaoDoCa } from "@/lib/validadeDoCa";
 import {
   impedimentoParaSalvar, statusDaEntrega, registroDeEntrega, registroOffline,
-  linhaDoCache, entregaAtivaParaSubstituir, descarteDaSubstituicao, previsaoDeSubstituicao,
+  linhaDoCache, entregaAtivaParaSubstituir, descarteDaSubstituicao,
   /* Era uma cópia idêntica aqui dentro; duas cópias da mesma regra é o
      jeito mais fácil de uma divergir da outra sem ninguém perceber. */
   normalizarTipo as normalizeEntregaTipo,
@@ -107,10 +107,10 @@ const statusLabel = (status: string): string => {
 interface Entrega { id: string; funcionario_id: string; epi_id: string; quantidade: number; data: string; tipo: string; observacao: string | null; status: string; created_at: string; assinatura_colaborador: string | null; foto_reconhecimento: string | null; empresa_id?: string | null; unidade_origem_id?: string | null; vida_util_dias?: number | null; previsao_substituicao?: string | null; }
 interface Funcionario { id: string; nome: string; cargo: string | null; setor: string | null; cpf: string | null; matricula: string | null; data_admissao: string | null; empresa_id?: string | null; }
 interface EPI { id: string; nome: string; estoque: number; ca: string | null; descricao: string | null; validade: string | null; empresa_id?: string | null; source_epi_id?: string; tamanho?: string | null; vida_util_dias?: number | null; }
-/** EPI na lista da nova entrega: cada um com motivo, vida útil e previsão de substituição. */
-interface EpiItem { epi: EPI; quantidade: number; tipo?: string; vida_util_dias?: number | null; previsao_substituicao?: string | null; previsaoManual?: boolean; }
-/** O EPI aberto no quadro "quantidade / motivo / vida útil" antes de entrar na lista. */
-interface ItemEmEdicao { epi: EPI; quantidade: string; tipo: string; vida: string; previsao: string; previsaoManual: boolean; jaNaLista: boolean }
+/** EPI na lista da nova entrega: cada um com quantidade e motivo. */
+interface EpiItem { epi: EPI; quantidade: number; tipo?: string; }
+/** O EPI aberto no quadro "quantidade / motivo" antes de entrar na lista. */
+interface ItemEmEdicao { epi: EPI; quantidade: string; tipo: string; jaNaLista: boolean }
 const MOTIVOS_DO_ITEM = [
   { value: "entrega", label: "Entrega" },
   { value: "substituicao", label: "Substituição" },
@@ -576,72 +576,36 @@ export default function Entregas() {
   const [itemEmEdicao, setItemEmEdicao] = useState<ItemEmEdicao | null>(null);
 
   /*
-   * Escolher o EPI abre um quadro com quantidade, motivo, vida útil e
-   * previsão de substituição — o mesmo passo a passo do modelo de entrega
-   * em campo. O motivo já vem sugerido: Substituição quando o colaborador
-   * tem esse EPI ativo, Entrega quando não tem. A vida útil vem do cadastro
-   * do EPI (guardada da última vez que alguém informou).
+   * Escolher o EPI abre um quadro com quantidade e motivo. O motivo já vem
+   * sugerido: Substituição quando o colaborador tem esse EPI ativo, Entrega
+   * quando não tem. Vida útil e previsão de substituição saíram da entrega
+   * (pedido do técnico, dezembro/2026): o que já foi gravado com elas
+   * continua no histórico, mas a entrega nova não pergunta nem grava.
    */
   const addEpiToList = useCallback((epi: EPI) => {
     const naLista = epiList.find(e => e.epi.id === epi.id);
     const idNoBanco = epi.source_epi_id || epi.id;
-    const vidaPadrao = naLista?.vida_util_dias ?? epi.vida_util_dias ?? epis.find(e => e.id === idNoBanco)?.vida_util_dias ?? null;
     const temAtivo = !!form.funcionario_id && !!entregaAtivaParaSubstituir(entregas, form.funcionario_id, idNoBanco);
-    const vida = vidaPadrao ? String(vidaPadrao) : "";
     setItemEmEdicao({
       epi,
       quantidade: String(naLista?.quantidade ?? 1),
       tipo: naLista?.tipo || (temAtivo ? "substituicao" : "entrega"),
-      vida,
-      previsao: naLista?.previsao_substituicao || previsaoDeSubstituicao(form.data, Number(vida) || null) || "",
-      previsaoManual: !!naLista?.previsaoManual,
       jaNaLista: !!naLista,
     });
     setEpiCaSearch("");
     setEpiDropdownResults([]);
     setListaEpiAberta(false);
-  }, [epiList, epis, entregas, form.funcionario_id, form.data]);
+  }, [epiList, entregas, form.funcionario_id]);
 
   const confirmarItem = useCallback(() => {
     if (!itemEmEdicao) return;
     const quantidade = Math.max(1, Math.round(Number(itemEmEdicao.quantidade) || 1));
-    const vida = Math.round(Number(itemEmEdicao.vida));
-    const vidaUtil = vida >= 1 && vida <= 3650 ? vida : null;
-    const novo: EpiItem = {
-      epi: itemEmEdicao.epi,
-      quantidade,
-      tipo: itemEmEdicao.tipo,
-      vida_util_dias: vidaUtil,
-      previsao_substituicao: itemEmEdicao.previsao || null,
-      previsaoManual: itemEmEdicao.previsaoManual,
-    };
+    const novo: EpiItem = { epi: itemEmEdicao.epi, quantidade, tipo: itemEmEdicao.tipo };
     setEpiList(prev => prev.some(e => e.epi.id === novo.epi.id)
       ? prev.map(e => e.epi.id === novo.epi.id ? novo : e)
       : [...prev, novo]);
-    // Guarda a vida útil no cadastro do EPI, para vir preenchida da próxima vez.
-    const idNoBanco = itemEmEdicao.epi.source_epi_id || itemEmEdicao.epi.id;
-    const atual = epis.find(e => e.id === idNoBanco)?.vida_util_dias ?? itemEmEdicao.epi.vida_util_dias ?? null;
-    if (vidaUtil && vidaUtil !== atual && isOnline()) {
-      void (supabase.from as any)("epis").update({ vida_util_dias: vidaUtil }).eq("id", idNoBanco)
-        .then(({ error }: { error: unknown }) => { if (!error) void refetchEpis(); });
-    }
     setItemEmEdicao(null);
-  }, [itemEmEdicao, epis, refetchEpis]);
-
-  // Mudou a data da entrega: a previsão acompanha (menos a digitada à mão).
-  useEffect(() => {
-    setEpiList(prev => {
-      let mudou = false;
-      const novo = prev.map(item => {
-        if (!item.vida_util_dias || item.previsaoManual) return item;
-        const auto = previsaoDeSubstituicao(form.data, item.vida_util_dias);
-        if (!auto || auto === item.previsao_substituicao) return item;
-        mudou = true;
-        return { ...item, previsao_substituicao: auto };
-      });
-      return mudou ? novo : prev;
-    });
-  }, [form.data]);
+  }, [itemEmEdicao]);
 
   const removeEpiFromList = (epiId: string) => {
     setEpiList(prev => prev.filter(e => e.epi.id !== epiId));
@@ -2350,9 +2314,7 @@ export default function Entregas() {
                         <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs">
                           <dt className="text-muted-foreground">Quantidade</dt><dd className="tabular-nums">{item.quantidade}</dd>
                           <dt className="text-muted-foreground">Motivo</dt><dd>{tipoLabels[normalizeEntregaTipo(item.tipo || form.tipo)]}</dd>
-                          {item.vida_util_dias ? <><dt className="text-muted-foreground">Vida útil (dias)</dt><dd className="tabular-nums">{item.vida_util_dias}</dd></> : null}
                           {item.epi.validade ? <><dt className="text-muted-foreground">Validade CA</dt><dd className="font-mono tabular-nums">{fmtData(item.epi.validade)}</dd></> : null}
-                          {item.previsao_substituicao ? <><dt className="text-muted-foreground">Previsão de substituição</dt><dd className="font-mono tabular-nums">{fmtData(item.previsao_substituicao)}</dd></> : null}
                           <dt className="text-muted-foreground">Estoque</dt><dd className="tabular-nums">{item.epi.estoque}</dd>
                         </dl>
                         {/*
@@ -2445,7 +2407,7 @@ export default function Entregas() {
         </DialogContent>
       </Dialog>
 
-      {/* Quadro do EPI escolhido: quantidade, motivo, vida útil e previsão. */}
+      {/* Quadro do EPI escolhido: quantidade e motivo. */}
       <Dialog open={!!itemEmEdicao} onOpenChange={(v) => { if (!v) setItemEmEdicao(null); }}>
         <DialogContent className="sm:max-w-sm">
           {itemEmEdicao && (() => {
@@ -2480,20 +2442,6 @@ export default function Entregas() {
                         </div>
                       ))}
                     </RadioGroup>
-                  </div>
-                  <div>
-                    <Label htmlFor="item-vida">Vida útil (dias)</Label>
-                    <Input id="item-vida" type="number" inputMode="numeric" min={1} max={3650} placeholder="Ex.: 180" value={it.vida}
-                      onChange={e => {
-                        const vida = e.target.value;
-                        mudar(it.previsaoManual ? { vida } : { vida, previsao: previsaoDeSubstituicao(form.data, Number(vida) || null) || "" });
-                      }} className="w-28" />
-                  </div>
-                  <div>
-                    <Label htmlFor="item-previsao">Previsão de substituição</Label>
-                    <Input id="item-previsao" type="date" value={it.previsao}
-                      onChange={e => mudar({ previsao: e.target.value, previsaoManual: !!e.target.value })} />
-                    <p className="text-[11px] text-muted-foreground mt-1">Data de entrega + vida útil. Pode ajustar.</p>
                   </div>
                 </div>
                 <DialogFooter className="gap-2">
