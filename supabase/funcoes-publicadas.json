@@ -1,7 +1,10 @@
 {
-  "_leia": "Retrato das Edge Functions publicadas no Supabase (produção). Conferido em 2026-12-16 pela lista do painel (admin-set-password publicada no endereço certo nesse dia). Atualize sempre que publicar, apagar ou renomear uma função. O teste src/test/funcoesDeBorda.test.ts compara este arquivo com as pastas de supabase/functions e com o config.toml.",
+  "_leia": "Retrato das Edge Functions publicadas no Supabase (produção). Conferido em 2026-12-16 pela lista do painel (admin-set-password publicada no endereço certo nesse dia); em 2026-12-17 as quatro funções de IA (ALTO-04) foram publicadas. Atualize sempre que publicar, apagar ou renomear uma função. O teste src/test/funcoesDeBorda.test.ts compara este arquivo com as pastas de supabase/functions e com o config.toml.",
   "publicadas": {
     "admin-set-password": {
+      "verify_jwt": true
+    },
+    "analyze-certificate": {
       "verify_jwt": true
     },
     "assinar-pdf": {
@@ -34,6 +37,15 @@
     "importacao-assistida": {
       "verify_jwt": true
     },
+    "nr-chatbot": {
+      "verify_jwt": true
+    },
+    "parse-pcmso": {
+      "verify_jwt": true
+    },
+    "parse-pgr": {
+      "verify_jwt": true
+    },
     "portal-rh-aso-download": {
       "verify_jwt": true
     },
@@ -49,23 +61,19 @@
     "sugerir-nr": {
       "verify_jwt": true
     },
-    "update-profile": {
-      "verify_jwt": true
-    },
     "swift-endpoint": {
       "verify_jwt": true,
       "sem_pasta": "Cópia antiga da admin-set-password publicada com o endereço errado. Desde 2026-12-16 a admin-set-password está no endereço certo e a tela não usa mais esta; apagar só com autorização."
+    },
+    "update-profile": {
+      "verify_jwt": true
     }
   },
   "nao_publicadas": {
     "alertas-vencimento-sst": "O agendamento diário (cron 'arquivo-digital-alertas-vencimento') chama este endereço, que responde 404.",
-    "analyze-certificate": "A tela chama; responde 404 (ALTO-04).",
     "gdrive-storage": "Nenhuma tela chama.",
     "gdrive-token": "A tela chama; responde 404 (ALTO-04).",
     "migrate-to-drive": "Nenhuma tela chama.",
-    "nr-chatbot": "A tela chama; responde 404 (ALTO-04).",
-    "parse-pcmso": "A tela chama; responde 404 (ALTO-04).",
-    "parse-pgr": "A tela chama; responde 404 (ALTO-04).",
     "scheduled-backup": "Nenhuma tela chama; substituída por backup-diario."
   }
 }
