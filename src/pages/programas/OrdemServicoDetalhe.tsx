@@ -11,6 +11,7 @@ import { toast } from "sonner";
 import { OrdemServicoSst, OS_STATUS_LABEL, OS_STATUS_COLOR, OS_ESCOPO_LABEL } from "@/lib/osTypes";
 import { gerarOsPdf } from "@/lib/osPdf";
 import { GRUPO_RISCO_LABEL } from "@/lib/gesFicha";
+import { procedimentosEspecificos, obrigacoesDoTrabalhador } from "@/lib/osDocumento";
 import { garantirDocumento, publicarVersao } from "@/lib/arquivoDigital";
 
 export default function OrdemServicoDetalhe() {
@@ -220,9 +221,9 @@ export default function OrdemServicoDetalhe() {
       {(os.medidas_preventivas || os.proibicoes || os.procedimentos_acidente || os.responsabilidades) && (
         <Card><CardContent className="p-4 text-sm space-y-3">
           {os.medidas_preventivas && (<div><h4 className="font-semibold">Medidas preventivas</h4><p className="whitespace-pre-line text-muted-foreground">{os.medidas_preventivas}</p></div>)}
-          {os.proibicoes && (<div><h4 className="font-semibold">Proibições</h4><p className="whitespace-pre-line text-muted-foreground">{os.proibicoes}</p></div>)}
+          {os.proibicoes && (<div><h4 className="font-semibold">Procedimentos específicos</h4><p className="whitespace-pre-line text-muted-foreground">{procedimentosEspecificos(os.proibicoes)}</p></div>)}
           {os.procedimentos_acidente && (<div><h4 className="font-semibold">Procedimentos em caso de acidente</h4><p className="whitespace-pre-line text-muted-foreground">{os.procedimentos_acidente}</p></div>)}
-          {os.responsabilidades && (<div><h4 className="font-semibold">Responsabilidades</h4><p className="whitespace-pre-line text-muted-foreground">{os.responsabilidades}</p></div>)}
+          {os.responsabilidades && (<div><h4 className="font-semibold">Obrigações do trabalhador</h4><p className="whitespace-pre-line text-muted-foreground">{obrigacoesDoTrabalhador(os.responsabilidades)}</p></div>)}
         </CardContent></Card>
       )}
     </div>

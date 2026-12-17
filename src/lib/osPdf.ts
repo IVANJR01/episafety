@@ -12,6 +12,7 @@ import { OrdemServicoSst, OsEpiSnapshot } from "@/lib/osTypes";
 import {
   textoCorrido, agentesPorTipo, dataBr, cnpjFormatado,
   DECLARACAO_CIENCIA, linhaLocalEData,
+  procedimentosEspecificos, obrigacoesDoTrabalhador, EMERGENCIA_PADRAO, DIREITO_DE_RECUSA_PADRAO,
 } from "@/lib/osDocumento";
 
 export interface OsPdfContext {
@@ -141,6 +142,16 @@ function epis(doc: jsPDF, lista: OsEpiSnapshot[], y: number): number {
   return fimDaTabela(doc);
 }
 
+/** Altura que um parágrafo ocupa (mesma conta de `paragrafo`). */
+function alturaDeParagrafo(doc: jsPDF, texto: string): number {
+  doc.setFontSize(9);
+  let h = 0;
+  for (const bloco of textoCorrido(texto).split("\n")) {
+    h += bloco ? doc.splitTextToSize(bloco, W).length * 4.2 : 2;
+  }
+  return h + 2.5;
+}
+
 /** Altura do bloco de ciência + assinaturas, para não deixá-lo partido. */
 function alturaDaCiencia(doc: jsPDF): number {
   doc.setFontSize(9);
@@ -152,7 +163,7 @@ function alturaDaCiencia(doc: jsPDF): number {
 function cienciaEAssinaturas(doc: jsPDF, ctx: OsPdfContext, y: number): number {
   // O bloco vai inteiro para a página: declaração e assinatura juntas.
   y = cabe(doc, y, alturaDaCiencia(doc));
-  y = titulo(doc, "9. CIÊNCIA DO TRABALHADOR E ASSINATURAS", y);
+  y = titulo(doc, "11. CIÊNCIA DO TRABALHADOR E ASSINATURAS", y);
 
   doc.setFontSize(9);
   const linhas = doc.splitTextToSize(DECLARACAO_CIENCIA, W - 6);
@@ -217,19 +228,24 @@ export function gerarOsPdf(ctx: OsPdfContext): jsPDF {
   y = titulo(doc, "5. MEDIDAS DE PREVENÇÃO E CONTROLE", y);
   y = paragrafo(doc, os.medidas_preventivas, y);
 
-  y = titulo(doc, "6. PROIBIÇÕES", y);
-  y = paragrafo(doc, os.proibicoes, y);
+  y = titulo(doc, "6. PROCEDIMENTOS ESPECÍFICOS", y);
+  y = paragrafo(doc, procedimentosEspecificos(os.proibicoes), y);
 
-  y = titulo(doc, "7. PROCEDIMENTOS EM CASO DE ACIDENTE", y);
+  y = titulo(doc, "7. OBRIGAÇÕES DO TRABALHADOR", y);
+  y = paragrafo(doc, obrigacoesDoTrabalhador(os.responsabilidades), y);
+
+  y = titulo(doc, "8. PROCEDIMENTOS EM CASO DE ACIDENTE", y);
   y = paragrafo(doc, os.procedimentos_acidente, y);
 
-  y = titulo(doc, "8. RESPONSABILIDADES DO TRABALHADOR", y);
-  y = paragrafo(
-    doc,
-    os.responsabilidades ||
-      "Cumprir integralmente as medidas de segurança; usar corretamente os EPIs fornecidos; comunicar imediatamente ao superior qualquer condição insegura; não realizar atividade para a qual não tenha sido treinado.",
-    y,
-  );
+  // Emergência, direito de recusa e ciência vão juntos: se não couberem na
+  // página, passam todos para a seguinte. Assim a assinatura nunca fica
+  // sozinha numa página, longe do texto que o trabalhador está assinando.
+  y = cabe(doc, y, 7.6 + alturaDeParagrafo(doc, EMERGENCIA_PADRAO) + 7.6 + alturaDeParagrafo(doc, DIREITO_DE_RECUSA_PADRAO) + alturaDaCiencia(doc));
+  y = titulo(doc, "9. EM CASO DE EMERGÊNCIA", y);
+  y = paragrafo(doc, EMERGENCIA_PADRAO, y);
+
+  y = titulo(doc, "10. DIREITO DE RECUSA", y);
+  y = paragrafo(doc, DIREITO_DE_RECUSA_PADRAO, y);
 
   cienciaEAssinaturas(doc, ctx, y);
 

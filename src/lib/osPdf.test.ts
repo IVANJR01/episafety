@@ -72,9 +72,51 @@ describe("PDF da Ordem de Serviço", () => {
     writeFileSync(process.env.OS_PDF_AMOSTRA as string, Buffer.from(gerarOsPdf(contexto()).output("arraybuffer")));
   });
 
-  it("a OS típica cabe numa página só — assinatura junto do texto", () => {
+  it("a OS típica ocupa no máximo duas páginas, com ciência e assinatura juntas na última", () => {
     const doc = gerarOsPdf(contexto());
-    expect(doc.getNumberOfPages()).toBe(1);
+    expect(doc.getNumberOfPages()).toBeLessThanOrEqual(2);
+    const paginas = (doc as unknown as { internal: { pages: string[][] } }).internal.pages.slice(1).map((p) => p.join("\n"));
+    const ultima = paginas[paginas.length - 1];
+    expect(ultima).toMatch(/Declaro que recebi/);
+    expect(ultima).toMatch(/PESSOA FICT/);
+    // A assinatura não fica sozinha: emergência e direito de recusa vêm junto.
+    expect(ultima).toMatch(/EM CASO DE EMERG/);
+    expect(ultima).toMatch(/DIREITO DE RECUSA/);
+  });
+
+  it("não usa a palavra 'proibido': a seção é 'Procedimentos específicos', no tom do modelo", () => {
+    // A OS de teste traz gravado o texto antigo ("É proibido executar...").
+    const t = textoDoPdf(contexto());
+    expect(t).toMatch(/PROCEDIMENTOS ESPEC\S*FICOS/);
+    expect(t).not.toMatch(/PROIBI\S*ES/);
+    expect(t).not.toMatch(/proibid/i);
+    expect(t).toMatch(/Toda atividade deve ser iniciada/);
+  });
+
+  it("o texto que o técnico escreveu à mão em 'Procedimentos específicos' é respeitado", () => {
+    const t = textoDoPdf(contexto(osFicticia({ proibicoes: "Texto próprio do técnico sobre o procedimento." })));
+    expect(t).toMatch(/Texto pr\S*prio do t\S*cnico/);
+    expect(t).not.toMatch(/Toda atividade deve ser iniciada/);
+  });
+
+  it("tem as seções genéricas do modelo: obrigações, emergência e direito de recusa — sem termo de obra", () => {
+    const t = textoDoPdf(contexto());
+    expect(t).toMatch(/7\. OBRIGA\S*ES DO TRABALHADOR/);
+    expect(t).toMatch(/9\. EM CASO DE EMERG\S*NCIA/);
+    expect(t).toMatch(/10\. DIREITO DE RECUSA/);
+    expect(t).toMatch(/11\. CI\S*NCIA DO TRABALHADOR E ASSINATURAS/);
+    expect(t).not.toMatch(/canteiro|subesta|\bobra\b|linhas de transmiss/i);
+    // O conteúdo de cada seção, não só o título.
+    expect(t).toMatch(/acione imediatamente o respons\S*vel pelo servi\S*o ou o SESMT/);
+    expect(t).toMatch(/risco grave e iminente/);
+    expect(t).toMatch(/Submeter-se aos exames m\S*dicos/);
+  });
+
+  it("OS com o texto antigo de 'Responsabilidades' gravado sai com as obrigações novas", () => {
+    const antigo = "Cumprir integralmente as medidas de segurança; usar corretamente os EPIs fornecidos; comunicar imediatamente ao superior qualquer condição insegura; não realizar atividade para a qual não tenha sido treinado.";
+    const t = textoDoPdf(contexto(osFicticia({ responsabilidades: antigo })));
+    expect(t).toMatch(/Submeter-se aos exames m\S*dicos/);
+    expect(t).not.toMatch(/Cumprir integralmente as medidas/);
   });
 
   it("tem a declaração de ciência e a linha de local e data", () => {
@@ -128,7 +170,7 @@ describe("PDF da Ordem de Serviço", () => {
     }
   });
 
-  it("OS longa passa para a segunda página sem partir a ciência da assinatura", () => {
+  it("OS longa passa para outra página sem partir a ciência da assinatura", () => {
     const longo = Array.from({ length: 12 }, (_, i) =>
       `Parágrafo fictício ${i + 1} da descrição das atividades, longo o bastante para ocupar algumas linhas do documento e empurrar a ciência.`).join("\n\n");
     const doc = gerarOsPdf(contexto(osFicticia({ atividades: longo })));

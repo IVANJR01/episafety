@@ -18,7 +18,7 @@ import {
   funcionariosDoGes,
 } from "@/lib/ordemServicoDoGes";
 import { loadGheFicha, riscosToSnapshot, GRUPO_RISCO_LABEL } from "@/lib/gesFicha";
-import { atividadesParaOs, tituloParaOs } from "@/lib/osDocumento";
+import { atividadesParaOs, tituloParaOs, procedimentosEspecificos, obrigacoesDoTrabalhador } from "@/lib/osDocumento";
 import { OsEscopo, OsRiscoSnapshot, OsEpiSnapshot, OrdemServicoSst } from "@/lib/osTypes";
 
 export default function OrdemServicoNovo() {
@@ -285,8 +285,7 @@ export default function OrdemServicoNovo() {
       const medidas = [ficha.cabecalho.medidas_controle_existentes, ficha.cabecalho.medidas_controle_recomendadas]
         .filter(Boolean)
         .join("\n") || medidasDoGes;
-      const proibicoesBase = form.proibicoes ||
-        "É proibido executar a atividade sem os EPIs indicados, sem treinamento, sob efeito de álcool ou substâncias entorpecentes, ou fora dos procedimentos operacionais estabelecidos.";
+      const proibicoesBase = procedimentosEspecificos(form.proibicoes);
       const procedBase = form.procedimentos_acidente ||
         "Em caso de acidente: interromper a atividade, prestar primeiros socorros, acionar o supervisor imediato e o SESMT, isolar o local e comunicar formalmente para abertura de CAT.";
       setForm((f: any) => ({
@@ -310,8 +309,7 @@ export default function OrdemServicoNovo() {
         medidas_preventivas: f.medidas_preventivas || medidas,
         proibicoes: proibicoesBase,
         procedimentos_acidente: procedBase,
-        responsabilidades: f.responsabilidades ||
-          "Cumprir integralmente as medidas de segurança; usar corretamente os EPIs fornecidos; comunicar imediatamente ao superior qualquer condição insegura; não realizar atividade para a qual não tenha sido treinado.",
+        responsabilidades: obrigacoesDoTrabalhador(f.responsabilidades),
       }));
       if (fnSelecionada && !(atividadesFuncao || "").trim() && !(ficha.cabecalho.descricao_atividades || "").trim()) {
         toast.warning("A função escolhida está sem descrição de atividades.", {
@@ -557,22 +555,22 @@ export default function OrdemServicoNovo() {
 
       <Card>
         <CardContent className="p-4 space-y-3">
-          <h3 className="font-semibold text-sm">3. Medidas, proibições e procedimentos</h3>
+          <h3 className="font-semibold text-sm">3. Medidas, procedimentos e obrigações</h3>
           <div>
             <Label>Medidas preventivas e de controle</Label>
             <Textarea rows={3} value={form.medidas_preventivas} onChange={(e) => set("medidas_preventivas", e.target.value)} />
           </div>
           <div>
-            <Label>Proibições</Label>
-            <Textarea rows={2} value={form.proibicoes} onChange={(e) => set("proibicoes", e.target.value)} />
+            <Label>Procedimentos específicos</Label>
+            <Textarea rows={5} value={form.proibicoes} onChange={(e) => set("proibicoes", e.target.value)} />
           </div>
           <div>
             <Label>Procedimentos em caso de acidente</Label>
             <Textarea rows={2} value={form.procedimentos_acidente} onChange={(e) => set("procedimentos_acidente", e.target.value)} />
           </div>
           <div>
-            <Label>Responsabilidades do trabalhador</Label>
-            <Textarea rows={2} value={form.responsabilidades} onChange={(e) => set("responsabilidades", e.target.value)} />
+            <Label>Obrigações do trabalhador</Label>
+            <Textarea rows={5} value={form.responsabilidades} onChange={(e) => set("responsabilidades", e.target.value)} />
           </div>
         </CardContent>
       </Card>
