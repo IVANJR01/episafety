@@ -1,6 +1,7 @@
 import { useState, useCallback, useRef, useEffect } from "react";
 import { Upload, FileText, X, CheckCircle, AlertCircle, Loader2, Search, Brain, ScanLine, Shield, ShieldCheck, ShieldAlert, AlertTriangle, Trash2, CloudOff, RefreshCw, Save } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
+import { cabecalhoDaSessao } from "@/lib/cabecalhoDaSessao";
 import { useAuth } from "@/contexts/AuthContext";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -306,9 +307,7 @@ export default function AIDocumentValidator({ funcionarios, cursos, empresaId, o
           `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/analyze-certificate`,
           {
             method: "POST",
-            headers: {
-              Authorization: `Bearer ${import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY}`,
-            },
+            headers: await cabecalhoDaSessao(supabase, import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY),
             body: formData,
           }
         );
@@ -474,7 +473,7 @@ export default function AIDocumentValidator({ funcionarios, cursos, empresaId, o
         `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/analyze-certificate`,
         {
           method: "POST",
-          headers: { Authorization: `Bearer ${import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY}` },
+          headers: await cabecalhoDaSessao(supabase, import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY),
           body: formData,
         }
       );
@@ -543,7 +542,7 @@ export default function AIDocumentValidator({ funcionarios, cursos, empresaId, o
         `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/analyze-certificate`,
         {
           method: "POST",
-          headers: { Authorization: `Bearer ${import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY}` },
+          headers: await cabecalhoDaSessao(supabase, import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY),
           body: formData,
         }
       );

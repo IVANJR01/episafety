@@ -1,6 +1,8 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { resolveCors } from "../_shared/cors.ts";
 import { checkRateLimit, clientKey } from "../_shared/rateLimit.ts";
+import { arquivoPermitido, exigirUsuario, textoPermitido } from "../_shared/acessoIa.ts";
+import { verificadorIaSupabase } from "../_shared/verificadorIa.ts";
 
 const systemPrompt = `Você é um Engenheiro de Segurança do Trabalho especialista em NR-01 e PGR (Programa de Gerenciamento de Riscos).
 Sua missão é ler e interpretar o documento de PGR fornecido (em formato PDF ou texto livre) e extrair os dados de forma estruturada.
@@ -67,7 +69,15 @@ serve(async (req) => {
   const corsHeaders = resolveCors(req);
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
 
-  const __rl_ok = await checkRateLimit({ key: clientKey(req, null, "parse-pgr"), limit: 10, windowSeconds: 60 });
+  const json = (status: number, corpo: unknown) =>
+    new Response(JSON.stringify(corpo), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+
+  // Só usuário logado: cada leitura gasta crédito de IA e o documento tem
+  // dado de trabalhador (ALTO-04).
+  const usuario = await exigirUsuario(req.headers.get("Authorization"), verificadorIaSupabase());
+  if (!usuario.ok) return json(usuario.status, { error: usuario.erro });
+
+  const __rl_ok = await checkRateLimit({ key: clientKey(req, usuario.userId, "parse-pgr"), limit: 10, windowSeconds: 60 });
   if (!__rl_ok) {
     return new Response(JSON.stringify({ error: "Limite de requisições excedido. Aguarde alguns instantes." }), {
       status: 429,
@@ -78,6 +88,11 @@ serve(async (req) => {
   try {
     const body = await req.json();
     const { texto, pdf_base64, mime_type } = body || {};
+    // base64 ocupa 4/3 do arquivo: o limite vale para o arquivo original.
+    const tamanho = arquivoPermitido(typeof pdf_base64 === "string" ? Math.floor(pdf_base64.length * 3 / 4) : 0);
+    if (tamanho !== true) return json(tamanho.status, { error: tamanho.erro });
+    const tamanhoTexto = textoPermitido(texto);
+    if (tamanhoTexto !== true) return json(tamanhoTexto.status, { error: tamanhoTexto.erro });
 
     if (!texto && !pdf_base64) {
       return new Response(JSON.stringify({ error: "Envie um arquivo PDF ou texto do PGR para análise." }), {
@@ -111,7 +126,8 @@ serve(async (req) => {
 
       if (!resp.ok) {
         const errText = await resp.text();
-        return new Response(JSON.stringify({ error: `Falha na IA Gemini: ${resp.status} ${errText}` }), {
+        console.error("[parse-pgr] IA respondeu", resp.status, errText.slice(0, 500));
+        return new Response(JSON.stringify({ error: `A IA não conseguiu ler o documento agora (código ${resp.status}). Tente de novo.` }), {
           status: 500,
           headers: { ...corsHeaders, "Content-Type": "application/json" },
         });
@@ -135,7 +151,8 @@ serve(async (req) => {
 
       if (!resp.ok) {
         const errText = await resp.text();
-        return new Response(JSON.stringify({ error: `Falha na IA Gemini: ${resp.status} ${errText}` }), {
+        console.error("[parse-pgr] IA respondeu", resp.status, errText.slice(0, 500));
+        return new Response(JSON.stringify({ error: `A IA não conseguiu ler o documento agora (código ${resp.status}). Tente de novo.` }), {
           status: 500,
           headers: { ...corsHeaders, "Content-Type": "application/json" },
         });

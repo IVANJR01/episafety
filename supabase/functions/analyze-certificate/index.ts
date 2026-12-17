@@ -4,6 +4,8 @@ import { encode as base64Encode } from "https://deno.land/std@0.168.0/encoding/b
 
 import { resolveCors } from "../_shared/cors.ts";
 import { checkRateLimit, clientKey } from "../_shared/rateLimit.ts";
+import { arquivoPermitido, exigirEmpresa, exigirUsuario } from "../_shared/acessoIa.ts";
+import { verificadorIaSupabase } from "../_shared/verificadorIa.ts";
 function buildSystemPrompt(requisitosContext: string, funcionarioContext: string): string {
   return `=== PERSONAGEM ===
 Atue como um Engenheiro de Qualidade e Auditor de Conformidade de SST padrão Bernhoeft — a maior empresa de auditoria de documentação de SST do Brasil. Sua missão é validar certificados de treinamento para a contratante Neoenergia com TOLERÂNCIA ZERO para erros.
@@ -217,8 +219,16 @@ serve(async (req) => {
     return new Response(null, { headers: corsHeaders });
   }
 
+  const json = (status: number, corpo: unknown) =>
+    new Response(JSON.stringify(corpo), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
 
-  const __rl_ok = await checkRateLimit({ key: clientKey(req, null, "analyze-certificate"), limit: 20, windowSeconds: 60 });
+  // Só usuário logado (ALTO-04): a análise gasta crédito de IA e lê e grava
+  // dados do colaborador com a chave de serviço, que ignora as regras do banco.
+  const verificador = verificadorIaSupabase();
+  const usuario = await exigirUsuario(req.headers.get("Authorization"), verificador);
+  if (!usuario.ok) return json(usuario.status, { error: usuario.erro });
+
+  const __rl_ok = await checkRateLimit({ key: clientKey(req, usuario.userId, "analyze-certificate"), limit: 20, windowSeconds: 60 });
   if (!__rl_ok) {
     return new Response(JSON.stringify({ error: "Rate limit excedido. Aguarde alguns segundos e tente novamente." }), {
       status: 429,
@@ -238,8 +248,19 @@ serve(async (req) => {
 
     const formData = await req.formData();
     const file = formData.get("file") as File | null;
-    const empresaId = formData.get("empresa_id") as string | null;
-    const funcionarioId = formData.get("funcionario_id") as string | null;
+
+    // A empresa e o colaborador vêm do navegador: só valem se o usuário
+    // enxerga a empresa e o colaborador é dela. Daqui para baixo, toda
+    // leitura e gravação usa estes dois valores já conferidos.
+    const acesso = await exigirEmpresa(
+      usuario.userId,
+      formData.get("empresa_id") as string | null,
+      formData.get("funcionario_id") as string | null,
+      verificador,
+    );
+    if (!acesso.ok) return json(acesso.status, { error: acesso.erro });
+    const empresaId = acesso.empresaId;
+    const funcionarioId = acesso.funcionarioId;
     const funcionarioNome = formData.get("funcionario_nome") as string | null;
     const funcionarioCargo = formData.get("funcionario_cargo") as string | null;
     const funcionarioCpf = formData.get("funcionario_cpf") as string | null;
@@ -251,6 +272,9 @@ serve(async (req) => {
       });
     }
 
+    const tamanho = arquivoPermitido(file.size);
+    if (tamanho !== true) return json(tamanho.status, { error: tamanho.erro });
+
     const arrayBuffer = await file.arrayBuffer();
     const buffer = new Uint8Array(arrayBuffer);
     const fileSizeMB = (buffer.length / 1024 / 1024).toFixed(2);
@@ -258,13 +282,17 @@ serve(async (req) => {
 
     const pdfBase64 = base64Encode(buffer);
 
-    // Fetch requisitos_cliente for Neoenergia matrix comparison
+    // Matriz de requisitos do cliente: só a da empresa do pedido. Antes lia a
+    // de TODAS as empresas (a chave de serviço não filtra nada sozinha).
     let requisitos: any[] = [];
-    const { data } = await supabase
-      .from("requisitos_cliente")
-      .select("*")
-      .order("curso_nome");
-    if (data) requisitos = data;
+    if (empresaId) {
+      const { data } = await supabase
+        .from("requisitos_cliente")
+        .select("*")
+        .eq("empresa_id", empresaId)
+        .order("curso_nome");
+      if (data) requisitos = data;
+    }
 
     // Fetch existing trainings for this employee (cross-validation & dependency check)
     let treinamentosExistentes = "";
@@ -452,6 +480,7 @@ Identifique primeiro se é um CERTIFICADO ou uma ANUÊNCIA/AUTORIZAÇÃO FORMAL 
           arquivo_nome: file.name,
           ia_metadata: {},
           status: "pending_credit",
+          created_by: usuario.userId,
         }).select("id").single();
         return new Response(JSON.stringify({
           error: "Falha na análise por IA. Documento salvo na fila para reprocessar.",
@@ -476,6 +505,7 @@ Identifique primeiro se é um CERTIFICADO ou uma ANUÊNCIA/AUTORIZAÇÃO FORMAL 
           arquivo_nome: file.name,
           ia_metadata: { ...parsed, _provider: provider },
           status: "analisado",
+          created_by: usuario.userId,
         }).select("id").single();
         analysisId = insertedRow?.id || null;
         console.log("Analysis persisted, id:", analysisId);
@@ -490,7 +520,7 @@ Identifique primeiro se é um CERTIFICADO ou uma ANUÊNCIA/AUTORIZAÇÃO FORMAL 
   } catch (e) {
     console.error("analyze-certificate error:", e);
     return new Response(
-      JSON.stringify({ error: e instanceof Error ? e.message : "Erro desconhecido" }),
+      JSON.stringify({ error: "A IA não conseguiu analisar o documento agora. Tente de novo." }),
       { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );
   }
