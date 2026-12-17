@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   atividadesParaOs, textoCorrido, rotuloExposicao, dataBr, cnpjFormatado,
   agentesPorTipo, tituloParaOs, linhaLocalEData, DECLARACAO_CIENCIA,
+  procedimentosEspecificos, obrigacoesDoTrabalhador, PROCEDIMENTOS_ESPECIFICOS_PADRAO, OBRIGACOES_DO_TRABALHADOR_PADRAO,
 } from "./osDocumento";
 
 /*
@@ -130,5 +131,29 @@ describe("ciência do trabalhador", () => {
   it("local vem do cadastro da empresa; a data fica para o trabalhador", () => {
     expect(linhaLocalEData("Cidade Exemplo", "ce")).toBe("Cidade Exemplo/CE, ____/____/________");
     expect(linhaLocalEData(null, null)).toBe("________________________, ____/____/________");
+  });
+});
+
+describe("textos-padrão genéricos", () => {
+  const PROIBICOES_ANTIGO = "É proibido executar a atividade sem os EPIs indicados, sem treinamento, sob efeito de álcool ou substâncias entorpecentes, ou fora dos procedimentos operacionais estabelecidos.";
+  const RESPONSABILIDADES_ANTIGO = "Cumprir integralmente as medidas de segurança; usar corretamente os EPIs fornecidos; comunicar imediatamente ao superior qualquer condição insegura; não realizar atividade para a qual não tenha sido treinado.";
+
+  it("vazio ou o texto antigo viram o texto-padrão novo", () => {
+    expect(procedimentosEspecificos("")).toBe(PROCEDIMENTOS_ESPECIFICOS_PADRAO);
+    expect(procedimentosEspecificos(null)).toBe(PROCEDIMENTOS_ESPECIFICOS_PADRAO);
+    expect(procedimentosEspecificos(PROIBICOES_ANTIGO)).toBe(PROCEDIMENTOS_ESPECIFICOS_PADRAO);
+    expect(obrigacoesDoTrabalhador(RESPONSABILIDADES_ANTIGO)).toBe(OBRIGACOES_DO_TRABALHADOR_PADRAO);
+  });
+
+  it("texto escrito à mão fica como está", () => {
+    expect(procedimentosEspecificos("Meu texto")).toBe("Meu texto");
+    expect(obrigacoesDoTrabalhador("Meu texto")).toBe("Meu texto");
+  });
+
+  it("o tom é 'deve', não 'é proibido', e não há termo de obra", () => {
+    const todos = `${PROCEDIMENTOS_ESPECIFICOS_PADRAO}\n${OBRIGACOES_DO_TRABALHADOR_PADRAO}`;
+    expect(todos).not.toMatch(/proibid/i);
+    expect(todos).not.toMatch(/canteiro|subesta|\bobra\b/i);
+    expect(PROCEDIMENTOS_ESPECIFICOS_PADRAO).toMatch(/\bdeve/);
   });
 });

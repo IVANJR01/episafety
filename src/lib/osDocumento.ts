@@ -196,6 +196,71 @@ export function tituloParaOs(rotuloDoGes: string, atual?: string | null): string
 }
 
 /* ------------------------------------------------------------------ */
+/* Textos-padrão genéricos (consultoria)                              */
+/* ------------------------------------------------------------------ */
+
+/*
+ * A OS deve servir a qualquer cliente: o que muda de uma OS para outra é a
+ * atividade, os riscos e os EPIs (que vêm do PGR). O resto é texto fixo,
+ * baseado no modelo de OS de obra do técnico, sem termos de obra.
+ *
+ * "Proibições" saiu: o texto dizia "É proibido executar...", forte demais
+ * para um documento que o trabalhador assina. Virou "Procedimentos
+ * específicos", no tom do modelo ("deve", e não "é proibido").
+ */
+export const PROCEDIMENTOS_ESPECIFICOS_PADRAO = [
+  "• Toda atividade deve ser iniciada somente depois de identificados os perigos e os riscos e de feita a análise de risco aplicável (APR ou equivalente);",
+  "• Os envolvidos devem estar treinados nos procedimentos da atividade e nos riscos informados nesta Ordem de Serviço;",
+  "• O trabalho com produtos químicos exige a FDS (Ficha com Dados de Segurança) do produto;",
+  "• Máquinas, ferramentas e equipamentos devem ser operados por trabalhadores treinados e autorizados;",
+  "• Em caso de dúvida, procure o responsável pela segurança do trabalho.",
+].join("\n");
+
+export const OBRIGACOES_DO_TRABALHADOR_PADRAO = [
+  "• Cumprir as disposições legais e regulamentares sobre segurança e saúde no trabalho, inclusive as Ordens de Serviço expedidas pelo empregador;",
+  "• Usar corretamente o EPI fornecido e colaborar com a empresa na aplicação das Normas Regulamentadoras;",
+  "• Submeter-se aos exames médicos previstos nas Normas Regulamentadoras (NR-07);",
+  "• Não executar atividade para a qual não tenha sido treinado, orientado e autorizado;",
+  "• Se constatar irregularidade ou risco de acidente, suspender a atividade e comunicar de imediato ao responsável pelo serviço ou à Segurança do Trabalho.",
+].join("\n");
+
+/** Texto fixo da OS (não é campo do formulário). */
+export const EMERGENCIA_PADRAO =
+  "Em caso de emergência, acione imediatamente o responsável pelo serviço ou o SESMT, por rádio, celular ou pessoalmente. " +
+  "Qualquer trabalhador que presenciar a emergência deve comunicá-la. Os trabalhadores devem conhecer o plano de atendimento a emergências da empresa.";
+
+/** Texto fixo da OS (não é campo do formulário). */
+export const DIREITO_DE_RECUSA_PADRAO =
+  "Conforme a NR-01, o trabalhador pode interromper suas atividades quando constatar situação de trabalho que, a seu ver, " +
+  "envolva risco grave e iminente para a sua vida e saúde, informando imediatamente ao seu superior hierárquico.";
+
+/* Textos que as OS emitidas até dezembro/2026 gravaram. */
+const PROIBICOES_ANTIGO =
+  "É proibido executar a atividade sem os EPIs indicados, sem treinamento, sob efeito de álcool ou substâncias entorpecentes, ou fora dos procedimentos operacionais estabelecidos.";
+const RESPONSABILIDADES_ANTIGO =
+  "Cumprir integralmente as medidas de segurança; usar corretamente os EPIs fornecidos; comunicar imediatamente ao superior qualquer condição insegura; não realizar atividade para a qual não tenha sido treinado.";
+
+function eIgual(a: string | null | undefined, b: string): boolean {
+  return textoCorrido(a).trim() === textoCorrido(b).trim();
+}
+
+/**
+ * Texto da seção "Procedimentos específicos". Vazio ou igual ao texto antigo
+ * de "Proibições" (que o sistema gravava sozinho) vira o texto-padrão novo;
+ * o que o técnico escreveu à mão fica como está.
+ */
+export function procedimentosEspecificos(texto: string | null | undefined): string {
+  if (!(texto || "").trim() || eIgual(texto, PROIBICOES_ANTIGO)) return PROCEDIMENTOS_ESPECIFICOS_PADRAO;
+  return texto as string;
+}
+
+/** Idem, para "Obrigações do trabalhador" (antes "Responsabilidades"). */
+export function obrigacoesDoTrabalhador(texto: string | null | undefined): string {
+  if (!(texto || "").trim() || eIgual(texto, RESPONSABILIDADES_ANTIGO)) return OBRIGACOES_DO_TRABALHADOR_PADRAO;
+  return texto as string;
+}
+
+/* ------------------------------------------------------------------ */
 /* Ciência do trabalhador                                             */
 /* ------------------------------------------------------------------ */
 
