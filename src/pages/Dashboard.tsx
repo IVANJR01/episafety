@@ -14,10 +14,9 @@ import { useMemo, useState, useEffect } from "react";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Cell, Legend, AreaChart, Area, ComposedChart, Line, ReferenceLine } from "recharts";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { EmptyState } from "@/components/ui/empty-state";
+import { KpiCard } from "@/components/ui/kpi-card";
 import { resolveResponsavelName } from "@/lib/userResolver";
 import AnaliseEpi from "@/components/dashboard/AnaliseEpi";
-
-const MotionCard = motion.create(Card);
 
 const fadeUp = {
   hidden: { opacity: 0, y: 20 },
@@ -630,55 +629,16 @@ export default function Dashboard() {
     : 100;
 
   const heroStats = [
-    {
-      label: "EPIs Cadastrados",
-      value: epis.length,
-      icon: Package,
-      gradient: "from-[hsl(24,95%,53%)] to-[hsl(24,95%,40%)]",
-      iconBg: "bg-white/20",
-      textColor: "text-white",
-    },
-    {
-      label: "Funcionários Ativos",
-      value: funcionariosAtivos.length,
-      icon: Users,
-      gradient: "from-[hsl(199,89%,48%)] to-[hsl(199,89%,35%)]",
-      iconBg: "bg-white/20",
-      textColor: "text-white",
-    },
-    {
-      label: "Entregas Realizadas",
-      value: entregas.length,
-      icon: ClipboardList,
-      gradient: "from-[hsl(142,71%,45%)] to-[hsl(142,71%,32%)]",
-      iconBg: "bg-white/20",
-      textColor: "text-white",
-    },
-    {
-      label: "ASOs Emitidos",
-      value: asos.length,
-      icon: FileBarChart,
-      gradient: "from-blue-600 to-blue-800",
-      iconBg: "bg-white/20",
-      textColor: "text-white",
-    },
-    {
-      label: "Treinamentos",
-      value: treinamentos.length,
-      icon: ShieldCheck,
-      gradient: "from-purple-600 to-purple-800",
-      iconBg: "bg-white/20",
-      textColor: "text-white",
-    },
+    { label: "EPIs Cadastrados", value: epis.length, icon: Package, tone: "neutral" as const },
+    { label: "Funcionários Ativos", value: funcionariosAtivos.length, icon: Users, tone: "info" as const },
+    { label: "Entregas Realizadas", value: entregas.length, icon: ClipboardList, tone: "neutral" as const },
+    { label: "ASOs Emitidos", value: asos.length, icon: FileBarChart, tone: "info" as const },
+    { label: "Treinamentos", value: treinamentos.length, icon: ShieldCheck, tone: "neutral" as const },
     {
       label: "Alertas de Estoque",
       value: alertasEstoque.length,
       icon: AlertTriangle,
-      gradient: alertasEstoque.length > 0
-        ? "from-[hsl(0,72%,51%)] to-[hsl(0,72%,38%)]"
-        : "from-[hsl(142,71%,45%)] to-[hsl(142,71%,32%)]",
-      iconBg: "bg-white/20",
-      textColor: "text-white",
+      tone: (alertasEstoque.length > 0 ? "danger" : "success") as "danger" | "success",
     },
   ];
   const dashboardLoading = episLoading || funcionariosLoading || entregasLoading || asosLoading || treinamentosLoading;
@@ -730,25 +690,15 @@ export default function Dashboard() {
       {/* Hero Stats */}
       <motion.div className="grid gap-3 sm:gap-4 grid-cols-2 lg:grid-cols-3 xl:grid-cols-6" variants={staggerContainer}>
         {heroStats.map((s, i) => (
-          <MotionCard
-            key={s.label}
-            variants={fadeUp}
-            custom={i + 1}
-            initial="hidden"
-            animate="visible"
-            className={`bg-gradient-to-br ${s.gradient} border-0 shadow-lg hover:shadow-xl transition-all duration-300 hover:scale-[1.02] group overflow-hidden relative`}
-          >
-            <div className="absolute inset-0 bg-gradient-to-t from-black/10 to-transparent" />
-            <CardContent className="relative flex items-center gap-3 p-4 sm:p-5">
-              <div className={`${s.iconBg} p-2.5 sm:p-3 rounded-xl backdrop-blur-sm group-hover:scale-110 transition-transform duration-300`}>
-                <s.icon className="w-5 h-5 sm:w-6 sm:h-6 text-white" />
-              </div>
-              <div>
-                <p className="text-2xl sm:text-3xl font-extrabold text-white drop-shadow-sm">{dashboardLoading ? "…" : s.value}</p>
-                <p className="text-[10px] sm:text-xs text-white/80 leading-tight font-medium">{s.label}</p>
-              </div>
-            </CardContent>
-          </MotionCard>
+          <motion.div key={s.label} variants={fadeUp} custom={i + 1} initial="hidden" animate="visible">
+            <KpiCard
+              label={s.label}
+              value={s.value}
+              icon={s.icon}
+              tone={s.tone}
+              loading={dashboardLoading}
+            />
+          </motion.div>
         ))}
       </motion.div>
 

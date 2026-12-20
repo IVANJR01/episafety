@@ -14,6 +14,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { DataTable, colunaAcoes, colunaIdentificacao } from "@/components/ui/data-table";
 import { EsqueletoTabela } from "@/components/CarregamentoDeTela";
 import { Search, FolderOpen, Users, Info, XCircle, Clock, AlertCircle, CheckCircle2, ChevronLeft, ChevronRight } from "lucide-react";
+import { EmptyState } from "@/components/ui/empty-state";
 import { type SituacaoDocumento } from "@/lib/arquivoDigital";
 
 const TABELA_AUSENTE = new Set(["42P01", "PGRST205", "PGRST202"]);
@@ -411,9 +412,8 @@ export default function DossieColaboradores() {
                   <TableRow><TableCell colSpan={5} className="p-3"><EsqueletoTabela linhas={6} colunas={5} /></TableCell></TableRow>
                 )}
                 {!isLoading && linhas.length === 0 && (
-                  <TableRow><TableCell colSpan={5} className="text-center py-12 text-muted-foreground">
-                    <Users className="w-8 h-8 mx-auto mb-2 opacity-50" />
-                    Nenhum colaborador encontrado.
+                  <TableRow><TableCell colSpan={5} className="p-0">
+                    <EmptyState icon={Users} title="Nenhum colaborador encontrado" description="Ajuste a busca ou cadastre o colaborador no quadro." bare />
                   </TableCell></TableRow>
                 )}
                 {itensPagina.map(({ f, c }) => (
