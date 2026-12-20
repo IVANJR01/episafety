@@ -18,6 +18,7 @@ import { podeExcluirPgr } from "@/lib/excluirPgrRascunho";
 import { PGR_STATUS_LABEL, PGR_STATUS_COLOR, PgrDocumento, PgrStatus } from "@/lib/pgrTypes";
 import PgrImportDialog from "@/components/pgr/PgrImportDialog";
 import { EsqueletoDePagina } from "@/components/CarregamentoDeTela";
+import { EmptyState } from "@/components/ui/empty-state";
 
 export default function PgrModule() {
   const navigate = useNavigate();
@@ -149,35 +150,23 @@ export default function PgrModule() {
       {isLoading ? (
         <EsqueletoDePagina />
       ) : !pgrAtivo ? (
-        <Card className="border-dashed shadow-sm">
-          <CardContent className="p-12 flex flex-col items-center justify-center text-center">
-            <FileWarning className="h-12 w-12 text-slate-300 mb-4" />
-            <h3 className="text-lg font-medium text-slate-700 mb-2">Nenhum PGR foi iniciado para este estabelecimento</h3>
-            <p className="text-sm text-slate-500 max-w-md mb-6">
-              Inicie a elaboração do Programa de Gerenciamento de Riscos agora mesmo ou importe um documento PDF existente para preencher automaticamente setores, funções, GES e inventário.
-            </p>
-            {perms.canCreate && (
-              <div className="flex flex-col sm:flex-row items-center gap-3">
-                <Button
-                  size="lg"
-                  onClick={() => setImportDialogOpen(true)}
-                  className="bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 text-white shadow-md"
-                >
-                  <Sparkles className="h-4 w-4 mr-2" />
-                  Importar PGR Existente (PDF com IA)
-                </Button>
-                <Button
-                  size="lg"
-                  variant="outline"
-                  onClick={() => navigate("/pgr/novo")}
-                >
-                  <Plus className="h-4 w-4 mr-2" />
-                  Elaborar do Zero (Manual)
-                </Button>
-              </div>
-            )}
-          </CardContent>
-        </Card>
+        <EmptyState
+          icon={FileWarning}
+          title="Nenhum PGR foi iniciado para este estabelecimento"
+          description="Elabore o PGR ou importe um PDF existente para preencher setores, funções, GES e inventário."
+          action={perms.canCreate ? (
+            <div className="flex flex-col sm:flex-row items-center gap-2">
+              <Button onClick={() => setImportDialogOpen(true)}>
+                <Sparkles className="h-4 w-4 mr-2" />
+                Importar PGR Existente (PDF com IA)
+              </Button>
+              <Button variant="outline" onClick={() => navigate("/pgr/novo")}>
+                <Plus className="h-4 w-4 mr-2" />
+                Elaborar do Zero (Manual)
+              </Button>
+            </div>
+          ) : undefined}
+        />
       ) : (
         <div className="space-y-6">
           <Card className="border-indigo-100 shadow-md ring-1 ring-indigo-50">

@@ -14,6 +14,8 @@ import VoltarParaCentral from "@/components/documentacao/VoltarParaCentral";
 import AsoMedicos from "@/pages/aso/AsoMedicos";
 import AsoCatalogo from "@/pages/aso/AsoCatalogo";
 import { toast } from "sonner";
+import { KpiCard } from "@/components/ui/kpi-card";
+import { EmptyState } from "@/components/ui/empty-state";
 
 // Definindo a interface base (parecida com a do PGR)
 interface PcmsoDocumento {
@@ -144,27 +146,9 @@ export default function PcmsoDashboard() {
 
         <TabsContent value="documentos" className="space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <Card>
-              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                <CardTitle className="text-sm font-medium">Total de Documentos</CardTitle>
-                <FileText className="h-4 w-4 text-muted-foreground" />
-              </CardHeader>
-              <CardContent><div className="text-2xl font-bold">{total}</div></CardContent>
-            </Card>
-            <Card>
-              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                <CardTitle className="text-sm font-medium">Vigentes</CardTitle>
-                <Activity className="h-4 w-4 text-emerald-600" />
-              </CardHeader>
-              <CardContent><div className="text-2xl font-bold text-emerald-600">{vigentes}</div></CardContent>
-            </Card>
-            <Card>
-              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                <CardTitle className="text-sm font-medium">Rascunhos</CardTitle>
-                <FileText className="h-4 w-4 text-muted-foreground" />
-              </CardHeader>
-              <CardContent><div className="text-2xl font-bold">{rascunhos}</div></CardContent>
-            </Card>
+            <KpiCard label="Total de Documentos" value={total} icon={FileText} />
+            <KpiCard label="Vigentes" value={vigentes} icon={Activity} tone="success" />
+            <KpiCard label="Rascunhos" value={rascunhos} icon={FileText} />
           </div>
 
           <Card>
@@ -173,9 +157,15 @@ export default function PcmsoDashboard() {
             </CardHeader>
             <CardContent>
               {pcmsos.length === 0 ? (
-                <div className="text-center py-8 text-muted-foreground">
-                  Nenhum documento PCMSO encontrado.
-                </div>
+                <EmptyState
+                  icon={FileText}
+                  title="Nenhum documento PCMSO encontrado"
+                  description="Crie o primeiro PCMSO a partir do PGR vigente."
+                  action={perms.canEdit ? (
+                    <Button onClick={criarNovoPcmso} disabled={loadingNovo}>Novo PCMSO</Button>
+                  ) : undefined}
+                  bare
+                />
               ) : (
                 <div className="space-y-4">
                   {pcmsos.map((p) => (

@@ -11,6 +11,8 @@ interface EmptyStateProps {
   className?: string;
   /** Renderiza sem o wrapper de Card (para uso dentro de outro card) */
   bare?: boolean;
+  /** Compacto: menos altura, uma linha de contexto e CTA direto. */
+  compact?: boolean;
 }
 
 /**
@@ -24,17 +26,24 @@ export function EmptyState({
   action,
   className,
   bare = false,
+  compact = true,
 }: EmptyStateProps) {
   const content = (
-    <div className={cn("flex flex-col items-center justify-center text-center py-10 px-4", className)}>
-      <div className="w-14 h-14 rounded-full bg-muted flex items-center justify-center mb-3">
-        <Icon className="w-7 h-7 text-muted-foreground" />
+    <div
+      className={cn(
+        "flex flex-col items-center justify-center text-center px-4",
+        compact ? "py-6" : "py-10",
+        className,
+      )}
+    >
+      <div className={cn("rounded-full bg-muted flex items-center justify-center mb-2", compact ? "w-10 h-10" : "w-14 h-14")}>
+        <Icon className={cn("text-muted-foreground", compact ? "w-5 h-5" : "w-7 h-7")} />
       </div>
       <h3 className="font-semibold text-sm sm:text-base text-foreground">{title}</h3>
       {description && (
         <p className="text-xs sm:text-sm text-muted-foreground mt-1 max-w-sm">{description}</p>
       )}
-      {action && <div className="mt-4">{action}</div>}
+      {action && <div className="mt-3">{action}</div>}
     </div>
   );
 

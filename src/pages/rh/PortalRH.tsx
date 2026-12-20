@@ -13,6 +13,7 @@ import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@
 import { DataTable, DataTableActions, colunaAcoes, colunaIdentificacao } from "@/components/ui/data-table";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { EsqueletoTabela } from "@/components/CarregamentoDeTela";
+import { SplitFormPreview } from "@/components/ui/split-form-preview";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { Command, CommandInput, CommandList, CommandEmpty, CommandGroup, CommandItem } from "@/components/ui/command";
@@ -521,8 +522,9 @@ export default function PortalRH() {
 
 
             {funcionarios.length > 0 && (
-              <div className="grid lg:grid-cols-2 gap-4">
-                {/* Coluna 1: Seleção */}
+              <SplitFormPreview
+                previewTitle="Prévia do ASO"
+                form={(
                 <Card>
                   <CardContent className="p-4 space-y-3">
                     <div>
@@ -660,9 +662,8 @@ export default function PortalRH() {
                     </div>
                   </CardContent>
                 </Card>
-
-
-                {/* Coluna 2: Prévia do PCMSO/GES */}
+                )}
+                preview={(
                 <Card>
                   <CardContent className="p-4 space-y-3">
                     <div className="flex items-center justify-between">
@@ -787,7 +788,8 @@ export default function PortalRH() {
                     </div>
                   </CardContent>
                 </Card>
-              </div>
+                )}
+              />
             )}
           </TabsContent>
 
