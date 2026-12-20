@@ -1,4 +1,5 @@
 import { criterioDoGrupo, setoresDoGrupo, nomeDoGrupo } from "@/lib/sstEstrutura";
+import { EsqueletoDocumento } from "@/components/CarregamentoDeTela";
 import { useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -238,9 +239,7 @@ export default function PgrEstruturaTecnica() {
 
   if (isLoading) {
     return (
-      <div className="p-12 flex items-center justify-center text-muted-foreground">
-        <Loader2 className="h-5 w-5 animate-spin mr-2" /> Carregando estrutura…
-      </div>
+      <div className="p-4"><EsqueletoDocumento /></div>
     );
   }
 

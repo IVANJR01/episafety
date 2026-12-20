@@ -1,6 +1,6 @@
 import { Suspense, useEffect, type ReactNode } from "react";
 import { carregarPagina, preCarregarTelas } from "@/lib/carregarPagina";
-import { EsqueletoDePagina } from "@/components/CarregamentoDeTela";
+import { EsqueletoDePagina, EsqueletoTelaCheia } from "@/components/CarregamentoDeTela";
 import { guardarCopiaOfflineEpi } from "@/lib/copiaOfflineEpi";
 import { guardarCopiaOfflineInspecoes } from "@/lib/copiaOfflineInspecoes";
 /*
@@ -147,11 +147,7 @@ function DashboardGuard() {
 
   // Wait for permissions to load before deciding
   if (loading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-background">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
-      </div>
-    );
+    return <EsqueletoTelaCheia />;
   }
 
   if (isSuperAdmin || canAccessModule(modulosPermitidos, "dashboard")) {
@@ -226,11 +222,7 @@ function ProtectedRoute() {
   }, [user]);
 
   if (loading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-background">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
-      </div>
-    );
+    return <EsqueletoTelaCheia />;
   }
 
   if (!user) return <Navigate to="/login" replace />;
@@ -441,11 +433,7 @@ function AuthPage() {
 function SetupMfaGuarded() {
   const { user, loading } = useAuth();
   if (loading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-background">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
-      </div>
-    );
+    return <EsqueletoTelaCheia />;
   }
   if (!user) return <Navigate to="/login" replace />;
   return <SetupMfa />;

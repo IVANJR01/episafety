@@ -10,6 +10,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/components/ui/table";
+import { DataTable, DataTableActions, colunaAcoes, colunaIdentificacao } from "@/components/ui/data-table";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { EsqueletoTabela } from "@/components/CarregamentoDeTela";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { Command, CommandInput, CommandList, CommandEmpty, CommandGroup, CommandItem } from "@/components/ui/command";
@@ -798,11 +801,11 @@ export default function PortalRH() {
                     placeholder="Buscar por nome, CPF ou nº do ASO…" />
                 </div>
 
-                <div className="rounded-lg border overflow-x-auto">
+                <DataTable>
                   <Table>
                     <TableHeader>
                       <TableRow>
-                        <TableHead>Nº ASO</TableHead>
+                        <TableHead className={colunaIdentificacao}>Nº ASO</TableHead>
                         <TableHead>Colaborador</TableHead>
                         <TableHead>CPF</TableHead>
                         <TableHead>Função</TableHead>
@@ -811,11 +814,11 @@ export default function PortalRH() {
                         <TableHead>Emissão</TableHead>
                         <TableHead>Vencimento</TableHead>
                         <TableHead>Status</TableHead>
-                        <TableHead className="text-right">Ações</TableHead>
+                        <TableHead className={colunaAcoes}>Ações</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {hLoading && <TableRow><TableCell colSpan={10} className="text-center py-8 text-muted-foreground">Carregando…</TableCell></TableRow>}
+                      {hLoading && <TableRow><TableCell colSpan={10} className="p-3"><EsqueletoTabela linhas={5} colunas={6} /></TableCell></TableRow>}
                       {!hLoading && hRows.length === 0 && (
                         <TableRow><TableCell colSpan={10} className="text-center py-8 text-muted-foreground">
                           Nenhum ASO emitido ainda. Use a aba <b>Emitir ASO</b> para gerar.
@@ -825,7 +828,7 @@ export default function PortalRH() {
                         const sv = statusValidade(a.data_vencimento);
                         return (
                           <TableRow key={a.id}>
-                            <TableCell className="font-mono text-xs">{a.numero_aso}</TableCell>
+                            <TableCell className={`font-mono text-xs ${colunaIdentificacao}`}>{a.numero_aso}</TableCell>
                             <TableCell className="font-medium">{a.funcionarios?.nome || "—"}</TableCell>
                             <TableCell className="font-mono text-xs">{maskCpf(a.funcionarios?.cpf)}</TableCell>
                             <TableCell className="text-sm">{a.funcionarios?.cargo || "—"}</TableCell>
@@ -834,17 +837,25 @@ export default function PortalRH() {
                             <TableCell className="text-sm">{a.data_emissao ? format(parseISO(a.data_emissao), "dd/MM/yyyy") : "—"}</TableCell>
                             <TableCell className="text-sm">{a.data_vencimento ? format(parseISO(a.data_vencimento), "dd/MM/yyyy") : "—"}</TableCell>
                             <TableCell><Badge className={sv.cls + " border-0"}>{sv.label}</Badge></TableCell>
-                            <TableCell className="text-right space-x-1 whitespace-nowrap">
-                              <Button size="icon" variant="ghost" onClick={() => visualizar(a)} title="Visualizar"><Eye className="h-4 w-4" /></Button>
-                              <Button size="icon" variant="ghost" onClick={() => baixar(a)} title="Baixar PDF" className="text-emerald-600"><FileDown className="h-4 w-4" /></Button>
-                              <Button size="icon" variant="ghost" onClick={() => imprimir(a)} title="Imprimir"><Printer className="h-4 w-4" /></Button>
+                            <TableCell className={colunaAcoes}>
+                              <DataTableActions label={`Ações do ASO ${a.numero_aso || ""}`}>
+                                <DropdownMenuItem onClick={() => visualizar(a)}>
+                                  <Eye className="mr-2 h-4 w-4" /> Visualizar
+                                </DropdownMenuItem>
+                                <DropdownMenuItem onClick={() => baixar(a)}>
+                                  <FileDown className="mr-2 h-4 w-4" /> Baixar PDF
+                                </DropdownMenuItem>
+                                <DropdownMenuItem onClick={() => imprimir(a)}>
+                                  <Printer className="mr-2 h-4 w-4" /> Imprimir
+                                </DropdownMenuItem>
+                              </DataTableActions>
                             </TableCell>
                           </TableRow>
                         );
                       })}
                     </TableBody>
                   </Table>
-                </div>
+                </DataTable>
               </CardContent>
             </Card>
           </TabsContent>

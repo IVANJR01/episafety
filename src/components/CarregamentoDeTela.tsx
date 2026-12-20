@@ -1,13 +1,8 @@
 /*
  * O que aparece enquanto uma página abre — e se ela não puder abrir.
  *
- * Antes era um círculo girando no meio do nada e, depois de 20 s, um aviso
- * "Esta tela está demorando para carregar". Agora: o esqueleto da página
- * (o desenho dela em cinza, como em qualquer sistema de padrão alto) e, só
- * em falha de verdade, um aviso curto no visual do sistema.
- *
- * Na prática quase nunca aparece: as telas são pré-carregadas logo depois
- * do login (preCarregarTelas, em src/lib/carregarPagina.ts).
+ * Esqueleto com a altura do destino, para a troca de tela não empurrar o
+ * layout. Spinner fica só na ação que a pessoa disparou (salvar, gerar PDF).
  */
 import { CloudOff, RefreshCw } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -15,7 +10,7 @@ import { Button } from "@/components/ui/button";
 
 export function EsqueletoDePagina() {
   return (
-    <div className="space-y-6" role="status" aria-label="Carregando página">
+    <div className="space-y-6" role="status" aria-live="polite" aria-label="Carregando página">
       <div className="space-y-2">
         <Skeleton className="h-7 w-56" />
         <Skeleton className="h-4 w-80 max-w-full" />
@@ -24,9 +19,57 @@ export function EsqueletoDePagina() {
         {[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-24 rounded-xl" />)}
       </div>
       <Skeleton className="h-10 w-full max-w-md rounded-lg" />
-      <div className="space-y-2">
-        {[0, 1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-14 w-full rounded-lg" />)}
+      <EsqueletoTabela linhas={5} />
+    </div>
+  );
+}
+
+export function EsqueletoTabela({ linhas = 6, colunas = 5 }: { linhas?: number; colunas?: number }) {
+  return (
+    <div className="overflow-hidden rounded-md border border-border" role="status" aria-label="Carregando tabela">
+      <div className="grid gap-3 border-b bg-muted/60 px-3 py-2" style={{ gridTemplateColumns: `repeat(${colunas}, minmax(0, 1fr))` }}>
+        {Array.from({ length: colunas }).map((_, i) => <Skeleton key={i} className="h-3 w-3/4" />)}
       </div>
+      <div className="divide-y">
+        {Array.from({ length: linhas }).map((_, r) => (
+          <div key={r} className="grid gap-3 px-3 py-2.5" style={{ gridTemplateColumns: `repeat(${colunas}, minmax(0, 1fr))` }}>
+            {Array.from({ length: colunas }).map((_, c) => <Skeleton key={c} className="h-4 w-full" />)}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function EsqueletoDocumento() {
+  return (
+    <div className="space-y-4" role="status" aria-live="polite" aria-label="Carregando documento">
+      <div className="flex items-center justify-between gap-3">
+        <Skeleton className="h-8 w-64" />
+        <Skeleton className="h-9 w-32" />
+      </div>
+      <Skeleton className="h-10 w-full max-w-xl" />
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_18rem]">
+        <div className="space-y-3 rounded-lg border p-4">
+          <Skeleton className="h-5 w-40" />
+          <Skeleton className="h-24 w-full" />
+          <Skeleton className="h-24 w-full" />
+          <Skeleton className="h-40 w-full" />
+        </div>
+        <div className="space-y-3 rounded-lg border p-4">
+          <Skeleton className="h-5 w-28" />
+          <Skeleton className="h-16 w-full" />
+          <Skeleton className="h-16 w-full" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function EsqueletoTelaCheia() {
+  return (
+    <div className="min-h-screen bg-background p-6">
+      <EsqueletoDePagina />
     </div>
   );
 }

@@ -11,6 +11,8 @@ import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { DataTable, colunaAcoes, colunaIdentificacao } from "@/components/ui/data-table";
+import { EsqueletoTabela } from "@/components/CarregamentoDeTela";
 import { Search, FolderOpen, Users, Info, XCircle, Clock, AlertCircle, CheckCircle2, ChevronLeft, ChevronRight } from "lucide-react";
 import { type SituacaoDocumento } from "@/lib/arquivoDigital";
 
@@ -378,7 +380,7 @@ export default function DossieColaboradores() {
           </div>
 
           {/* Desktop: Tabela Ampla e Confortável */}
-          <div className="rounded-xl border overflow-x-auto hidden lg:block shadow-xs bg-card">
+          <DataTable className="hidden lg:block">
             <Table>
               <TableHeader>
                 {/*
@@ -386,8 +388,8 @@ export default function DossieColaboradores() {
                   colunas somem na terceira tela e quem rola passa a ler
                   "COSTURA" sem saber se é função ou setor.
                 */}
-                <TableRow className="h-10 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 sticky top-0 z-10">
-                  <TableHead className="py-2 px-6 min-w-[320px] text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                <TableRow className="h-10 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
+                  <TableHead className={`py-2 px-6 min-w-[320px] text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 ${colunaIdentificacao}`}>
                     Colaborador
                   </TableHead>
                   <TableHead className="py-2 px-6 min-w-[200px] text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
@@ -399,14 +401,14 @@ export default function DossieColaboradores() {
                   <TableHead className="py-2 px-6 min-w-[200px] text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                     Pendências
                   </TableHead>
-                  <TableHead className="py-2 px-6 text-right w-[120px] text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  <TableHead className={`py-2 px-6 text-right w-[120px] text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 ${colunaAcoes}`}>
                     Dossiê
                   </TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {isLoading && (
-                  <TableRow><TableCell colSpan={5} className="text-center py-12 text-muted-foreground">Carregando colaboradores…</TableCell></TableRow>
+                  <TableRow><TableCell colSpan={5} className="p-3"><EsqueletoTabela linhas={6} colunas={5} /></TableCell></TableRow>
                 )}
                 {!isLoading && linhas.length === 0 && (
                   <TableRow><TableCell colSpan={5} className="text-center py-12 text-muted-foreground">
@@ -431,7 +433,7 @@ export default function DossieColaboradores() {
                       encolheu de 72px para 52px: cabem sete colaboradores a mais
                       na tela, numa lista em que o trabalho é procurar gente.
                     */}
-                    <TableCell className="py-2.5 px-6">
+                    <TableCell className={`py-2.5 px-6 ${colunaIdentificacao}`}>
                       <div className="flex flex-col min-w-0">
                         <div className="font-semibold text-sm text-slate-900 dark:text-slate-100 flex items-center gap-2 flex-wrap">
                           <span className="truncate">{f.nome}</span>
@@ -462,7 +464,7 @@ export default function DossieColaboradores() {
                     <TableCell className="py-2.5 px-6">
                       <Pendencias c={c} />
                     </TableCell>
-                    <TableCell className="py-2.5 px-6 text-right">
+                    <TableCell className={`py-2.5 px-6 text-right ${colunaAcoes}`}>
                       <Button
                         size="sm"
                         variant="ghost"
@@ -480,7 +482,7 @@ export default function DossieColaboradores() {
                 ))}
               </TableBody>
             </Table>
-          </div>
+          </DataTable>
           <div className="hidden lg:block">{rodape}</div>
         </CardContent>
       </Card>
