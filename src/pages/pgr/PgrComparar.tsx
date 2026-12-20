@@ -12,6 +12,7 @@ import {
   ArrowLeft, ArrowRight, Loader2, Minus, Plus, TrendingDown, TrendingUp,
 } from "lucide-react";
 import { compararVersoes, MudancaRisco, rotuloClasse, TipoMudanca } from "@/lib/pgrDiff";
+import { EsqueletoDocumento } from "@/components/CarregamentoDeTela";
 import { CLASSE_TEXT } from "@/lib/pgrMatriz";
 import { PGR_STATUS_LABEL, PgrStatus } from "@/lib/pgrTypes";
 import { useNucleoMestreSst } from "@/hooks/useNucleoMestreSst";
@@ -104,9 +105,7 @@ export default function PgrComparar() {
 
   if (!atual) {
     return (
-      <div className="p-12 flex items-center justify-center text-muted-foreground">
-        <Loader2 className="h-5 w-5 animate-spin mr-2" /> Carregando…
-      </div>
+      <div className="p-4"><EsqueletoDocumento /></div>
     );
   }
 

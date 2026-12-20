@@ -12,6 +12,7 @@ import {
 import { PGR_STATUS_LABEL, PGR_STATUS_COLOR, PgrStatus } from "@/lib/pgrTypes";
 import { toast } from "sonner";
 
+import { EsqueletoDocumento } from "@/components/CarregamentoDeTela";
 import PcmsoCapaTab from "@/components/pcmso/PcmsoCapaTab";
 import PcmsoCronogramaTab from "@/components/pcmso/PcmsoCronogramaTab";
 import PcmsoMatrizTab from "@/components/pcmso/PcmsoMatrizTab";
@@ -116,10 +117,7 @@ export default function PcmsoElaboracao() {
 
   if (isLoading) {
     return (
-      <div className="flex flex-col items-center justify-center h-64 text-muted-foreground gap-4">
-        <Loader2 className="h-8 w-8 animate-spin text-primary" />
-        <p>Carregando PCMSO...</p>
-      </div>
+      <div className="p-4"><EsqueletoDocumento /></div>
     );
   }
 

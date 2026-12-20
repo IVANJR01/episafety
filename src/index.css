@@ -1,60 +1,9 @@
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap');
+@import "./styles/tokens.css";
 
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
-
-@layer base {
-  :root {
-    --background: 220 20% 97%;
-    --foreground: 220 25% 10%;
-
-    --card: 0 0% 100%;
-    --card-foreground: 220 25% 10%;
-
-    --popover: 0 0% 100%;
-    --popover-foreground: 220 25% 10%;
-
-    --primary: 24 95% 53%;
-    --primary-foreground: 0 0% 100%;
-
-    --secondary: 220 20% 93%;
-    --secondary-foreground: 220 25% 15%;
-
-    --muted: 220 15% 94%;
-    --muted-foreground: 220 10% 45%;
-
-    --accent: 220 20% 93%;
-    --accent-foreground: 220 25% 15%;
-
-    --destructive: 0 72% 51%;
-    --destructive-foreground: 0 0% 100%;
-
-    --success: 142 72% 29%;
-    --success-foreground: 0 0% 100%;
-
-    --warning: 38 92% 50%;
-    --warning-foreground: 0 0% 100%;
-
-    --info: 214 90% 52%;
-    --info-foreground: 0 0% 100%;
-
-    --border: 220 15% 88%;
-    --input: 220 15% 88%;
-    --ring: 24 95% 53%;
-
-    --radius: 0.75rem;
-
-    --sidebar-background: 222 47% 13%;
-    --sidebar-foreground: 220 10% 85%;
-    --sidebar-primary: 24 95% 53%;
-    --sidebar-primary-foreground: 0 0% 100%;
-    --sidebar-accent: 222 40% 19%;
-    --sidebar-accent-foreground: 220 10% 85%;
-    --sidebar-border: 222 35% 22%;
-    --sidebar-ring: 24 95% 53%;
-  }
-}
 
 /*
  * Paleta do módulo de documentação técnica (PGR).
@@ -122,6 +71,13 @@
   }
   body {
     @apply bg-background text-foreground font-sans antialiased;
+    font-variant-numeric: tabular-nums;
+  }
+  .tabular-nums,
+  .font-mono,
+  time,
+  [data-tabular] {
+    font-variant-numeric: tabular-nums;
   }
   /* Alvo de toque mínimo (44px) para acessibilidade mobile — apenas quando o
      componente não define altura própria. */
@@ -196,5 +152,21 @@
 }
 .sidebar-scroll::-webkit-scrollbar-thumb:hover {
   background: hsl(var(--sidebar-foreground) / 0.3);
+}
+
+/* Tabela operacional: o envelope .data-table é quem rola. */
+.data-table > .relative.w-full {
+  overflow: visible;
+}
+.data-table thead {
+  position: sticky;
+  top: 0;
+  z-index: 15;
+}
+.data-table thead th {
+  background: hsl(var(--muted));
+}
+.data-table tbody tr:hover td.sticky {
+  background: hsl(var(--muted) / 0.5);
 }
 

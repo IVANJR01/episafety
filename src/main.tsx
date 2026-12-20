@@ -5,6 +5,9 @@ import { supabase } from "@/integrations/supabase/client";
 import { purgeOnVersionChange } from "@/lib/appUpdate";
 import { instalarDownloadMobile } from "@/lib/downloadMobile";
 import "./index.css";
+import { aplicarDensidade, lerDensidade } from "@/lib/densidade";
+
+aplicarDensidade(lerDensidade());
 
 // Downloads de PDF/Excel/CSV em iOS e Android (ver lib/downloadMobile.ts)
 instalarDownloadMobile();

@@ -15,6 +15,9 @@ import {
   MODULOS_MENU, MODULO_ADMIN, ATALHOS_CELULAR, itemAtivo, moduloDoItem,
   type ItemMenu, type ModuloMenu,
 } from "@/lib/menuNavegacao";
+import { AppShell } from "@/components/layout/AppShell";
+import { CabecalhoPagina } from "@/components/layout/CabecalhoPagina";
+import { DensidadeToggle } from "@/components/layout/DensidadeToggle";
 
 interface EmpresaSwitcherInfo {
   nome: string;
@@ -188,13 +191,17 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <div className="flex h-screen overflow-hidden">
-      <TermsAcceptanceBanner />
-      {/* Mobile overlay */}
-      {mobileOpen && (
-        <div className="fixed inset-0 z-40 bg-foreground/30 lg:hidden" onClick={() => setMobileOpen(false)} />
+    <AppShell
+      overlay={(
+        <>
+          <TermsAcceptanceBanner />
+          {mobileOpen && (
+            <div className="fixed inset-0 z-40 bg-foreground/30 lg:hidden" onClick={() => setMobileOpen(false)} />
+          )}
+        </>
       )}
-
+      sidebar={(
+      <>
       {/* Menu lateral: fixo no computador (recolhível), gaveta no celular. */}
       <aside className={`fixed lg:static inset-y-0 left-0 z-[60] w-[272px] max-w-[85vw] ${compacto ? "lg:w-[72px]" : "lg:w-[256px]"} shrink-0 bg-sidebar text-sidebar-foreground transform transition-[transform,width] duration-200 lg:translate-x-0 flex flex-col ${mobileOpen ? "translate-x-0" : "-translate-x-full"}`}>
         <div className={`flex items-center border-b border-sidebar-border ${compacto ? "justify-center px-2 py-4" : "justify-between px-4 py-4"}`}>
@@ -324,6 +331,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
               <Link to="/privacidade" className="hover:text-sidebar-foreground/70 hover:underline">Privacidade</Link>
             </div>
           )}
+          <DensidadeToggle compacto={compacto} />
           <ComDica texto={recolhido ? "Expandir menu" : "Recolher menu"} ativo={compacto}>
             <button
               onClick={alternarRecolhido}
@@ -336,15 +344,17 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           </ComDica>
         </div>
       </aside>
-
-      <main className="flex-1 min-w-0 overflow-auto pb-20 lg:pb-0">
+      </>
+      )}
+      mobileHeader={(
+        <>
         {/* iOS status bar background */}
         <div className="sticky top-0 z-40 h-[env(safe-area-inset-top,44px)] min-h-[44px] bg-primary lg:hidden" />
 
         {/* Mobile top header */}
         <header className="sticky top-[env(safe-area-inset-top,44px)] z-30 flex items-center justify-between px-4 py-2 bg-background border-b border-border lg:hidden">
           <div className="flex items-center gap-3">
-            <button onClick={() => setMobileOpen(true)} className="p-1 -ml-1">
+            <button onClick={() => setMobileOpen(true)} className="p-1 -ml-1" aria-label="Abrir menu">
               <Menu className="w-5 h-5" />
             </button>
             <div className="flex items-center gap-2">
@@ -371,32 +381,17 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
               </select>
             )}
             <SuporteButton variant="icon" className="text-muted-foreground hover:text-foreground" />
-            <button onClick={signOut} className="p-2 text-muted-foreground hover:text-foreground">
+            <button onClick={signOut} className="p-2 text-muted-foreground hover:text-foreground" aria-label="Sair">
               <LogOut className="w-4 h-4" />
             </button>
           </div>
         </header>
-
-        {/* `app-content` existe para o CSS soltar o teto de 1280px nas telas
-            que são planilha, não formulário — ver index.css. */}
-        {/* Trilha compacta (computador): de que módulo é a tela aberta. */}
-        {ativo && moduloAtivo && (
-          <nav aria-label="Trilha" className="hidden lg:block max-w-7xl mx-auto px-8 pt-5 -mb-4 text-xs text-muted-foreground">
-            <ol className="flex items-center gap-1.5">
-              <li>{moduloAtivo.label}</li>
-              {moduloAtivo.itens.length > 1 && (
-                <>
-                  <li aria-hidden className="opacity-50">/</li>
-                  <li className="font-medium text-foreground">{ativo.label}</li>
-                </>
-              )}
-            </ol>
-          </nav>
-        )}
-        <div className="app-content p-4 lg:p-8 max-w-7xl mx-auto">{children}</div>
-      </main>
-
-      {/* Mobile bottom navigation bar */}
+        </>
+      )}
+      pageHeader={ativo && moduloAtivo ? (
+        <CabecalhoPagina modulo={moduloAtivo.label} titulo={ativo.label} />
+      ) : null}
+      bottomNav={(
       <nav className="fixed bottom-0 left-0 right-0 z-50 bg-background/95 backdrop-blur-sm border-t border-border lg:hidden pb-[env(safe-area-inset-bottom,0px)]">
         <div className="flex items-stretch justify-around">
           {bottomNavItems.map((item) => {
@@ -430,7 +425,12 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           </button>
         </div>
       </nav>
-    </div>
+      )}
+    >
+        {/* `app-content` existe para o CSS soltar o teto de 1280px nas telas
+            que são planilha, não formulário — ver index.css. */}
+        <div className="app-content mx-auto w-full max-w-7xl p-4 lg:p-8">{children}</div>
+    </AppShell>
   );
 }
 

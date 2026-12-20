@@ -17,6 +17,7 @@ import { toast } from "sonner";
 import { podeExcluirPgr } from "@/lib/excluirPgrRascunho";
 import { PGR_STATUS_LABEL, PGR_STATUS_COLOR, PgrDocumento, PgrStatus } from "@/lib/pgrTypes";
 import PgrImportDialog from "@/components/pgr/PgrImportDialog";
+import { EsqueletoDePagina } from "@/components/CarregamentoDeTela";
 
 export default function PgrModule() {
   const navigate = useNavigate();
@@ -146,7 +147,7 @@ export default function PgrModule() {
       </div>
 
       {isLoading ? (
-        <div className="p-12 text-center text-muted-foreground">Carregando Gestão do PGR...</div>
+        <EsqueletoDePagina />
       ) : !pgrAtivo ? (
         <Card className="border-dashed shadow-sm">
           <CardContent className="p-12 flex flex-col items-center justify-center text-center">

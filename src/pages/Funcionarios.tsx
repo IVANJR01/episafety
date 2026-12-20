@@ -20,6 +20,7 @@ import ImportarOneSafetyDialog from "@/components/funcionarios/ImportarOneSafety
 import { ehArquivoOneSafety, lerCsv } from "@/lib/importarOneSafety";
 import { csvEmLinhas, prepararPlanilha, textoDoCsv, type LinhaPreparada } from "@/lib/importarPlanilhaFuncionarios";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { DataTable, colunaAcoes, colunaIdentificacao } from "@/components/ui/data-table";
 import { Progress } from "@/components/ui/progress";
 import { useToast } from "@/hooks/use-toast";
 // xlsx (~430 KB) só é baixado quando alguém exporta/importa planilha: estava
@@ -722,10 +723,11 @@ export default function Funcionarios() {
           {/* Desktop table layout */}
           <Card className="hidden lg:block">
             <CardContent className="p-0">
+              <DataTable>
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead className="min-w-[220px]">Nome</TableHead>
+                    <TableHead className={`min-w-[220px] ${colunaIdentificacao}`}>Nome</TableHead>
                     <TableHead className="whitespace-nowrap">CPF</TableHead>
                     {colunas.matricula && <TableHead className="whitespace-nowrap">Matrícula</TableHead>}
                     {colunas.unidade && <TableHead className="whitespace-nowrap">Unidade</TableHead>}
@@ -734,7 +736,7 @@ export default function Funcionarios() {
                     {colunas.cargo && <TableHead>Cargo</TableHead>}
                     {colunas.admissao && <TableHead className="whitespace-nowrap">Admissão</TableHead>}
                     {activeTab === "demitidos" && <TableHead className="whitespace-nowrap">Demissão</TableHead>}
-                    <TableHead className={`w-36 ${acoesFixas}`}>Ações</TableHead>
+                    <TableHead className={`w-36 ${acoesFixas} ${colunaAcoes}`}>Ações</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -749,7 +751,7 @@ export default function Funcionarios() {
                     </TableCell></TableRow>
                   ) : itensPagina.map(f => (
                     <TableRow key={f.id} className="group">
-                      <TableCell className="font-medium min-w-[220px]">{f.nome}</TableCell>
+                      <TableCell className={`font-medium min-w-[220px] ${colunaIdentificacao}`}>{f.nome}</TableCell>
                       <TableCell className="font-mono text-xs whitespace-nowrap">{f.cpf || "—"}</TableCell>
                       {colunas.matricula && <TableCell className="font-mono text-xs whitespace-nowrap">{f.matricula || "—"}</TableCell>}
                       {colunas.unidade && <TableCell>{(f.unidade_id && unidadeMap.get(f.unidade_id)) || "—"}</TableCell>}
@@ -758,7 +760,7 @@ export default function Funcionarios() {
                       {colunas.cargo && <TableCell>{f.cargo || "—"}</TableCell>}
                       {colunas.admissao && <TableCell className="font-mono text-xs">{f.data_admissao ? f.data_admissao.split("-").reverse().join("/") : "—"}</TableCell>}
                       {activeTab === "demitidos" && <TableCell className="font-mono text-xs text-destructive">{f.data_demissao ? f.data_demissao.split("-").reverse().join("/") : "—"}</TableCell>}
-                      <TableCell className={acoesFixas}>
+                      <TableCell className={`${acoesFixas} ${colunaAcoes}`}>
                         <div className="flex gap-1 justify-end">
                           {activeTab === "ativos" && canEdit && (
                             <Button size="sm" variant="outline" className="h-8 text-xs gap-1 text-destructive border-destructive/30 hover:bg-destructive/10" onClick={() => openDemissao(f)}>
@@ -779,6 +781,7 @@ export default function Funcionarios() {
                   ))}
                 </TableBody>
               </Table>
+              </DataTable>
               {rodapePaginacao && <div className="border-t px-4 py-3">{rodapePaginacao}</div>}
             </CardContent>
           </Card>

@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { DataTable, colunaAcoes, colunaIdentificacao } from "@/components/ui/data-table";
 import {
   AlertTriangle, Clock, CheckCircle2, Archive, FileStack, ExternalLink, FolderOpen, Search, Info,
 } from "lucide-react";
@@ -286,16 +287,16 @@ export default function PainelVencimentos() {
             <span className="text-sm text-muted-foreground whitespace-nowrap">{linhas.length} registro(s)</span>
           </div>
 
-          <div className="rounded-lg border overflow-x-auto">
+          <DataTable>
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Colaborador</TableHead>
+                  <TableHead className={colunaIdentificacao}>Colaborador</TableHead>
                   <TableHead>Documento</TableHead>
                   <TableHead>Situação</TableHead>
                   <TableHead className="whitespace-nowrap">Validade</TableHead>
                   <TableHead className="whitespace-nowrap">Dias</TableHead>
-                  <TableHead className="text-right">Ações</TableHead>
+                  <TableHead className={colunaAcoes}>Ações</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -307,7 +308,7 @@ export default function PainelVencimentos() {
                 )}
                 {linhas.map((l) => (
                   <TableRow key={l.chave}>
-                    <TableCell className="font-medium text-sm">{l.colaborador}</TableCell>
+                    <TableCell className={`font-medium text-sm ${colunaIdentificacao}`}>{l.colaborador}</TableCell>
                     <TableCell className="text-sm">{l.tipoNome}</TableCell>
                     <TableCell><SituacaoBadge situacao={l.situacao} /></TableCell>
                     <TableCell className="text-sm whitespace-nowrap">
@@ -320,7 +321,7 @@ export default function PainelVencimentos() {
                         </span>
                       )}
                     </TableCell>
-                    <TableCell className="text-right space-x-1">
+                    <TableCell className={`${colunaAcoes} space-x-1`}>
                       {l.doc?.caminho_arquivo && (
                         <Button size="icon" variant="ghost" title="Ver arquivo" onClick={() => abrir(l)}>
                           <ExternalLink className="h-4 w-4" />
@@ -337,7 +338,7 @@ export default function PainelVencimentos() {
                 ))}
               </TableBody>
             </Table>
-          </div>
+          </DataTable>
         </CardContent>
       </Card>
     </div>

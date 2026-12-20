@@ -7,8 +7,11 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/components/ui/table";
+import { DataTable, DataTableActions, colunaAcoes, colunaIdentificacao } from "@/components/ui/data-table";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
 import { Pencil, FileDown, Trash2, Search, Sparkles, RefreshCw, Loader2 } from "lucide-react";
+import { EsqueletoTabela } from "@/components/CarregamentoDeTela";
 import { toast } from "sonner";
 import { differenceInDays, parseISO, format } from "date-fns";
 import { gerarPdfAso } from "@/lib/asoPdf";
@@ -278,11 +281,11 @@ export default function AsoList({ onEdit }: { onEdit?: (id: string) => void }) {
           </Select>
         </div>
 
-        <div className="rounded-lg border overflow-x-auto">
+        <DataTable>
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Nº ASO</TableHead>
+                <TableHead className={colunaIdentificacao}>Nº ASO</TableHead>
                 <TableHead>Funcionário</TableHead>
                 <TableHead>Empresa</TableHead>
                 <TableHead>Tipo</TableHead>
@@ -291,20 +294,20 @@ export default function AsoList({ onEdit }: { onEdit?: (id: string) => void }) {
                 <TableHead>Vencimento</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead>Documento/Evidência</TableHead>
-                <TableHead className="text-right">Ações</TableHead>
+                <TableHead className={colunaAcoes}>Ações</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {isLoading && <TableRow><TableCell colSpan={10} className="text-center py-8 text-muted-foreground">Carregando…</TableCell></TableRow>}
+              {isLoading && <TableRow><TableCell colSpan={10} className="p-3"><EsqueletoTabela linhas={5} colunas={6} /></TableCell></TableRow>}
               {!isLoading && rows.length === 0 && <TableRow><TableCell colSpan={10} className="text-center py-8 text-muted-foreground">Nenhum ASO encontrado.</TableCell></TableRow>}
               {rows.map((a: any) => {
                 const sv = statusValidade(a.data_vencimento);
                 return (
                   <TableRow key={a.id} className={a.status === "cancelado" ? "opacity-50" : ""}>
-                    <TableCell className="font-mono text-xs">{a.numero_aso}</TableCell>
+                    <TableCell className={`font-mono text-xs ${colunaIdentificacao}`}>{a.numero_aso}</TableCell>
                     <TableCell>
                       <div className="font-medium">{a.funcionarios?.nome || "—"}</div>
-                      <div className="text-xs text-muted-foreground">{a.funcionarios?.cpf}</div>
+                      <div className="text-xs text-muted-foreground tabular-nums">{a.funcionarios?.cpf}</div>
                     </TableCell>
                     <TableCell className="text-sm">{a.empresa_config?.nome}</TableCell>
                     <TableCell>{TIPO[a.tipo_exame] || a.tipo_exame}</TableCell>
@@ -333,17 +336,29 @@ export default function AsoList({ onEdit }: { onEdit?: (id: string) => void }) {
                         semTipoTitulo="O tipo de documento do ASO ainda não foi configurado neste banco."
                       />
                     </TableCell>
-                    <TableCell className="text-right space-x-1">
-                      <Button size="icon" variant="ghost" onClick={() => gerarPdf(a.id)} title="Gerar PDF"><FileDown className="h-4 w-4" /></Button>
-                      {canEdit && <Button size="icon" variant="ghost" onClick={() => onEdit?.(a.id)} title="Editar"><Pencil className="h-4 w-4" /></Button>}
-                      {canDelete && <Button size="icon" variant="ghost" onClick={() => remove(a.id)} title="Cancelar"><Trash2 className="h-4 w-4 text-destructive" /></Button>}
+                    <TableCell className={colunaAcoes}>
+                      <DataTableActions label={`Ações do ASO ${a.numero_aso || ""}`}>
+                        <DropdownMenuItem onClick={() => gerarPdf(a.id)}>
+                          <FileDown className="mr-2 h-4 w-4" /> Gerar PDF
+                        </DropdownMenuItem>
+                        {canEdit && (
+                          <DropdownMenuItem onClick={() => onEdit?.(a.id)}>
+                            <Pencil className="mr-2 h-4 w-4" /> Editar
+                          </DropdownMenuItem>
+                        )}
+                        {canDelete && (
+                          <DropdownMenuItem onClick={() => remove(a.id)} className="text-destructive">
+                            <Trash2 className="mr-2 h-4 w-4" /> Cancelar
+                          </DropdownMenuItem>
+                        )}
+                      </DataTableActions>
                     </TableCell>
                   </TableRow>
                 );
               })}
             </TableBody>
           </Table>
-        </div>
+        </DataTable>
       </CardContent>
       </Card>
     </div>

@@ -16,6 +16,7 @@ import {
   PgrDocumento, PgrStatus, PGR_STATUS_LABEL, isEditavel,
 } from "@/lib/pgrTypes";
 
+import { EsqueletoDocumento } from "@/components/CarregamentoDeTela";
 import PgrDadosStep from "@/components/pgr/PgrDadosStep";
 import { EstruturaOcupacionalTab } from "@/components/documentacao/EstruturaOcupacionalTab";
 import ColetasCampoRevisao from "@/components/pgr/ColetasCampoRevisao";
@@ -219,9 +220,7 @@ function Assistente() {
 
   if (isLoading) {
     return (
-      <div className="p-12 flex items-center justify-center text-muted-foreground">
-        <Loader2 className="h-5 w-5 animate-spin mr-2" /> Carregando PGR…
-      </div>
+      <div className="p-4"><EsqueletoDocumento /></div>
     );
   }
   if (!pgr) {
