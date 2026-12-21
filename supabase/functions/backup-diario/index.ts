@@ -207,15 +207,34 @@ async function compactarDiasAntigos(admin: SupabaseClient, inicio: number) {
   return { arquivos, antes, depois, terminou: true, erros: erros.slice(0, 20) };
 }
 
+/**
+ * Lê uma função do banco que devolve lista, de página em página.
+ *
+ * Sem isso a API corta a resposta e a cópia enxerga só o começo da lista:
+ * com 7 mil arquivos na origem ela via os mesmos 1.000 de sempre, concluía
+ * que não havia pendente e parava. Foi o que deixou 6 mil assinaturas de EPI
+ * sem cópia de segurança entre 09/12/2026 e 21/12/2026.
+ */
+async function listaInteira<T>(admin: SupabaseClient, funcao: string, ordem: string): Promise<T[]> {
+  const tudo: T[] = [];
+  for (let de = 0; ; de += LINHAS_POR_PAGINA) {
+    const { data, error } = await admin.rpc(funcao)
+      .order(ordem).range(de, de + LINHAS_POR_PAGINA - 1);
+    if (error) throw new Error(`${funcao}: ${error.message}`);
+    const pagina = (data as T[]) || [];
+    tudo.push(...pagina);
+    if (pagina.length < LINHAS_POR_PAGINA) return tudo;
+  }
+}
+
 /** Copia para arquivos/<pasta>/<nome> o que é novo ou mudou desde a última cópia. */
 async function copiarArquivos(admin: SupabaseClient, inicio: number) {
-  const [{ data: origem, error: e1 }, { data: copiados, error: e2 }] = await Promise.all([
-    admin.rpc("backup_listar_arquivos"),
-    admin.rpc("backup_arquivos_ja_copiados"),
+  const [origem, copiados] = await Promise.all([
+    listaInteira<{ pasta: string; nome: string; atualizado_em: string }>(admin, "backup_listar_arquivos", "nome"),
+    listaInteira<{ caminho: string; atualizado_em: string }>(admin, "backup_arquivos_ja_copiados", "caminho"),
   ]);
-  if (e1 || e2) throw new Error(`listar arquivos: ${(e1 || e2)!.message}`);
-  const jaTem = new Map<string, string>(((copiados as any[]) || []).map((c) => [c.caminho, c.atualizado_em]));
-  const pendentes = ((origem as any[]) || []).filter((o) => {
+  const jaTem = new Map(copiados.map((c) => [c.caminho, c.atualizado_em]));
+  const pendentes = origem.filter((o) => {
     const c = jaTem.get(`arquivos/${o.pasta}/${o.nome}`);
     return !c || Date.parse(c) < Date.parse(o.atualizado_em);
   });

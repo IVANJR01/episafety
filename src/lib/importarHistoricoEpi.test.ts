@@ -26,6 +26,28 @@ describe("histórico de EPI do sistema anterior", () => {
     expect(entregas[4]).toMatchObject({ data_entrega: "2025-02-01T07:00:00-03:00", motivo: "Dano" });
   });
 
+  it("separa também a linha com quatro entregas grudadas (73 campos)", () => {
+    const cola = (data: string, motivo: string) =>
+      L(data, "Carla Teste", "111.444.777-35", "555", "BOTINA", motivo, "null");
+    // Três pontos de cola: o "dedo" de cada entrega sai junto com a data da seguinte.
+    const quadrupla = [
+      cola("2026-01-01 07:00:00", "Entrega").replace(/"null"$/, '"null""2026-02-02 08:00:00"'),
+      ...["2026-03-03 09:00:00", "2026-04-04 10:00:00"].map((d, i) =>
+        cola("x", ["Substituição", "Perda"][i]).split(",").slice(1).join(",").replace(/"null"$/, `"null""${d}"`)),
+      cola("x", "Dano").split(",").slice(1).join(","),
+    ].join(",");
+    const r = lerControleEpi([cab, quadrupla].join("\r\n"));
+    expect(r.linhasGrudadas).toBe(1);
+    expect(r.entregas).toHaveLength(4);
+    expect(r.entregas.map((e) => e.data_entrega)).toEqual([
+      "2026-01-01T07:00:00-03:00", "2026-02-02T08:00:00-03:00",
+      "2026-03-03T09:00:00-03:00", "2026-04-04T10:00:00-03:00",
+    ]);
+    expect(r.entregas.map((e) => e.motivo)).toEqual(["Entrega", "Substituição", "Perda", "Dano"]);
+    // Referências distintas: nenhuma das quatro se perde por colisão.
+    expect(new Set(r.entregas.map((e) => e.ref)).size).toBe(4);
+  });
+
   it("datas com fuso de Brasília, validade, devolução, exclusão, 'null' como vazio", () => {
     expect(entregas[0]).toMatchObject({ data_entrega: "2022-05-03T12:00:00-03:00", cpf: "52998224725", validade_ca: "2027-02-01", assinatura_url: A1, excluido_em: "" });
     expect(entregas[1]).toMatchObject({ cpf: "", data_devolucao: "2023-06-01T10:00:00-03:00" });
