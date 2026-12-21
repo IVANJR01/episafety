@@ -15,6 +15,7 @@ import { allPermissions, allActionsForModule, normalizarPermissoes } from "@/lib
 import MatrizPermissoes from "@/components/permissoes/MatrizPermissoes";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { DataTable, colunaAcoes, colunaIdentificacao } from "@/components/ui/data-table";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -538,19 +539,19 @@ export default function UsuariosLiberados() {
       {/* Table */}
       <Card>
         <CardContent className="p-0">
-          <div className="overflow-x-auto">
+          <DataTable className="rounded-none border-0">
             <Table>
               <TableHeader>
                 <TableRow className="bg-muted/50">
-                  <TableHead className="w-[25%]">Login</TableHead>
+                  <TableHead className={`w-[25%] ${colunaIdentificacao}`}>Login</TableHead>
                   <TableHead className="w-[20%]">Nome</TableHead>
                   <TableHead className="w-[20%]">Empresa</TableHead>
                   <TableHead className="w-[10%] text-center">Status</TableHead>
-                  <TableHead className="w-[25%] text-right">Ações</TableHead>
+                  <TableHead className={`w-[25%] text-right ${colunaAcoes}`}>Ações</TableHead>
                 </TableRow>
                 {/* Filter row */}
                 <TableRow>
-                  <TableHead className="py-2">
+                  <TableHead className={`py-2 ${colunaIdentificacao}`}>
                     <Input
                       placeholder="Filtrar e-mail..."
                       value={filterEmail}
@@ -575,7 +576,7 @@ export default function UsuariosLiberados() {
                     />
                   </TableHead>
                   <TableHead />
-                  <TableHead />
+                  <TableHead className={colunaAcoes} />
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -588,7 +589,7 @@ export default function UsuariosLiberados() {
                 ) : (
                   paginatedUsuarios.map(u => (
                     <TableRow key={u.id} className={`hover:bg-muted/30 ${!u.ativo ? "opacity-50" : ""}`}>
-                      <TableCell className="font-mono text-sm">
+                      <TableCell className={`font-mono text-sm ${colunaIdentificacao}`}>
                         <div className="flex items-center gap-2">
                           {u.is_principal && <Crown className="w-3.5 h-3.5 text-amber-500 shrink-0" />}
                           {u.email}
@@ -632,7 +633,7 @@ export default function UsuariosLiberados() {
                           <Badge variant="outline" className="text-muted-foreground text-[10px]">Inativo</Badge>
                         )}
                       </TableCell>
-                      <TableCell className="text-right">
+                      <TableCell className={`text-right ${colunaAcoes}`}>
                         <div className="flex items-center justify-end gap-1">
                           {isAdmin && (
                             <Button
@@ -692,7 +693,7 @@ export default function UsuariosLiberados() {
                 )}
               </TableBody>
             </Table>
-          </div>
+          </DataTable>
 
           {/* Pagination */}
           {totalPages > 1 && (

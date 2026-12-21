@@ -13,6 +13,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { DataTable, colunaAcoes, colunaIdentificacao } from "@/components/ui/data-table";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -537,28 +538,29 @@ export default function DDS() {
           {/* Desktop: table */}
           <Card className="hidden sm:block">
             <CardContent className="p-0">
+              <DataTable className="rounded-none border-0">
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Data</TableHead>
+                    <TableHead className={colunaIdentificacao}>Data</TableHead>
                     <TableHead>Tema</TableHead>
                     <TableHead className="hidden md:table-cell">Palestrante</TableHead>
                     <TableHead className="hidden md:table-cell">Duração</TableHead>
                     <TableHead className="hidden lg:table-cell">Local</TableHead>
-                    <TableHead className="text-right">Ações</TableHead>
+                    <TableHead className={`text-right ${colunaAcoes}`}>Ações</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {ddsList.map((dds) => (
                     <TableRow key={dds.id}>
-                      <TableCell className="whitespace-nowrap">
+                      <TableCell className={`whitespace-nowrap ${colunaIdentificacao}`}>
                         {format(new Date(dds.data + "T00:00:00"), "dd/MM/yyyy")}
                       </TableCell>
                       <TableCell className="font-medium max-w-[200px] truncate">{dds.tema}</TableCell>
                       <TableCell className="hidden md:table-cell">{dds.palestrante || "—"}</TableCell>
                       <TableCell className="hidden md:table-cell">{dds.duracao || "—"}</TableCell>
                       <TableCell className="hidden lg:table-cell">{dds.local || "—"}</TableCell>
-                      <TableCell className="text-right">
+                      <TableCell className={`text-right ${colunaAcoes}`}>
                         <div className="flex justify-end gap-1">
                           <Button size="sm" variant="ghost" onClick={() => openDetail(dds)} title="Ver detalhes">
                             <Eye className="w-4 h-4" />
@@ -577,6 +579,7 @@ export default function DDS() {
                   ))}
                 </TableBody>
               </Table>
+              </DataTable>
             </CardContent>
           </Card>
         </>

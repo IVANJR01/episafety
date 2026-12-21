@@ -13,6 +13,7 @@ import { useToast } from "@/hooks/use-toast";
 import { Navigate } from "react-router-dom";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { DataTable, colunaAcoes, colunaIdentificacao } from "@/components/ui/data-table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 interface Empresa {
@@ -274,14 +275,15 @@ export default function AdminEmpresas() {
 
             <Card>
               <CardContent className="p-0">
+                <DataTable className="rounded-none border-0">
                 <Table>
                   <TableHeader>
                     <TableRow className="bg-muted/50">
-                      <TableHead>Empresa</TableHead>
+                      <TableHead className={colunaIdentificacao}>Empresa</TableHead>
                       <TableHead>CNPJ</TableHead>
                       <TableHead>Filiais</TableHead>
                       <TableHead>Usuários</TableHead>
-                      <TableHead className="text-right">Ações</TableHead>
+                      <TableHead className={`text-right ${colunaAcoes}`}>Ações</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -297,7 +299,7 @@ export default function AdminEmpresas() {
 
                         return (
                           <TableRow key={emp.id}>
-                            <TableCell>
+                            <TableCell className={colunaIdentificacao}>
                               <div className="flex items-center gap-2">
                                 <Building2 className="w-4 h-4 text-muted-foreground shrink-0" />
                                 <span className="font-medium">{emp.nome}</span>
@@ -316,7 +318,7 @@ export default function AdminEmpresas() {
                                 <Users className="w-3 h-3" />{totalUsers}
                               </Badge>
                             </TableCell>
-                            <TableCell className="text-right">
+                            <TableCell className={`text-right ${colunaAcoes}`}>
                               <div className="flex items-center justify-end gap-1">
                                 <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => openNewEmpresa(emp.id)}>
                                   <GitBranch className="w-3 h-3 mr-1" />Filial
@@ -335,6 +337,7 @@ export default function AdminEmpresas() {
                     )}
                   </TableBody>
                 </Table>
+                </DataTable>
               </CardContent>
             </Card>
 
@@ -346,13 +349,14 @@ export default function AdminEmpresas() {
                     <GitBranch className="w-4 h-4 text-primary" />
                     Filiais de {emp.nome}
                   </div>
-                  <Table>
+                  <DataTable>
+                    <Table>
                     <TableHeader>
                       <TableRow className="bg-muted/30">
-                        <TableHead>Filial</TableHead>
+                        <TableHead className={colunaIdentificacao}>Filial</TableHead>
                         <TableHead>CNPJ</TableHead>
                         <TableHead>Usuários</TableHead>
-                        <TableHead className="text-right">Ações</TableHead>
+                        <TableHead className={`text-right ${colunaAcoes}`}>Ações</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -360,7 +364,7 @@ export default function AdminEmpresas() {
                         const fUsers = getUsersForEmpresa(filial.id);
                         return (
                           <TableRow key={filial.id}>
-                            <TableCell>
+                            <TableCell className={colunaIdentificacao}>
                               <div className="flex items-center gap-2">
                                 <GitBranch className="w-3.5 h-3.5 text-muted-foreground" />
                                 <span className="font-medium text-sm">{filial.nome}</span>
@@ -370,7 +374,7 @@ export default function AdminEmpresas() {
                             <TableCell>
                               <Badge variant="outline" className="gap-1"><Users className="w-3 h-3" />{fUsers.length}</Badge>
                             </TableCell>
-                            <TableCell className="text-right">
+                            <TableCell className={`text-right ${colunaAcoes}`}>
                               <div className="flex items-center justify-end gap-1">
                                 <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => { setAssignEmpresaId(filial.id); setAssignEmail(""); setAssignNome(""); setAssignSenha(""); setAssignOpen(true); }}>
                                   <UserPlus className="w-3 h-3 mr-1" />Vincular
@@ -384,7 +388,8 @@ export default function AdminEmpresas() {
                         );
                       })}
                     </TableBody>
-                  </Table>
+                    </Table>
+                  </DataTable>
                 </CardContent>
               </Card>
             ))}
@@ -401,13 +406,14 @@ export default function AdminEmpresas() {
 
             <Card>
               <CardContent className="p-0">
+                <DataTable className="rounded-none border-0">
                 <Table>
                   <TableHeader>
                     <TableRow className="bg-muted/50">
-                      <TableHead>E-mail</TableHead>
+                      <TableHead className={colunaIdentificacao}>E-mail</TableHead>
                       <TableHead>Nome</TableHead>
                       <TableHead>Empresa</TableHead>
-                      <TableHead className="text-right">Ações</TableHead>
+                      <TableHead className={`text-right ${colunaAcoes}`}>Ações</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -420,7 +426,7 @@ export default function AdminEmpresas() {
                         const principal = isUserPrincipal(u.email);
                         return (
                           <TableRow key={u.id}>
-                            <TableCell className="font-mono text-sm">
+                            <TableCell className={`font-mono text-sm ${colunaIdentificacao}`}>
                               <div className="flex items-center gap-2">
                                 {principal && <Crown className="w-3.5 h-3.5 text-amber-500 shrink-0" />}
                                 {u.email || "—"}
@@ -433,7 +439,7 @@ export default function AdminEmpresas() {
                               )}
                             </TableCell>
                             <TableCell className="text-sm">{getEmpresaNome(u.empresa_id)}</TableCell>
-                            <TableCell className="text-right">
+                            <TableCell className={`text-right ${colunaAcoes}`}>
                               <div className="flex items-center justify-end gap-1">
                                 <Button size="sm" variant="ghost" className="h-7 text-xs gap-1" onClick={() => handleTogglePrincipal(u)}>
                                   <Crown className={`w-3 h-3 ${principal ? "text-amber-500" : ""}`} />
@@ -451,6 +457,7 @@ export default function AdminEmpresas() {
                     )}
                   </TableBody>
                 </Table>
+                </DataTable>
               </CardContent>
             </Card>
           </TabsContent>
