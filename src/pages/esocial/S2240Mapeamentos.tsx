@@ -10,6 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { DataTable, colunaAcoes, colunaIdentificacao } from "@/components/ui/data-table";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
@@ -368,17 +369,18 @@ export default function S2240Mapeamentos() {
         <CardHeader className="pb-3">
           <CardTitle className="text-base">Agentes ({linhasFiltradas.length})</CardTitle>
         </CardHeader>
-        <CardContent className="overflow-x-auto p-0">
+        <CardContent className="p-0">
+          <DataTable className="rounded-none border-0">
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Agente (PPP/LTCAT)</TableHead>
+                <TableHead className={colunaIdentificacao}>Agente (PPP/LTCAT)</TableHead>
                 <TableHead>Origem</TableHead>
                 <TableHead>Grupo</TableHead>
                 <TableHead>Código T24</TableHead>
                 <TableHead>Descrição oficial</TableHead>
                 <TableHead>Status</TableHead>
-                <TableHead className="text-right">Ações</TableHead>
+                <TableHead className={`text-right ${colunaAcoes}`}>Ações</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -389,7 +391,7 @@ export default function S2240Mapeamentos() {
               )}
               {linhasFiltradas.map(l => (
                 <TableRow key={l.agente.nome}>
-                  <TableCell className="font-medium">{l.agente.nome}</TableCell>
+                  <TableCell className={`font-medium ${colunaIdentificacao}`}>{l.agente.nome}</TableCell>
                   <TableCell>
                     <div className="flex gap-1">
                       {l.agente.origem.map(o => <Badge key={o} variant="secondary" className="text-xs">{o}</Badge>)}
@@ -417,7 +419,7 @@ export default function S2240Mapeamentos() {
                       {STATUS_LABEL[l.status]}
                     </Badge>
                   </TableCell>
-                  <TableCell className="text-right">
+                  <TableCell className={`text-right ${colunaAcoes}`}>
                     <Button size="sm" variant="outline" disabled={!canEdit}
                       onClick={() => setEditing({ agente: l.agente, map: l.map })}>
                       <Pencil className="size-3 mr-1" /> Mapear
@@ -427,6 +429,7 @@ export default function S2240Mapeamentos() {
               ))}
             </TableBody>
           </Table>
+          </DataTable>
         </CardContent>
       </Card>
 

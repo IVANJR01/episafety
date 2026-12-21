@@ -8,6 +8,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { DataTable, colunaAcoes, colunaIdentificacao } from "@/components/ui/data-table";
 import { Info, Search, ExternalLink, History, FileCheck2 } from "lucide-react";
 import SituacaoBadge from "@/components/arquivo-digital/SituacaoBadge";
 import { urlTemporaria, registrarAcesso, prepararAbertura } from "@/lib/arquivoDigital";
@@ -135,18 +136,18 @@ export default function HistoricoVersoes() {
               placeholder="Buscar por colaborador, tipo ou nome do arquivo…" className="pl-8" />
           </div>
 
-          <div className="rounded-lg border overflow-x-auto">
+          <DataTable>
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Colaborador</TableHead>
+                  <TableHead className={colunaIdentificacao}>Colaborador</TableHead>
                   <TableHead>Documento</TableHead>
                   <TableHead className="whitespace-nowrap">Versão</TableHead>
                   <TableHead>Situação</TableHead>
                   <TableHead className="whitespace-nowrap">Emissão</TableHead>
                   <TableHead className="whitespace-nowrap">Validade</TableHead>
                   <TableHead className="whitespace-nowrap">Enviado em</TableHead>
-                  <TableHead className="text-right">Ações</TableHead>
+                  <TableHead className={`text-right ${colunaAcoes}`}>Ações</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -161,7 +162,7 @@ export default function HistoricoVersoes() {
                 )}
                 {linhas.map((l) => (
                   <TableRow key={l.v.id} className={l.v.situacao_versao !== "atual" ? "opacity-70" : ""}>
-                    <TableCell className="font-medium text-sm">{l.colaborador}</TableCell>
+                    <TableCell className={`font-medium text-sm ${colunaIdentificacao}`}>{l.colaborador}</TableCell>
                     <TableCell className="text-sm">{l.tipo}</TableCell>
                     <TableCell className="text-sm">v{l.v.versao}</TableCell>
                     <TableCell>
@@ -172,7 +173,7 @@ export default function HistoricoVersoes() {
                       {l.v.data_validade ? dataBr(l.v.data_validade) : "Permanente"}
                     </TableCell>
                     <TableCell className="text-xs whitespace-nowrap">{dataHoraBr(l.v.created_at)}</TableCell>
-                    <TableCell className="text-right space-x-1">
+                    <TableCell className={`text-right space-x-1 ${colunaAcoes}`}>
                       <Button size="icon" variant="ghost" title="Abrir arquivo" onClick={() => abrir(l)}>
                         <ExternalLink className="h-4 w-4" />
                       </Button>
@@ -187,7 +188,7 @@ export default function HistoricoVersoes() {
                 ))}
               </TableBody>
             </Table>
-          </div>
+          </DataTable>
         </CardContent>
       </Card>
     </div>

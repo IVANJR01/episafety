@@ -21,6 +21,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
+import { DataTable, colunaAcoes, colunaIdentificacao } from "@/components/ui/data-table";
 import {
   Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription,
 } from "@/components/ui/sheet";
@@ -659,7 +660,7 @@ export default function S2240Dashboard() {
 
         <TabsContent value="eventos">
           <Card>
-            <CardContent className="p-0 overflow-x-auto">
+            <CardContent className="p-0">
               {loadingEv ? (
                 <div className="p-6 text-sm text-muted-foreground flex items-center gap-2">
                   <Loader2 className="h-4 w-4 animate-spin" /> Carregando…
@@ -667,10 +668,11 @@ export default function S2240Dashboard() {
               ) : filtered.length === 0 ? (
                 <div className="p-6 text-sm text-muted-foreground">Nenhum evento S-2240 com os filtros atuais.</div>
               ) : (
+                <DataTable className="rounded-none border-0">
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Empresa</TableHead>
+                      <TableHead className={colunaIdentificacao}>Empresa</TableHead>
                       <TableHead>Funcionário</TableHead>
                       <TableHead>Período</TableHead>
                       <TableHead>CBO</TableHead>
@@ -678,7 +680,7 @@ export default function S2240Dashboard() {
                       <TableHead>Checklist</TableHead>
                       <TableHead>Última validação</TableHead>
                       <TableHead>XML</TableHead>
-                      <TableHead className="text-right">Ações</TableHead>
+                      <TableHead className={`text-right ${colunaAcoes}`}>Ações</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -687,7 +689,7 @@ export default function S2240Dashboard() {
                       const emp = empById.get(ev.empresa_id);
                       return (
                         <TableRow key={ev.id}>
-                          <TableCell className="text-xs">
+                          <TableCell className={`text-xs ${colunaIdentificacao}`}>
                             <div className="font-medium">{emp?.nome || "—"}</div>
                             <div className="text-muted-foreground">{emp?.cnpj || ""}</div>
                           </TableCell>
@@ -730,7 +732,7 @@ export default function S2240Dashboard() {
                               </>
                             ) : <Badge variant="outline" className="text-[9px]">sem XML</Badge>}
                           </TableCell>
-                          <TableCell className="text-right">
+                          <TableCell className={`text-right ${colunaAcoes}`}>
                             <div className="flex justify-end gap-1 flex-wrap">
                               <Button asChild size="sm" variant="ghost" className="h-7 px-2" title="Abrir PPP">
                                 <Link to={`/ppp/${ev.ppp_documento_id}`}><FileText className="h-3.5 w-3.5" /></Link>
@@ -760,6 +762,7 @@ export default function S2240Dashboard() {
                     })}
                   </TableBody>
                 </Table>
+                </DataTable>
               )}
             </CardContent>
           </Card>
@@ -767,11 +770,12 @@ export default function S2240Dashboard() {
 
         <TabsContent value="consolidado">
           <Card>
-            <CardContent className="p-0 overflow-x-auto">
+            <CardContent className="p-0">
+              <DataTable className="rounded-none border-0">
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Empresa</TableHead>
+                    <TableHead className={colunaIdentificacao}>Empresa</TableHead>
                     <TableHead>Total</TableHead>
                     <TableHead>Prontos (stub)</TableHead>
                     <TableHead>% prontidão</TableHead>
@@ -786,7 +790,7 @@ export default function S2240Dashboard() {
                     <TableRow><TableCell colSpan={8} className="text-sm text-muted-foreground p-4">Nenhuma empresa com eventos.</TableCell></TableRow>
                   ) : consolidado.map((c) => (
                     <TableRow key={c.empId}>
-                      <TableCell className="text-xs">
+                      <TableCell className={`text-xs ${colunaIdentificacao}`}>
                         <div className="font-medium">{c.empresa?.nome || c.empId}</div>
                         <div className="text-muted-foreground">{c.empresa?.cnpj || ""}</div>
                       </TableCell>
@@ -808,6 +812,7 @@ export default function S2240Dashboard() {
                   ))}
                 </TableBody>
               </Table>
+              </DataTable>
             </CardContent>
           </Card>
         </TabsContent>
