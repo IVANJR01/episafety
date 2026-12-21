@@ -17,6 +17,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { CheckCircle2, XCircle, ShieldCheck, Loader2, Search } from "lucide-react";
+import { ehCienciaComplementar, instanteConferido, rotuloDoInstante } from "@/lib/verificacaoFicha";
 
 interface Resultado {
   empresa: string | null;
@@ -28,6 +29,7 @@ interface Resultado {
   ca: string | null;
   tipo: string | null;
   quantidade: number | null;
+  ciencia: string | null;
 }
 
 const ROTULO_TIPO: Record<string, string> = {
@@ -173,7 +175,9 @@ export default function VerificarFicha() {
                 <div>
                   <h2 className="text-lg font-bold">Registro encontrado</h2>
                   <p className="text-xs text-muted-foreground">
-                    A assinatura impressa corresponde a esta entrega.
+                    {ehCienciaComplementar(resultado)
+                      ? "Ciência complementar dada no SafetySoluções. A data da coleta é a desta conferência, não a data original da entrega."
+                      : "A assinatura impressa corresponde a esta entrega."}
                   </p>
                 </div>
               </div>
@@ -214,8 +218,8 @@ export default function VerificarFicha() {
                   <dd className="font-medium">{dataBr(resultado.data_entrega)}</dd>
                 </div>
                 <div className="sm:col-span-2">
-                  <dt className="text-xs text-muted-foreground">Assinatura registrada em</dt>
-                  <dd className="font-medium">{dataHoraBr(resultado.assinado_em)}</dd>
+                  <dt className="text-xs text-muted-foreground">{rotuloDoInstante(resultado)}</dt>
+                  <dd className="font-medium">{dataHoraBr(instanteConferido(resultado))}</dd>
                 </div>
               </dl>
             </CardContent>
