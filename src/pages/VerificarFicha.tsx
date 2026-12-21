@@ -120,19 +120,20 @@ export default function VerificarFicha() {
             <label htmlFor="codigo" className="text-sm font-medium">
               Código impresso embaixo da assinatura
             </label>
-            <div className="flex gap-2">
+            <div className="flex flex-col gap-2 sm:flex-row">
               <Input
                 id="codigo"
                 value={codigo}
                 onChange={(e) => setCodigo(limpar(e.target.value))}
                 onKeyDown={(e) => { if (e.key === "Enter") void verificar(codigo); }}
-                placeholder="fa7f39bb97c459cd63e78345e116191e75f60b8a"
-                className="font-mono text-xs"
+                placeholder="Código de 40 caracteres"
+                className="font-mono"
                 autoComplete="off"
                 spellCheck={false}
                 inputMode="text"
               />
               <Button
+                className="h-11 min-h-11 w-full sm:w-auto"
                 onClick={() => {
                   // Só troca a URL quando há código completo: senão a barra de
                   // endereços passa a mostrar /verificar/abc, que não abre nada
@@ -144,11 +145,14 @@ export default function VerificarFicha() {
                 aria-label="Verificar"
               >
                 {buscando ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
-                <span className="ml-2 hidden sm:inline">Verificar</span>
+                <span className="ml-2">Verificar</span>
               </Button>
             </div>
             <p className="text-xs text-muted-foreground">
               {codigo.length}/40 caracteres. Espaços e maiúsculas não atrapalham.
+            </p>
+            <p className="break-all font-mono text-xs text-muted-foreground">
+              Exemplo: fa7f39bb97c459cd63e78345e116191e75f60b8a
             </p>
             {erro && <p className="text-xs text-destructive">{erro}</p>}
           </CardContent>

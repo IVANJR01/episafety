@@ -1906,7 +1906,7 @@ export default function Entregas() {
 
       <div className="relative max-w-md">
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-        <Input className="pl-9 text-sm" placeholder="Buscar por CPF, matrícula ou nome..." value={searchTerm} onChange={e => setSearchTerm(e.target.value)} />
+        <Input className="pl-9" placeholder="Buscar por CPF, matrícula ou nome..." value={searchTerm} onChange={e => setSearchTerm(e.target.value)} />
       </div>
 
       {loading ? (
@@ -2066,7 +2066,7 @@ export default function Entregas() {
                         </Button>
                       )}
                       {podeAssinar && (
-                        <Button size="icon" variant="outline" className="h-10 w-10" title="Assinar" aria-label="Assinar" onClick={() => openSignExisting(e.funcionario_id)}>
+                        <Button size="icon" variant="outline" className="h-11 w-11" title="Assinar" aria-label="Assinar" onClick={() => openSignExisting(e.funcionario_id)}>
                           <PenLine className="w-4 h-4 text-amber-500" />
                         </Button>
                       )}

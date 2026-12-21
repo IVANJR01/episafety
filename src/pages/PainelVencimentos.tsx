@@ -262,21 +262,21 @@ export default function PainelVencimentos() {
 
       <Card>
         <CardContent className="p-4 space-y-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative flex-1 min-w-[220px]">
+          <div className="flex flex-col gap-2 lg:flex-row lg:flex-wrap lg:items-center">
+            <div className="relative w-full min-w-0 lg:flex-1 lg:min-w-[220px]">
               <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
               <Input value={busca} onChange={(e) => setBusca(e.target.value)}
                 placeholder="Buscar por colaborador ou tipo…" className="pl-8" />
             </div>
             <Select value={filtroTipo} onValueChange={setFiltroTipo}>
-              <SelectTrigger className="w-[220px]"><SelectValue /></SelectTrigger>
+              <SelectTrigger className="w-full lg:w-[220px]"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="todos">Todos os tipos</SelectItem>
                 {tiposListados.map((t) => <SelectItem key={t} value={t}>{t}</SelectItem>)}
               </SelectContent>
             </Select>
             <Select value={filtroSituacao} onValueChange={definirSituacao}>
-              <SelectTrigger className="w-[180px]"><SelectValue /></SelectTrigger>
+              <SelectTrigger className="w-full lg:w-[180px]"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="todos">Todas as situações</SelectItem>
                 {(Object.keys(ROTULO_SITUACAO) as SituacaoDocumento[])
@@ -287,6 +287,50 @@ export default function PainelVencimentos() {
             <span className="text-sm text-muted-foreground whitespace-nowrap">{linhas.length} registro(s)</span>
           </div>
 
+          <div className="space-y-3 lg:hidden" data-testid="vencimentos-cards">
+            {linhas.length === 0 && (
+              <p className="py-8 text-center text-sm text-muted-foreground">
+                <FileStack className="w-6 h-6 mx-auto mb-2 opacity-50" />
+                Nenhum documento nesta situação.
+              </p>
+            )}
+            {linhas.map((l) => (
+              <Card key={l.chave}>
+                <CardContent className="space-y-2 p-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="font-medium">{l.colaborador}</p>
+                      <p className="text-sm text-muted-foreground">{l.tipoNome}</p>
+                    </div>
+                    <SituacaoBadge situacao={l.situacao} />
+                  </div>
+                  <p className="text-sm">
+                    Validade: {l.dataValidade ? dataBr(l.dataValidade) : (l.doc ? "Permanente" : "—")}
+                    {l.diasParaVencer !== null && (
+                      <span className={l.diasParaVencer < 0 ? " ml-2 font-medium text-destructive" : " ml-2"}>
+                        {l.diasParaVencer} dia(s)
+                      </span>
+                    )}
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {l.doc?.caminho_arquivo && (
+                      <Button type="button" variant="outline" className="h-11 min-h-11" onClick={() => abrir(l)}>
+                        <ExternalLink className="mr-2 h-4 w-4" /> Ver arquivo
+                      </Button>
+                    )}
+                    {l.colaboradorId && (
+                      <Button type="button" variant="outline" className="h-11 min-h-11"
+                        onClick={() => navigate(`/arquivo-digital/dossie/${l.colaboradorId}`)}>
+                        <FolderOpen className="mr-2 h-4 w-4" /> Dossiê
+                      </Button>
+                    )}
+                  </div>
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+
+          <div className="hidden lg:block">
           <DataTable>
             <Table>
               <TableHeader>
@@ -339,6 +383,7 @@ export default function PainelVencimentos() {
               </TableBody>
             </Table>
           </DataTable>
+          </div>
         </CardContent>
       </Card>
     </div>

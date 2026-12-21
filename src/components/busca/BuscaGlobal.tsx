@@ -187,7 +187,7 @@ export function BuscaGlobal({
               if (item) escolher(item);
             }
           }}
-          className="h-9 w-full rounded-md border border-input bg-background pl-8 pr-3 text-sm outline-none ring-offset-background placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60"
+          className="h-11 w-full rounded-md border border-input bg-background pl-8 pr-3 text-base outline-none ring-offset-background placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60 md:h-9 md:text-sm"
         />
       </div>
       <div className="sr-only" aria-live="polite">{anuncio}</div>

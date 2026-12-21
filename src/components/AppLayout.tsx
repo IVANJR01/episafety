@@ -228,7 +228,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
               </div>
             )}
           </Link>
-          <button onClick={() => setMobileOpen(false)} className="lg:hidden p-1 text-sidebar-foreground/60 hover:text-sidebar-foreground" aria-label="Fechar menu">
+          <button onClick={() => setMobileOpen(false)} className="lg:hidden inline-flex h-11 w-11 items-center justify-center text-sidebar-foreground/60 hover:text-sidebar-foreground" aria-label="Fechar menu">
             <X className="w-5 h-5" />
           </button>
         </div>
@@ -368,7 +368,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         {/* Mobile top header */}
         <header className="sticky top-[env(safe-area-inset-top,44px)] z-30 flex items-center justify-between px-4 py-2 bg-background border-b border-border lg:hidden">
           <div className="flex items-center gap-3">
-            <button onClick={() => setMobileOpen(true)} className="p-1 -ml-1" aria-label="Abrir menu">
+            <button onClick={() => setMobileOpen(true)} className="inline-flex h-11 w-11 items-center justify-center -ml-2" aria-label="Abrir menu">
               <Menu className="w-5 h-5" />
             </button>
             <div className="flex items-center gap-2">
