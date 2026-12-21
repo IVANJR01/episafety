@@ -59,23 +59,34 @@ export function ehArquivoControleEpi(cabecalho: string[]): boolean {
   return c.includes("dataentrega") && c.includes("nomeequipamento") && c.includes("caminhoassinatura");
 }
 
-/** Separa as linhas com duas entregas grudadas. */
+/**
+ * Separa as linhas com entregas grudadas.
+ *
+ * Cada entrega colada custa `n` campos menos o que ficou junto com a
+ * anterior, então k entregas ocupam `k * n - (k - 1)` campos. O arquivo real
+ * tem linhas com 37 campos (duas entregas) e uma com 73 (quatro).
+ */
 export function separarLinhasGrudadas(linhas: string[][], n: number = COLUNAS.length): string[][] {
   const saida: string[][] = [];
   for (const r of linhas) {
-    if (r.length === 2 * n - 1) {
+    let resto = r;
+    // Corta um ponto de cola por vez, enquanto ainda sobrar entrega inteira.
+    while (resto.length >= 2 * n - 1 && (resto.length - 1) % (n - 1) === 0) {
       // "null""2023-07-03 08:01:07" chega como null"2023… ou null2023…,
       // conforme o leitor de CSV: corta onde começa a data.
-      const colado = r[n - 1].replace(/"/g, "");
+      const colado = resto[n - 1].replace(/"/g, "");
       const m = colado.match(/^(.*?)(\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(?::\d{2})?)$/);
-      const fimDaPrimeira = m ? m[1] : colado;
-      const inicioDaSegunda = m ? m[2] : "";
-      saida.push([...r.slice(0, n - 1), fimDaPrimeira]);
-      saida.push([inicioDaSegunda, ...r.slice(n)]);
-    } else saida.push(r);
+      saida.push([...resto.slice(0, n - 1), m ? m[1] : colado]);
+      resto = [m ? m[2] : "", ...resto.slice(n)];
+    }
+    saida.push(resto);
   }
   return saida;
 }
+
+/** Quantas entregas grudadas há na linha (1 = linha normal). */
+const entregasGrudadas = (tamanho: number, n: number) =>
+  tamanho >= 2 * n - 1 && (tamanho - 1) % (n - 1) === 0 ? (tamanho - 1) / (n - 1) : 1;
 
 /** Impressão digital estável da linha (reimportar o mesmo arquivo não duplica). */
 function impressao(campos: string[]): string {
@@ -95,7 +106,7 @@ export function lerControleEpi(texto: string): { entregas: EntregaDoArquivo[]; l
   const [cab = [], ...dados] = tabela;
   if (!ehArquivoControleEpi(cab)) throw new Error("Este não é o arquivo de controle de EPI do sistema anterior.");
   const idx = Object.fromEntries(COLUNAS.map((c) => [c, cab.findIndex((h) => h.trim().toLowerCase() === c)])) as Record<(typeof COLUNAS)[number], number>;
-  const grudadas = dados.filter((r) => r.length === 2 * cab.length - 1).length;
+  const grudadas = dados.filter((r) => entregasGrudadas(r.length, cab.length) > 1).length;
   const linhas = separarLinhasGrudadas(dados, cab.length);
   const vistas = new Map<string, number>();
   const entregas: EntregaDoArquivo[] = [];
