@@ -248,7 +248,9 @@ async function buscarPgrs(cliente: ClienteBusca, termo: string, ctx: ContextoBus
   const filtros = [`resp_tec_nome.ilike."${padraoIlike(termo)}"`];
   const status = STATUS_PGR.filter((s) => s.includes(termo.toLocaleLowerCase("pt-BR")));
   if (status.length) filtros.push(`status.in.(${status.join(",")})`);
-  if (/^\d+$/.test(termo.trim())) filtros.push(`versao.eq.${termo.trim()}`);
+  // `versao` é inteiro. Um CPF só com dígitos estoura o inteiro e derruba a consulta.
+  const versao = termo.trim();
+  if (/^\d{1,6}$/.test(versao) && Number(versao) <= 2147483647) filtros.push(`versao.eq.${versao}`);
   let q = cliente.from("pgr_documentos").select("id, resp_tec_nome, status, versao");
   q = aplicarEscopo(q, ctx);
   q = q.or(filtros.join(",")).limit(BUSCA_CANDIDATOS);

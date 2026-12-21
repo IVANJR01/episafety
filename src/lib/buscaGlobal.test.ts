@@ -121,6 +121,17 @@ describe("empresa ativa e erro parcial", () => {
     expect(funcionario?.filtros).toContain("in:empresa_id:e2,filial");
   });
 
+  it("CPF só com dígitos não compara a versão do PGR com o número inteiro", async () => {
+    const chamadas: Chamada[] = [];
+    await buscarGlobal(
+      clienteFalso({ chamadas }),
+      "11122233344",
+      ctxBase((k) => k === "pgr"),
+    );
+    const pgr = chamadas.find((c) => c.tabela === "pgr_documentos");
+    expect(pgr?.filtros.some((f) => f.includes("versao.eq.11122233344"))).toBe(false);
+  });
+
   it("erro de uma entidade não apaga o resultado das outras", async () => {
     const grupos = await buscarGlobal(
       clienteFalso({
