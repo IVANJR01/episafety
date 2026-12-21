@@ -40,10 +40,10 @@ export default function DocumentacaoSst() {
         {/* A trilha (módulo / tela) agora vem do menu, no topo do layout. */}
         <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight text-foreground">
           <BookOpen className="h-6 w-6 text-primary" />
-          Laudos e Documentos
+          Central de Documentos
         </h1>
         <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
-          Elabore e emita PGR, PCMSO, LTCAT, laudos e PPP.
+          Elabore LTCAT, laudos, PPP e ordens de serviço, consulte o que já foi emitido e acompanhe os vencimentos.
         </p>
       </div>
 

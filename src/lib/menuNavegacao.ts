@@ -70,9 +70,9 @@ export const MODULOS_MENU: ModuloMenu[] = [
     icon: ShieldCheck,
     itens: [
       { path: "/pgr", label: "PGR", icon: ShieldCheck, moduleKey: "pgr", tambem: ["/programas/pgr", "/campo"] },
-      // A Central elabora LTCAT, laudos de insalubridade/periculosidade,
+      // O item "Elaborar documentos" abre a Central, que elabora LTCAT, laudos de insalubridade/periculosidade,
       // PPP e ordens de serviço; cada um abre a tela própria.
-      { path: "/documentacao-sst?aba=elaborar", label: "Laudos", icon: FileText, moduleKey: "pgr",
+      { path: "/documentacao-sst?aba=elaborar", label: "Elaborar documentos", icon: FileText, moduleKey: "pgr",
         tambem: ["/documentacao-sst", "/ltcat", "/ppp", "/central-ppp", "/programas", "/esocial"] },
       { path: "/inspecoes-se", label: "Inspeções", icon: ClipboardList, moduleKey: "inspecoes_se" },
       { path: "/inspecoes-se/dashboard", label: "Indicadores", icon: BarChart3, moduleKey: "inspecoes_se" },
@@ -190,7 +190,7 @@ export function itemAtivo(pathname: string, search: string, itens: ItemMenu[] = 
     for (const destino of [item.path, ...(item.tambem || [])]) {
       // Um destino em `tambem` vale menos que o próprio caminho do item, para
       // "/documentacao-sst?aba=emitidos" (Emitidos) ganhar de
-      // "/documentacao-sst" (prefixo genérico de Laudos).
+      // "/documentacao-sst" (prefixo genérico de Elaborar documentos).
       const p = pontuar(destino, pathname, search) - (destino === item.path ? 0 : 1);
       if (p > melhorPontos) { melhor = item; melhorPontos = p; }
     }
