@@ -151,9 +151,9 @@ describe("tela de entregas", () => {
   });
 
   it("o upload complementar não regrava arquivo que já existe", () => {
-    const dialogo = readFileSync(resolve(process.cwd(), "src/components/entregas/AssinarHistoricoDialog.tsx"), "utf-8");
-    expect(dialogo).toContain("upsert: false");
-    expect(dialogo).toContain("arquivoComplementarJaExiste");
-    expect(dialogo).not.toContain("upsert: true");
+    const gravacao = readFileSync(resolve(process.cwd(), "src/lib/gravarCienciaComplementar.ts"), "utf-8");
+    expect(gravacao).toContain("upsert: false");
+    expect(gravacao).toContain("arquivoComplementarJaExiste");
+    expect(gravacao).not.toContain("upsert: true");
   });
 });

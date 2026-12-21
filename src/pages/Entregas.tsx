@@ -5,7 +5,12 @@ import { linhasDaFicha } from "@/lib/fichaEpiLinhas";
  * pode não estar no aparelho.
  */
 import { calcularCodigosDaFicha } from "@/lib/codigoAssinatura";
-import { codigoImpressoDaLinha } from "@/lib/assinaturaComplementar";
+import { codigoImpressoDaLinha, type PendenteHistorico } from "@/lib/assinaturaComplementar";
+import {
+  ROTULO_ORIGEM, contagemDoLote, idsMarcados, loteDoColaborador, preSelecionar, textoDaContagem,
+} from "@/lib/assinaturaUnica";
+import { gravarAssinaturaUnica, resultadoCompleto, textoDoResultado } from "@/lib/gravarAssinaturaUnica";
+import { gravarCienciaComplementar } from "@/lib/gravarCienciaComplementar";
 import { assinaturaDeitadaDataUrl } from "@/lib/assinaturaDeitada";
 import { COLUNAS_DA_LISTA_DE_ENTREGAS, completarImagens } from "@/lib/entregasLeves";
 import { assinaturaDiretoDaOrigem, assinaturaEmArquivo, dataUrlDaAssinatura } from "@/lib/assinaturasImportadas";
@@ -234,6 +239,9 @@ export default function Entregas() {
   const [saving, setSaving] = useState(false);
   const [savingConfirmation, setSavingConfirmation] = useState(false);
   const [selectedUnsigned, setSelectedUnsigned] = useState<string[]>([]);
+  const [selectedHistorico, setSelectedHistorico] = useState<string[]>([]);
+  const [historicoPendente, setHistoricoPendente] = useState<PendenteHistorico[]>([]);
+  const [carregandoHistoricoAssinatura, setCarregandoHistoricoAssinatura] = useState(false);
   const [signMode, setSignMode] = useState<"new" | "existing">("new");
   const [signFuncId, setSignFuncId] = useState<string>("");
 
@@ -278,6 +286,7 @@ export default function Entregas() {
     setSignOpen(false);
     setPendingEntrega(null);
     setSelectedUnsigned([]);
+    setSelectedHistorico([]);
     setSignMode("new");
     setSignFuncId("");
     setSignInputType("assinatura");
@@ -1209,7 +1218,103 @@ export default function Entregas() {
   const handleSaveSignature = async () => {
     if (savingConfirmation) return;
 
-    const ids = signMode === "new" ? (pendingEntrega?.entrega_ids || []) : selectedUnsigned;
+    if (signMode === "existing") {
+      const lote = loteDoColaborador({
+        funcionarioId: signFuncId,
+        nativas: entregas.filter((e) => !e.assinatura_colaborador && e.tipo !== "devolucao"),
+        historico: historicoPendente,
+        nomeEpi: (epiId) => epis.find((ep) => ep.id === epiId)?.nome || "EPI",
+        caEpi: (epiId) => epis.find((ep) => ep.id === epiId)?.ca || "—",
+        rotuloMotivo: (tipo) => tipoLabels[tipo] || tipo,
+      });
+      const marcadas = [
+        ...selectedUnsigned.map((id) => `atual:${id}`),
+        ...selectedHistorico.map((id) => `historico:${id}`),
+      ];
+      const escolhidos = idsMarcados(lote, marcadas);
+      if (escolhidos.nativas.length + escolhidos.historico.length === 0) return;
+      if (escolhidos.historico.length > 0 && signInputType === "facial") {
+        toast({ title: "O histórico pede a assinatura desenhada", description: "O reconhecimento facial vale só para entrega atual.", variant: "destructive" });
+        return;
+      }
+      const assinatura = savedSignatureDataUrl;
+      if (signInputType === "facial" && !capturedPhoto) {
+        toast({ title: "Tire a foto do colaborador antes de confirmar", variant: "destructive" });
+        return;
+      }
+      if (signInputType !== "facial" && !assinatura) {
+        toast({ title: "Desenhe a assinatura antes de salvar", variant: "destructive" });
+        return;
+      }
+
+      setSavingConfirmation(true);
+      try {
+        const online = isOnline();
+        let fotoUrl: string | null = null;
+        let fotoFallback: string | null = null;
+        if (signInputType === "facial" && capturedPhoto) {
+          fotoFallback = await optimizePhotoDataUrl(capturedPhoto);
+          if (online) {
+            try {
+              const blob = await (await fetch(fotoFallback)).blob();
+              const { uploadToDrive } = await import("@/lib/googleDriveStorage");
+              const enviado = await uploadToDrive(blob, "fotos-reconhecimento", `${Date.now()}_${crypto.randomUUID().slice(0, 8)}.jpg`);
+              fotoUrl = enviado.publicUrl;
+            } catch (uploadErr) {
+              console.error("Photo upload failed:", uploadErr);
+            }
+          }
+        }
+        const resultado = await gravarAssinaturaUnica({
+          idsNativas: escolhidos.nativas,
+          idsHistorico: escolhidos.historico,
+          online,
+          gravarNativa: async (id) => {
+            const payload: Record<string, string | null> = signInputType === "facial"
+              ? { assinatura_colaborador: "RECONHECIMENTO_FACIAL" }
+              : { assinatura_colaborador: assinatura };
+            if (fotoUrl) payload.foto_reconhecimento = fotoUrl;
+            else if (fotoFallback) payload.foto_reconhecimento = fotoFallback;
+            if (!online) {
+              if (!addToSyncQueue({ table: "entregas", type: "update", payload: { id, ...payload } })) return false;
+              const cached = getCachedData<Entrega>("entregas") || [];
+              setCachedData("entregas", cached.map((e) => e.id === id ? { ...e, ...payload } : e));
+              return true;
+            }
+            const { data, error } = await (supabase.from as any)("entregas")
+              .update(payload)
+              .eq("id", id)
+              .is("assinatura_colaborador", null)
+              .select("id");
+            return !error && Array.isArray(data) && data.length === 1;
+          },
+          gravarHistorico: async (ids) => {
+            if (!empresaId || !assinatura) throw new Error("Assinatura ausente");
+            return gravarCienciaComplementar(empresaId, ids, assinatura);
+          },
+        });
+
+        toast({
+          title: resultadoCompleto(resultado) ? "Assinatura registrada" : "Gravação parcial",
+          description: textoDoResultado(resultado),
+          variant: resultadoCompleto(resultado) ? "default" : "destructive",
+        });
+        refetch();
+        const historico = await carregarHistoricoPendente();
+        if (resultadoCompleto(resultado)) {
+          resetSignState();
+        } else {
+          setSelectedUnsigned(resultado.nativasPendentes);
+          setSelectedHistorico(resultado.historicoPendentes);
+          setHistoricoPendente(historico);
+        }
+      } finally {
+        setSavingConfirmation(false);
+      }
+      return;
+    }
+
+    const ids = pendingEntrega?.entrega_ids || [];
     if (ids.length === 0) return;
 
     setSavingConfirmation(true);
@@ -1314,22 +1419,84 @@ export default function Entregas() {
 
   const unsignedEntregas = useMemo(() => entregas.filter(e => !e.assinatura_colaborador && e.tipo !== "devolucao"), [entregas]);
 
-  const toggleUnsigned = (id: string) => {
-    setSelectedUnsigned(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
+  const carregarHistoricoPendente = useCallback(async () => {
+    if (!empresaId || !isOnline()) {
+      setHistoricoPendente([]);
+      return [] as PendenteHistorico[];
+    }
+    setCarregandoHistoricoAssinatura(true);
+    const todas: PendenteHistorico[] = [];
+    try {
+      for (let de = 0; ; de += 1000) {
+        const { data, error } = await (supabase.from as any)("entregas_importadas")
+          .select("id, empresa_id, funcionario_id, funcionario_nome, matricula, data_entrega, epi_nome, ca, quantidade, motivo, excluido_em, assinatura, assinatura_origem_url")
+          .eq("empresa_id", empresaId)
+          .is("excluido_em", null)
+          .is("assinatura", null)
+          .is("assinatura_origem_url", null)
+          .order("data_entrega", { ascending: true })
+          .range(de, de + 999);
+        if (error) {
+          toast({ title: "Não foi possível ler o histórico", description: error.message, variant: "destructive" });
+          break;
+        }
+        todas.push(...((data || []) as PendenteHistorico[]));
+        if (!data || data.length < 1000) break;
+      }
+      setHistoricoPendente(todas);
+      return todas;
+    } finally {
+      setCarregandoHistoricoAssinatura(false);
+    }
+  }, [empresaId, toast]);
+
+  const loteAtual = useMemo(() => {
+    if (!signFuncId) return [];
+    return loteDoColaborador({
+      funcionarioId: signFuncId,
+      nativas: unsignedEntregas,
+      historico: historicoPendente,
+      nomeEpi: (epiId) => epis.find((ep) => ep.id === epiId)?.nome || "EPI",
+      caEpi: (epiId) => epis.find((ep) => ep.id === epiId)?.ca || "—",
+      rotuloMotivo: (tipo) => tipoLabels[tipo] || tipo,
+    });
+  }, [signFuncId, unsignedEntregas, historicoPendente, epis]);
+
+  const marcadasDoLote = useMemo(
+    () => [...selectedUnsigned.map((id) => `atual:${id}`), ...selectedHistorico.map((id) => `historico:${id}`)],
+    [selectedUnsigned, selectedHistorico],
+  );
+
+  const aplicarSelecao = (chaves: string[], lote = loteAtual) => {
+    const ids = idsMarcados(lote, chaves);
+    setSelectedUnsigned(ids.nativas);
+    setSelectedHistorico(ids.historico);
+  };
+
+  const escolherColaboradorParaAssinar = (funcId: string, historico = historicoPendente) => {
+    setSignFuncId(funcId);
+    const lote = loteDoColaborador({
+      funcionarioId: funcId,
+      nativas: unsignedEntregas,
+      historico,
+      nomeEpi: (epiId) => epis.find((ep) => ep.id === epiId)?.nome || "EPI",
+      caEpi: (epiId) => epis.find((ep) => ep.id === epiId)?.ca || "—",
+      rotuloMotivo: (tipo) => tipoLabels[tipo] || tipo,
+    });
+    aplicarSelecao(preSelecionar(lote), lote);
+    setSavedSignatureDataUrl(null);
   };
 
   const openSignExisting = (funcId?: string) => {
     setSignMode("existing");
-    if (funcId) {
-      setSignFuncId(funcId);
-      // Pre-select all unsigned for this employee
-      const ids = unsignedEntregas.filter(e => e.funcionario_id === funcId).map(e => e.id);
-      setSelectedUnsigned(ids);
-    } else {
-      setSignFuncId("");
-      setSelectedUnsigned([]);
-    }
     setSignOpen(true);
+    setSavedSignatureDataUrl(null);
+    setSignFuncId(funcId || "");
+    setSelectedUnsigned([]);
+    setSelectedHistorico([]);
+    void carregarHistoricoPendente().then((historico) => {
+      if (funcId) escolherColaboradorParaAssinar(funcId, historico);
+    });
   };
 
   const getName = (list: { id: string; nome: string }[], id: string) => list.find(i => i.id === id)?.nome || "—";
@@ -2505,22 +2672,29 @@ export default function Entregas() {
                 
                 <div>
                   <Label className="text-xs">Colaborador</Label>
-                  <Select value={signFuncId} onValueChange={v => { setSignFuncId(v); setSelectedUnsigned([]); }}>
+                  <Select value={signFuncId} onValueChange={(v) => escolherColaboradorParaAssinar(v)}>
                     <SelectTrigger><SelectValue placeholder="Selecione o colaborador..." /></SelectTrigger>
                     <SelectContent>
                       {(() => {
-                        const funcIds = [...new Set(unsignedEntregas.map(e => e.funcionario_id))];
+                        const funcIds = [...new Set([
+                          ...unsignedEntregas.map(e => e.funcionario_id),
+                          ...historicoPendente.map(h => h.funcionario_id).filter((id): id is string => !!id),
+                        ])];
                         return funcIds.map(fid => {
-                          const count = unsignedEntregas.filter(e => e.funcionario_id === fid).length;
+                          const atuais = unsignedEntregas.filter(e => e.funcionario_id === fid).length;
+                          const historico = historicoPendente.filter(h => h.funcionario_id === fid).length;
                           return (
                             <SelectItem key={fid} value={fid}>
-                              {getName(funcionarios, fid)} ({count} pendente{count !== 1 ? "s" : ""})
+                              {getName(funcionarios, fid)} ({textoDaContagem(atuais, historico)})
                             </SelectItem>
                           );
                         });
                       })()}
                     </SelectContent>
                   </Select>
+                  {carregandoHistoricoAssinatura && (
+                    <p className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 className="h-3 w-3 animate-spin" />Lendo o histórico…</p>
+                  )}
                 </div>
 
                 {signFuncId && (() => {
@@ -2542,22 +2716,44 @@ export default function Entregas() {
                           </Button>
                         </div>
                       )}
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-xs text-muted-foreground">
+                          {textoDaContagem(contagemDoLote(loteAtual, marcadasDoLote).atuais, contagemDoLote(loteAtual, marcadasDoLote).historico)}
+                          {" · "}
+                          {loteAtual.filter((i) => i.origem === "atual").length} atual e {loteAtual.filter((i) => i.origem === "historico").length} do histórico na lista
+                        </p>
+                        <div className="flex gap-2">
+                          <Button type="button" variant="ghost" size="sm" className="text-xs" onClick={() => aplicarSelecao(preSelecionar(loteAtual))}>
+                            Selecionar todas
+                          </Button>
+                          <Button type="button" variant="ghost" size="sm" className="text-xs" onClick={() => aplicarSelecao([])}>
+                            Limpar seleção
+                          </Button>
+                        </div>
+                      </div>
                       <div className="border rounded-md max-h-48 overflow-y-auto divide-y">
-                        {funcUnsigned.map(e => (
-                          <label key={e.id} className="flex items-center gap-3 px-3 py-2 hover:bg-accent/50 cursor-pointer text-sm">
-                            <Checkbox checked={selectedUnsigned.includes(e.id)} onCheckedChange={() => toggleUnsigned(e.id)} />
+                        {loteAtual.map((item) => (
+                          <label key={item.chave} className="flex items-start gap-3 px-3 py-2 hover:bg-accent/50 cursor-pointer text-sm">
+                            <Checkbox
+                              checked={marcadasDoLote.includes(item.chave)}
+                              onCheckedChange={() => aplicarSelecao(
+                                marcadasDoLote.includes(item.chave)
+                                  ? marcadasDoLote.filter((chave) => chave !== item.chave)
+                                  : [...marcadasDoLote, item.chave],
+                              )}
+                            />
                             <div className="min-w-0 flex-1">
-                              <span className="font-medium">{getName(epis, e.epi_id)}</span>
-                              <span className="text-muted-foreground ml-2">{e.quantidade}x • {e.data}</span>
+                              <span className="font-medium">{item.equipamento}</span>
+                              <span className="mt-0.5 block text-xs text-muted-foreground">
+                                Entrega {item.dataOriginal} · CA {item.ca} · {item.quantidade} un. · {item.motivo}
+                              </span>
+                              <span className="mt-1 inline-flex rounded-full border px-2 py-0.5 text-[10px] text-muted-foreground">
+                                {ROTULO_ORIGEM[item.origem]}
+                              </span>
                             </div>
                           </label>
                         ))}
                       </div>
-                      {funcUnsigned.length > 1 && (
-                        <Button variant="ghost" size="sm" className="text-xs" onClick={() => setSelectedUnsigned(prev => prev.length === funcUnsigned.length ? [] : funcUnsigned.map(e => e.id))}>
-                          {selectedUnsigned.length === funcUnsigned.length ? "Desmarcar todos" : "Selecionar todos"}
-                        </Button>
-                      )}
                     </>
                   );
                 })()}
@@ -2643,14 +2839,14 @@ export default function Entregas() {
             </Button>
             <Button
               onClick={handleSaveSignature}
-              disabled={savingConfirmation || (signMode === "existing" && selectedUnsigned.length === 0)}
+              disabled={savingConfirmation || (signMode === "existing" && selectedUnsigned.length + selectedHistorico.length === 0)}
             >
               {savingConfirmation ? (
                 <><Loader2 className="w-4 h-4 mr-1.5 animate-spin" />Salvando...</>
               ) : signInputType === "facial" ? (
                 <><ScanFace className="w-4 h-4 mr-1.5" />Confirmar com Foto {signMode === "existing" && selectedUnsigned.length > 0 ? `(${selectedUnsigned.length})` : ""}</>
               ) : (
-                <>✍️ Salvar Assinatura {signMode === "existing" && selectedUnsigned.length > 0 ? `(${selectedUnsigned.length})` : ""}</>
+                <>✍️ Salvar Assinatura {signMode === "existing" && selectedUnsigned.length + selectedHistorico.length > 0 ? `(${selectedUnsigned.length + selectedHistorico.length})` : ""}</>
               )}
             </Button>
           </DialogFooter>
