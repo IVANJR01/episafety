@@ -50,6 +50,7 @@ import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { DataTable, colunaAcoes, colunaIdentificacao } from "@/components/ui/data-table";
 import { Textarea } from "@/components/ui/textarea";
 import { PageHeader } from "@/components/ui/page-header";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -1900,17 +1901,18 @@ export default function Entregas() {
           {/* Desktop table */}
           <Card className="hidden lg:block">
             <CardContent className="p-0">
+              <DataTable className="rounded-none border-0">
               <Table>
                 <TableHeader>
                    <TableRow>
-                    <TableHead>Data</TableHead>
+                    <TableHead className={colunaIdentificacao}>Data</TableHead>
                     <TableHead>Tipo</TableHead>
                     <TableHead>Funcionário</TableHead>
                     <TableHead>EPI</TableHead>
                     <TableHead className="text-right">Qtd</TableHead>
                     <TableHead>Status</TableHead>
                     <TableHead>Assinatura</TableHead>
-                    <TableHead className="w-24"></TableHead>
+                    <TableHead className={`w-24 ${colunaAcoes}`}></TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -1927,7 +1929,7 @@ export default function Entregas() {
                     /* Sem coluna Obs: poluía a tabela. A observação aparece ao
                        parar o mouse sobre a linha (e no cartão do celular). */
                     <TableRow key={e.id} title={observacaoLegivel(e.observacao) || undefined}>
-                      <TableCell className="font-mono text-[11.5px] whitespace-nowrap">{fmtData(e.data)}</TableCell>
+                      <TableCell className={`font-mono text-[11.5px] whitespace-nowrap ${colunaIdentificacao}`}>{fmtData(e.data)}</TableCell>
                       <TableCell>
                         <div className="flex items-center gap-1.5">
                           <StatusBadge tone={tipoTone[e.tipo] || "neutral"} size="sm">{tipoLabels[e.tipo] || e.tipo}</StatusBadge>
@@ -1988,7 +1990,7 @@ export default function Entregas() {
                           </Button>
                         )}
                       </TableCell>
-                      <TableCell>
+                      <TableCell className={colunaAcoes}>
                         <div className="flex gap-1 justify-end">
                           {e.tipo === "devolucao" && e.status === "devolvido" && podeDesfazerDevolucao && (
                             <Button size="icon" variant="ghost" title="Desfazer devolução" onClick={() => handleOpenEstorno(e)}>
@@ -2006,6 +2008,7 @@ export default function Entregas() {
                   ))}
                 </TableBody>
               </Table>
+              </DataTable>
             </CardContent>
           </Card>
         </>

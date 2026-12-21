@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { DataTable, colunaIdentificacao } from "@/components/ui/data-table";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
@@ -873,11 +874,11 @@ export default function ControleEstoqueContrato() {
                                             ))}
                                           </div>
                                           {/* Desktop: Table layout */}
-                                          <div className="hidden sm:block overflow-auto max-h-[250px] rounded-md border border-border/60">
+                                          <DataTable className="hidden sm:block" maxHeightClass="max-h-[250px]">
                                             <Table>
                                               <TableHeader>
                                                 <TableRow className="text-[10px]">
-                                                  <TableHead className="px-2 py-1.5">EPI</TableHead>
+                                                  <TableHead className={`px-2 py-1.5 ${colunaIdentificacao}`}>EPI</TableHead>
                                                   <TableHead className="px-2 py-1.5">C.A.</TableHead>
                                                   <TableHead className="px-2 py-1.5 text-right">Estoque</TableHead>
                                                   <TableHead className="px-2 py-1.5 text-right">Valor</TableHead>
@@ -893,7 +894,7 @@ export default function ControleEstoqueContrato() {
                                                   </TableRow>
                                                 ) : contrato.itens.map((item, idx) => (
                                                   <TableRow key={idx} className="text-xs">
-                                                    <TableCell className="px-2 py-1.5 max-w-[180px] truncate">
+                                                    <TableCell className={`px-2 py-1.5 max-w-[180px] truncate ${colunaIdentificacao}`}>
                                                       {item.epi_nome}
                                                       {item.tamanho && <span className="ml-1 text-[10px] text-muted-foreground">({item.tamanho})</span>}
                                                     </TableCell>
@@ -915,7 +916,7 @@ export default function ControleEstoqueContrato() {
                                                 ))}
                                               </TableBody>
                                             </Table>
-                                          </div>
+                                          </DataTable>
                                         </div>
 
                                         {/* Recent Movements */}
@@ -990,11 +991,11 @@ export default function ControleEstoqueContrato() {
                                               ))}
                                             </div>
                                             {/* Desktop: Table layout for movements */}
-                                            <div className="hidden sm:block overflow-auto rounded-md border border-border/60">
+                                            <DataTable className="hidden sm:block">
                                               <Table>
                                                 <TableHeader>
                                                   <TableRow className="text-[10px]">
-                                                    <TableHead className="px-2 py-1.5">Data</TableHead>
+                                                    <TableHead className={`px-2 py-1.5 ${colunaIdentificacao}`}>Data</TableHead>
                                                     <TableHead className="px-2 py-1.5">Tipo</TableHead>
                                                     <TableHead className="px-2 py-1.5">EPI</TableHead>
                                                     <TableHead className="px-2 py-1.5 w-[70px]">C.A.</TableHead>
@@ -1012,7 +1013,7 @@ export default function ControleEstoqueContrato() {
                                                     </TableRow>
                                                   ) : filteredMovs.map((mov, idx) => (
                                                     <TableRow key={idx} className="text-xs">
-                                                      <TableCell className="px-2 py-1.5 whitespace-nowrap">
+                                                      <TableCell className={`px-2 py-1.5 whitespace-nowrap ${colunaIdentificacao}`}>
                                                         {format(new Date(mov.data), "dd/MM/yy", { locale: ptBR })}
                                                       </TableCell>
                                                       <TableCell className="px-2 py-1.5">
@@ -1032,7 +1033,7 @@ export default function ControleEstoqueContrato() {
                                                   ))}
                                                 </TableBody>
                                               </Table>
-                                            </div>
+                                            </DataTable>
                                           </div>
                                           );
                                         })()}

@@ -16,6 +16,7 @@ import { Activity, CalendarDays, Clock, Hourglass, Repeat } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { DataTable, colunaIdentificacao } from "@/components/ui/data-table";
 import { EmptyState } from "@/components/ui/empty-state";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
@@ -151,15 +152,15 @@ export default function AnaliseEpi({ epis, entregas, funcionarios }: Props) {
           {listaEstoque.length === 0 ? (
             <EmptyState icon={Hourglass} title="Sem consumo registrado" description="A previsão aparece quando houver entregas nos últimos 90 dias." bare />
           ) : (
-            <div className="overflow-x-auto">
+            <DataTable maxHeightClass="">
               <Table>
                 <TableHeader><TableRow>
-                  <TableHead>EPI</TableHead><TableHead className="hidden text-right sm:table-cell">Estoque</TableHead>
+                  <TableHead className={colunaIdentificacao}>EPI</TableHead><TableHead className="hidden text-right sm:table-cell">Estoque</TableHead>
                   <TableHead className="hidden text-right sm:table-cell">Saída por mês</TableHead><TableHead className="whitespace-nowrap text-right">Dura</TableHead><TableHead>Situação</TableHead>
                 </TableRow></TableHeader>
                 <TableBody>{listaEstoque.map((p) => (
                   <TableRow key={p.epi.id}>
-                    <TableCell className="max-w-[130px] truncate font-medium sm:max-w-[260px]">{p.epi.nome}</TableCell>
+                    <TableCell className={`max-w-[130px] truncate font-medium sm:max-w-[260px] ${colunaIdentificacao}`}>{p.epi.nome}</TableCell>
                     <TableCell className="hidden text-right tabular-nums sm:table-cell">{p.epi.estoque}</TableCell>
                     <TableCell className="hidden text-right tabular-nums sm:table-cell">{Math.round(p.porDia * 30)}</TableCell>
                     <TableCell className="whitespace-nowrap text-right tabular-nums">{p.dias === null ? "—" : `${p.dias} dias`}</TableCell>
@@ -167,7 +168,7 @@ export default function AnaliseEpi({ epis, entregas, funcionarios }: Props) {
                   </TableRow>
                 ))}</TableBody>
               </Table>
-            </div>
+            </DataTable>
           )}
         </section>
 
@@ -178,18 +179,18 @@ export default function AnaliseEpi({ epis, entregas, funcionarios }: Props) {
           {usoReal.length === 0 ? (
             <EmptyState icon={Clock} title="Ainda sem trocas no período" description="Aparece quando alguém recebe o mesmo EPI pela segunda vez." bare />
           ) : (
-            <div className="max-h-72 overflow-y-auto">
+            <DataTable maxHeightClass="max-h-72">
               <Table>
-                <TableHeader><TableRow><TableHead>EPI</TableHead><TableHead className="whitespace-nowrap text-right">Dura em média</TableHead><TableHead className="hidden text-right sm:table-cell">Trocas</TableHead></TableRow></TableHeader>
+                <TableHeader><TableRow><TableHead className={colunaIdentificacao}>EPI</TableHead><TableHead className="whitespace-nowrap text-right">Dura em média</TableHead><TableHead className="hidden text-right sm:table-cell">Trocas</TableHead></TableRow></TableHeader>
                 <TableBody>{usoReal.map((u) => (
                   <TableRow key={u.epi_id}>
-                    <TableCell className="max-w-[160px] truncate sm:max-w-[220px]">{nomeEpi.get(u.epi_id) || "EPI removido"}</TableCell>
+                    <TableCell className={`max-w-[160px] truncate sm:max-w-[220px] ${colunaIdentificacao}`}>{nomeEpi.get(u.epi_id) || "EPI removido"}</TableCell>
                     <TableCell className="whitespace-nowrap text-right tabular-nums">{dias(u.mediaDias)} dias</TableCell>
                     <TableCell className="hidden text-right tabular-nums sm:table-cell">{u.amostras}</TableCell>
                   </TableRow>
                 ))}</TableBody>
               </Table>
-            </div>
+            </DataTable>
           )}
         </section>
 
@@ -199,12 +200,12 @@ export default function AnaliseEpi({ epis, entregas, funcionarios }: Props) {
           {rapidas.length === 0 ? (
             <EmptyState icon={Repeat} title="Ninguém fora do normal" description="Nenhum trabalhador troca EPI muito mais rápido que os colegas no período." bare />
           ) : (
-            <div className="max-h-72 overflow-y-auto">
+            <DataTable maxHeightClass="max-h-72">
               <Table>
-                <TableHeader><TableRow><TableHead>Trabalhador / EPI</TableHead><TableHead className="whitespace-nowrap text-right">A cada</TableHead><TableHead className="whitespace-nowrap text-right">Colegas</TableHead></TableRow></TableHeader>
+                <TableHeader><TableRow><TableHead className={colunaIdentificacao}>Trabalhador / EPI</TableHead><TableHead className="whitespace-nowrap text-right">A cada</TableHead><TableHead className="whitespace-nowrap text-right">Colegas</TableHead></TableRow></TableHeader>
                 <TableBody>{rapidas.map((r) => (
                   <TableRow key={`${r.funcionario_id}|${r.epi_id}`}>
-                    <TableCell className="max-w-[180px]">
+                    <TableCell className={`max-w-[180px] ${colunaIdentificacao}`}>
                       <div className="truncate font-medium">{nomeFunc.get(r.funcionario_id) || "—"}</div>
                       <div className="truncate text-xs text-muted-foreground">{nomeEpi.get(r.epi_id) || "—"}</div>
                     </TableCell>
@@ -213,7 +214,7 @@ export default function AnaliseEpi({ epis, entregas, funcionarios }: Props) {
                   </TableRow>
                 ))}</TableBody>
               </Table>
-            </div>
+            </DataTable>
           )}
         </section>
 
