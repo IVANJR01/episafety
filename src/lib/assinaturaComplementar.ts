@@ -77,6 +77,13 @@ export function arquivoComplementarValido(empresaId: string, arquivo: string): b
   return new RegExp(`^arquivo:assinaturas-entregas/${empresaId}/complementar-[0-9a-f]{40}\\.jpg$`).test(arquivo);
 }
 
+/** O bucket recusa gravar de novo o mesmo caminho. A imagem já guardada serve. */
+export function arquivoComplementarJaExiste(erro: { message?: string; statusCode?: string | number } | null | undefined): boolean {
+  if (!erro) return false;
+  const msg = (erro.message || "").toLowerCase();
+  return String(erro.statusCode || "") === "409" || msg.includes("already exists") || msg.includes("duplicate");
+}
+
 /**
  * Código que a ficha imprime.
  * Ciência complementar usa o código gravado na coleta.

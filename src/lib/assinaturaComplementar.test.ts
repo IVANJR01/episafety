@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "fs";
 import { resolve } from "path";
 import {
-  arquivoComplementarValido, calcularCodigoComplementar, codigoImpressoDaLinha,
+  arquivoComplementarJaExiste, arquivoComplementarValido, calcularCodigoComplementar, codigoImpressoDaLinha,
   filtrarPendentes, pendenteDeCiencia, textoDoCodigoComplementar, type PendenteHistorico,
 } from "./assinaturaComplementar";
 
@@ -117,10 +117,19 @@ describe("migration da ciência complementar", () => {
     expect(sql).toMatch(/left\([\s\S]*40/);
   });
 
-  it("o bucket só abre o caminho complementar da empresa do escopo", () => {
-    expect(sql).toContain("complementar-[0-9a-f]{40}");
+  it("o bucket só abre o caminho complementar da empresa do escopo e não deixa regravar", () => {
+    expect(sql).toContain("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/complementar-[0-9a-f]{40}");
+    expect(sql).not.toContain("[0-9a-f-]{36}");
     expect(sql).toContain("_pode_editar_entregas(((storage.foldername(name))[1])::uuid)");
-    expect(sql).not.toContain("for update to authenticated using (\n  bucket_id = 'assinaturas-entregas' and (\n    public.is_super_admin");
+    expect(sqlSemComentario).not.toContain("update complementar\" on storage.objects for update");
+    expect(sql).toContain("v_primeiro");
+    expect(sql).toContain("nome_comparavel(v_nome)");
+  });
+
+  it("reconhece arquivo complementar que já existe, para reutilizar o caminho", () => {
+    expect(arquivoComplementarJaExiste({ statusCode: "409", message: "The resource already exists" })).toBe(true);
+    expect(arquivoComplementarJaExiste({ message: "Duplicate" })).toBe(true);
+    expect(arquivoComplementarJaExiste({ statusCode: "403", message: "new row violates row-level security" })).toBe(false);
   });
 
   it("a conferência pública acha o código complementar e devolve a hora da coleta", () => {
@@ -139,5 +148,12 @@ describe("tela de entregas", () => {
     expect(bloco).toContain("canEdit");
     expect(bloco).not.toContain("unsignedEntregas");
     expect(tela).toContain("codigoImpressoDaLinha");
+  });
+
+  it("o upload complementar não regrava arquivo que já existe", () => {
+    const dialogo = readFileSync(resolve(process.cwd(), "src/components/entregas/AssinarHistoricoDialog.tsx"), "utf-8");
+    expect(dialogo).toContain("upsert: false");
+    expect(dialogo).toContain("arquivoComplementarJaExiste");
+    expect(dialogo).not.toContain("upsert: true");
   });
 });

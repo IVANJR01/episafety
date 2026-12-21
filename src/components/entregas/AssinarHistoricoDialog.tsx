@@ -15,7 +15,7 @@ import SignatureCanvas, { type SignatureCanvasRef } from "@/components/Signature
 import { isOnline } from "@/lib/offlineStorage";
 import { BUCKET_ASSINATURAS, reduzirAssinatura } from "@/lib/assinaturasImportadas";
 import {
-  arquivoComplementarValido, caminhoComplementar, filtrarPendentes, type PendenteHistorico,
+  arquivoComplementarJaExiste, arquivoComplementarValido, caminhoComplementar, filtrarPendentes, type PendenteHistorico,
 } from "@/lib/assinaturaComplementar";
 
 interface Props {
@@ -113,8 +113,9 @@ export default function AssinarHistoricoDialog({ open, onOpenChange, empresaId }
       const blob = await reduzirAssinatura(await (await fetch(dataUrl)).blob());
       const sha = await sha1Hex(blob);
       const caminho = caminhoComplementar(empresaId, sha);
-      const up = await supabase.storage.from(BUCKET_ASSINATURAS).upload(caminho, blob, { contentType: "image/jpeg", upsert: true });
-      if (up.error) throw up.error;
+      const up = await supabase.storage.from(BUCKET_ASSINATURAS).upload(caminho, blob, { contentType: "image/jpeg", upsert: false });
+      // Mesma imagem já guardada: reutiliza o caminho e não regrava os bytes.
+      if (up.error && !arquivoComplementarJaExiste(up.error)) throw up.error;
       const arquivo = `arquivo:${BUCKET_ASSINATURAS}/${caminho}`;
       if (!arquivoComplementarValido(empresaId, arquivo)) throw new Error("Arquivo de assinatura inválido");
 

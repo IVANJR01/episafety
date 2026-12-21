@@ -96,6 +96,9 @@ declare
   v_empresa uuid;
   v_func uuid;
   v_func_lote uuid;
+  v_nome text;
+  v_nome_lote text;
+  v_primeiro boolean := true;
   v_agora timestamptz := date_trunc('second', now());
   v_codigo text;
   n_ok int := 0;
@@ -117,7 +120,8 @@ begin
   foreach v_id in array p_ids loop
     v_empresa := null;
     v_func := null;
-    select i.empresa_id, i.funcionario_id into v_empresa, v_func
+    v_nome := null;
+    select i.empresa_id, i.funcionario_id, i.funcionario_nome into v_empresa, v_func, v_nome
       from public.entregas_importadas i
      where i.id = v_id
        and i.empresa_id = p_empresa
@@ -132,9 +136,12 @@ begin
       continue;
     end if;
 
-    if v_func_lote is null then
+    if v_primeiro then
       v_func_lote := v_func;
-    elsif v_func is distinct from v_func_lote then
+      v_nome_lote := v_nome;
+      v_primeiro := false;
+    elsif v_func is distinct from v_func_lote
+       or (v_func is null and public.nome_comparavel(v_nome) is distinct from public.nome_comparavel(v_nome_lote)) then
       raise exception 'As entregas selecionadas precisam ser do mesmo colaborador';
     end if;
 
@@ -181,27 +188,32 @@ create policy "Assinaturas entregas: insert" on storage.objects for insert to au
     or (public.is_principal(auth.uid()) and public.is_in_user_company_tree(auth.uid(), ((storage.foldername(name))[1])::uuid))
     or (
       public.has_permission(auth.uid(), 'entregas:edit')
-      and name ~ '^[0-9a-f-]{36}/complementar-[0-9a-f]{40}\.jpg$'
+      and name ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/complementar-[0-9a-f]{40}\.jpg$'
       and public._pode_editar_entregas(((storage.foldername(name))[1])::uuid)
     )
   )
 );
 
--- O envio com upsert regrava o mesmo arquivo quando a imagem se repete.
--- Só o caminho complementar da empresa do próprio escopo.
+-- Imagem complementar não se regrava. A policy antiga de UPDATE do bucket
+-- continua para o restante dos arquivos, mas não alcança esse caminho.
 drop policy if exists "Assinaturas entregas: update complementar" on storage.objects;
-create policy "Assinaturas entregas: update complementar" on storage.objects for update to authenticated
+drop policy if exists "Assinaturas entregas: update" on storage.objects;
+create policy "Assinaturas entregas: update" on storage.objects for update to authenticated
 using (
   bucket_id = 'assinaturas-entregas'
-  and public.has_permission(auth.uid(), 'entregas:edit')
-  and name ~ '^[0-9a-f-]{36}/complementar-[0-9a-f]{40}\.jpg$'
-  and public._pode_editar_entregas(((storage.foldername(name))[1])::uuid)
+  and name !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/complementar-[0-9a-f]{40}\.jpg$'
+  and (
+    public.is_super_admin(auth.uid())
+    or (public.is_principal(auth.uid()) and public.is_in_user_company_tree(auth.uid(), ((storage.foldername(name))[1])::uuid))
+  )
 )
 with check (
   bucket_id = 'assinaturas-entregas'
-  and public.has_permission(auth.uid(), 'entregas:edit')
-  and name ~ '^[0-9a-f-]{36}/complementar-[0-9a-f]{40}\.jpg$'
-  and public._pode_editar_entregas(((storage.foldername(name))[1])::uuid)
+  and name !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/complementar-[0-9a-f]{40}\.jpg$'
+  and (
+    public.is_super_admin(auth.uid())
+    or (public.is_principal(auth.uid()) and public.is_in_user_company_tree(auth.uid(), ((storage.foldername(name))[1])::uuid))
+  )
 );
 
 -- Conferência pública: entregas nativas continuam iguais. A ciência
