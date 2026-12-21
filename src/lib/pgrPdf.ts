@@ -7,6 +7,7 @@ import { LARGURA_GES_PDF_MM, fonteQueCabe, numeroDoGes } from "./codigoGesNumaLi
 import jsPDF from "jspdf";
 import { supabase } from "@/integrations/supabase/client";
 import { uploadDocumentoSeguro } from "@/lib/secureStorage";
+import { abrirPdf } from "@/lib/downloadMobile";
 import { PgrDocumento, PGR_STATUS_LABEL } from "@/lib/pgrTypes";
 import {
   B, type CampoCapa, MARGEM, LARGURA, capaTimbrada, ensure, fmtDT, fmtDate, kv, para,
@@ -1625,7 +1626,7 @@ export async function gerarBlobPgrPdf(
 
 export async function previsualizarPgrPdf(ctx: PgrPdfContext, opts?: { comMarca?: boolean }): Promise<void> {
   const { url } = await gerarBlobPgrPdf(ctx, opts);
-  window.open(url, "_blank", "noopener,noreferrer");
+  abrirPdf(url, "pgr.pdf");
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 

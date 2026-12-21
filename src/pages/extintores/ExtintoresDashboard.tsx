@@ -612,7 +612,7 @@ export default function ExtintoresDashboard() {
                       <TableCell className={`text-right ${colunaAcoes}`}>
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
-                            <Button variant="ghost" size="icon" className="h-8 w-8">
+                            <Button variant="ghost" size="icon" className="h-11 w-11 lg:h-8 lg:w-8">
                               <MoreVertical className="h-4 w-4" />
                             </Button>
                           </DropdownMenuTrigger>
@@ -713,7 +713,7 @@ export default function ExtintoresDashboard() {
 
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
-                        <Button variant="ghost" size="icon" className="h-8 w-8 -mr-1.5 -mt-1 text-muted-foreground">
+                        <Button variant="ghost" size="icon" className="h-11 w-11 lg:h-8 lg:w-8 -mr-1.5 -mt-1 text-muted-foreground">
                           <MoreVertical className="h-4 w-4" />
                         </Button>
                       </DropdownMenuTrigger>

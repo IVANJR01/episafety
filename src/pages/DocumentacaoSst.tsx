@@ -50,17 +50,17 @@ export default function DocumentacaoSst() {
       {/* NAVEGAÇÃO PRINCIPAL (HUB eSST) */}
       <Tabs value={activeTab} onValueChange={handleTabChange} className="w-full">
         <div className="pb-4">
-          <TabsList className="grid h-auto w-full grid-cols-2 gap-1.5 rounded-xl bg-muted p-1.5 sm:grid sm:grid-cols-4">
-            <TabsTrigger value="elaborar" className="flex w-full items-center justify-center gap-2 px-3 py-2.5 text-sm font-semibold text-muted-foreground data-[state=active]:bg-background data-[state=active]:text-primary data-[state=active]:shadow-sm">
+          <TabsList className="grid h-auto w-full grid-cols-1 gap-1.5 rounded-xl bg-muted p-1.5 sm:grid-cols-2 lg:grid-cols-4">
+            <TabsTrigger value="elaborar" className="flex w-full items-center justify-center gap-2 whitespace-normal px-3 py-2.5 text-center text-sm font-semibold text-muted-foreground data-[state=active]:bg-background data-[state=active]:text-primary data-[state=active]:shadow-sm">
               <FileText className="w-4 h-4" /> Elaborar Documentos
             </TabsTrigger>
-            <TabsTrigger value="emitidos" className="flex w-full items-center justify-center gap-2 px-3 py-2.5 text-sm font-semibold text-muted-foreground data-[state=active]:bg-background data-[state=active]:text-primary data-[state=active]:shadow-sm">
+            <TabsTrigger value="emitidos" className="flex w-full items-center justify-center gap-2 whitespace-normal px-3 py-2.5 text-center text-sm font-semibold text-muted-foreground data-[state=active]:bg-background data-[state=active]:text-primary data-[state=active]:shadow-sm">
               <CheckCircle2 className="w-4 h-4" /> Documentos Emitidos
             </TabsTrigger>
-            <TabsTrigger value="vencimentos" className="flex w-full items-center justify-center gap-2 px-3 py-2.5 text-sm font-semibold text-muted-foreground data-[state=active]:bg-background data-[state=active]:text-primary data-[state=active]:shadow-sm">
+            <TabsTrigger value="vencimentos" className="flex w-full items-center justify-center gap-2 whitespace-normal px-3 py-2.5 text-center text-sm font-semibold text-muted-foreground data-[state=active]:bg-background data-[state=active]:text-primary data-[state=active]:shadow-sm">
               <Clock className="w-4 h-4" /> Vencimentos
             </TabsTrigger>
-            <TabsTrigger value="basetecnica" className="flex w-full items-center justify-center gap-2 px-3 py-2.5 text-sm font-semibold text-muted-foreground data-[state=active]:bg-background data-[state=active]:text-primary data-[state=active]:shadow-sm">
+            <TabsTrigger value="basetecnica" className="flex w-full items-center justify-center gap-2 whitespace-normal px-3 py-2.5 text-center text-sm font-semibold text-muted-foreground data-[state=active]:bg-background data-[state=active]:text-primary data-[state=active]:shadow-sm">
               <Database className="w-4 h-4" /> Base Técnica
             </TabsTrigger>
           </TabsList>

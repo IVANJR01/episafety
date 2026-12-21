@@ -13,6 +13,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
 import { FileText, Download, RefreshCw, PenLine, ExternalLink, AlertTriangle, ShieldCheck, Eye } from "lucide-react";
 import { toast } from "sonner";
+import { abrirPdf } from "@/lib/downloadMobile";
 import MfaActionButton from "@/components/cat/MfaActionButton";
 import { FileType2, ChevronDown } from "lucide-react";
 import {
@@ -36,7 +37,7 @@ async function abrirPdfVersao(v: any) {
       driveViewLink: v.drive_view_link,
       ttl: 300,
     });
-    window.open(url, "_blank", "noopener,noreferrer");
+    abrirPdf(url);
   } catch (e: any) {
     toast.error(e?.message || "Falha ao abrir PDF");
   }

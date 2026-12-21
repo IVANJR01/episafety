@@ -387,6 +387,18 @@ export async function urlTemporaria(caminho: string, segundos = 300): Promise<st
  * primeira coisa que o clique faz.
  */
 export function prepararAbertura(): (url: string | null) => void {
+  const celular = typeof navigator !== "undefined" && (
+    /iPhone|iPad|iPod|Android/i.test(navigator.userAgent || "")
+    || (navigator.platform === "MacIntel" && (navigator.maxTouchPoints || 0) > 1)
+  );
+  // No celular a aba em branco também é bloqueada depois do await.
+  // O cartão de downloadMobile abre o arquivo sem depender desse pop-up.
+  if (celular) {
+    return (url: string | null) => {
+      if (!url) return;
+      void import("@/lib/downloadMobile").then(({ abrirPdf }) => abrirPdf(url));
+    };
+  }
   const janela = typeof window !== "undefined" ? window.open("", "_blank") : null;
   return (url: string | null) => {
     if (!url) { try { janela?.close(); } catch { /* já fechada */ } return; }

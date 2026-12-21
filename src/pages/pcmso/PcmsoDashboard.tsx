@@ -111,7 +111,7 @@ export default function PcmsoDashboard() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2 mb-1">
-            <Button variant="ghost" size="icon" onClick={() => navigate("/documentacao-sst")} className="h-8 w-8">
+            <Button variant="ghost" size="icon" onClick={() => navigate("/documentacao-sst")} className="h-11 w-11 lg:h-8 lg:w-8">
               <ArrowLeft className="h-4 w-4" />
             </Button>
             <h1 className="text-2xl font-bold">Documentos PCMSO</h1>
@@ -129,7 +129,7 @@ export default function PcmsoDashboard() {
       </div>
 
       <Tabs defaultValue="documentos" className="w-full space-y-4">
-        <TabsList className="bg-slate-100 p-1 border">
+        <TabsList className="flex h-auto w-full flex-col items-stretch gap-1 bg-slate-100 p-1 border sm:flex-row sm:flex-wrap">
           <TabsTrigger value="documentos" className="gap-1.5 text-xs">
             <FileText className="h-3.5 w-3.5" />
             Documentos PCMSO

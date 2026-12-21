@@ -1961,11 +1961,11 @@ export default function InspecoesSE() {
                       {item.status === "SOLUCIONADO" ? "Solucionado" : "Pendente"}
                     </StatusBadge>
                     <div className="flex gap-1 mt-2" onClick={e => e.stopPropagation()}>
-                      <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => openEdit(item)}>
+                      <Button variant="ghost" size="icon" className="h-11 w-11 lg:h-8 lg:w-8" onClick={() => openEdit(item)}>
                         <Pencil className="w-4 h-4" />
                       </Button>
                       {canDelete && (
-                        <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => handleDelete(item.id)}>
+                        <Button variant="ghost" size="icon" className="h-11 w-11 lg:h-8 lg:w-8" onClick={() => handleDelete(item.id)}>
                           <Trash2 className="w-4 h-4 text-destructive" />
                         </Button>
                       )}

@@ -518,14 +518,14 @@ export default function DDS() {
                     </div>
                   )}
                   <div className="flex items-center gap-1 pt-1 border-t border-border">
-                    <Button size="sm" variant="ghost" className="h-8 flex-1 text-xs" onClick={() => openDetail(dds)}>
+                    <Button size="sm" variant="ghost" className="h-11 min-h-11 flex-1 text-xs lg:h-8 lg:min-h-0" onClick={() => openDetail(dds)}>
                       <Eye className="w-3.5 h-3.5 mr-1" /> Detalhes
                     </Button>
-                    <Button size="sm" variant="ghost" className="h-8 flex-1 text-xs" onClick={() => handleDownloadPDF(dds)}>
+                    <Button size="sm" variant="ghost" className="h-11 min-h-11 flex-1 text-xs lg:h-8 lg:min-h-0" onClick={() => handleDownloadPDF(dds)}>
                       <Download className="w-3.5 h-3.5 mr-1" /> PDF
                     </Button>
                     {canDelete && (
-                      <Button size="sm" variant="ghost" className="h-8 text-xs text-destructive" onClick={() => handleDelete(dds.id)}>
+                      <Button size="sm" variant="ghost" className="h-11 min-h-11 min-w-11 text-xs text-destructive lg:h-8 lg:min-h-0 lg:min-w-0" onClick={() => handleDelete(dds.id)}>
                         <Trash2 className="w-3.5 h-3.5" />
                       </Button>
                     )}
