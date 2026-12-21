@@ -15,5 +15,6 @@ describe("SplitFormPreview", () => {
     expect(screen.getByLabelText("Prévia do ASO")).toHaveTextContent("Riscos do GES");
     fireEvent.click(screen.getByRole("button", { name: "Aumentar zoom da prévia" }));
     expect(screen.getByText("110%")).toBeInTheDocument();
+    expect(screen.getByText("Riscos do GES").parentElement?.style.zoom).toBe("1.1");
   });
 });

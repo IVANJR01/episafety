@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { inferValidadeTipo } from "./asoPdf";
+import { conclusaoParaPdf, dataEmissaoParaPdf, inferValidadeTipo } from "./asoPdf";
 
 /**
  * O quadrinho de validade que o PDF do ASO marca.
@@ -43,5 +43,23 @@ describe("validade impressa no ASO", () => {
 
   it("sem nada, não inventa prazo", () => {
     expect(inferValidadeTipo({ tipo_exame: "periodico" })).toBeNull();
+  });
+});
+
+describe("data e conclusão impressas no ASO", () => {
+  it("imprime a data de emissão gravada", () => {
+    expect(dataEmissaoParaPdf("2026-12-21")).toBe("21/12/2026");
+  });
+
+  it("sem data, deixa o campo em branco", () => {
+    expect(dataEmissaoParaPdf(null)).toBe("______/______/______");
+  });
+
+  it("usa o status gravado quando os quadrinhos estão vazios", () => {
+    expect(conclusaoParaPdf({ status_aptidao: "apto", apto_cargo: false })).toMatchObject({ aptoCargo: true, inaptoCargo: false });
+  });
+
+  it("respeita o quadrinho já marcado", () => {
+    expect(conclusaoParaPdf({ status_aptidao: "apto", inapto_cargo: true })).toMatchObject({ aptoCargo: false, inaptoCargo: true });
   });
 });
