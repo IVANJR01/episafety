@@ -10,6 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { DataTable, colunaAcoes, colunaIdentificacao } from "@/components/ui/data-table";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
 import { Plus, Search, Settings2, Loader2, Info, Globe, Building2, Trash2, Pencil } from "lucide-react";
 import { tiposRepetidos } from "@/lib/tiposDocumentoRepetidos";
@@ -353,11 +354,11 @@ export default function ConfiguracaoTiposDocumento() {
             e rolagem lateral em tela de configuração faz perder a coluna de
             ações justamente quem só tem o celular à mão.
           */}
-          <div className="hidden rounded-lg border sm:block">
+          <DataTable className="hidden sm:block">
             <Table>
               <TableHeader className="bg-muted/50">
                 <TableRow className="hover:bg-transparent">
-                  <TableHead className="h-11 min-w-[260px] text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  <TableHead className={`h-11 min-w-[260px] text-xs font-semibold uppercase tracking-wide text-muted-foreground ${colunaIdentificacao}`}>
                     Tipo
                   </TableHead>
                   <TableHead className="h-11 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
@@ -369,7 +370,7 @@ export default function ConfiguracaoTiposDocumento() {
                   <TableHead className="h-11 min-w-[160px] text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                     Exigido de
                   </TableHead>
-                  <TableHead className="h-11 text-right text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  <TableHead className={`h-11 text-right text-xs font-semibold uppercase tracking-wide text-muted-foreground ${colunaAcoes}`}>
                     Ações
                   </TableHead>
                 </TableRow>
@@ -387,7 +388,7 @@ export default function ConfiguracaoTiposDocumento() {
                   const ex = exigencia(t);
                   return (
                     <TableRow key={t.id} className="hover:bg-muted/40">
-                      <TableCell className="py-3">
+                      <TableCell className={`py-3 ${colunaIdentificacao}`}>
                         <div className="flex items-start gap-2">
                           {t.empresa_id
                             ? <Building2 className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-label="Tipo da sua empresa" />
@@ -408,7 +409,7 @@ export default function ConfiguracaoTiposDocumento() {
                           ? <Badge variant="outline" className="whitespace-nowrap font-normal" title={ex.dica}>{ex.texto}</Badge>
                           : <span className="text-muted-foreground" title={ex.dica}>{ex.texto}</span>}
                       </TableCell>
-                      <TableCell className="py-3 text-right">
+                      <TableCell className={`py-3 text-right ${colunaAcoes}`}>
                         {perms.canEdit && <Acoes tipo={t} />}
                       </TableCell>
                     </TableRow>
@@ -416,7 +417,7 @@ export default function ConfiguracaoTiposDocumento() {
                 })}
               </TableBody>
             </Table>
-          </div>
+          </DataTable>
 
           <div className="space-y-2 sm:hidden">
             {carregando && <p className="py-8 text-center text-muted-foreground">Carregando…</p>}

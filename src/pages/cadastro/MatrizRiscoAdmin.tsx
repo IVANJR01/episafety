@@ -6,6 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { DataTable, colunaIdentificacao } from "@/components/ui/data-table";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Loader2, Lock, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
@@ -149,11 +150,12 @@ export default function MatrizRiscoAdmin() {
             Fórmula: {metodoSel?.formula || "severidade × probabilidade"}
           </CardDescription>
         </CardHeader>
-        <CardContent className="p-0 overflow-x-auto">
+        <CardContent className="p-0">
+          <DataTable className="rounded-none border-0">
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Classe</TableHead>
+                <TableHead className={colunaIdentificacao}>Classe</TableHead>
                 <TableHead>Faixa</TableHead>
                 <TableHead>Exige ação</TableHead>
                 <TableHead>Decisão associada</TableHead>
@@ -162,7 +164,7 @@ export default function MatrizRiscoAdmin() {
             <TableBody>
               {matriz.niveis.map((n) => (
                 <TableRow key={n.id}>
-                  <TableCell>
+                  <TableCell className={colunaIdentificacao}>
                     <span className="inline-flex items-center gap-2">
                       <span className="w-3 h-3 rounded" style={{ background: n.cor_hex || "#94a3b8" }} />
                       {n.rotulo}
@@ -179,6 +181,7 @@ export default function MatrizRiscoAdmin() {
               ))}
             </TableBody>
           </Table>
+          </DataTable>
         </CardContent>
       </Card>
 
@@ -231,11 +234,12 @@ export default function MatrizRiscoAdmin() {
             É a definição objetiva de cada grau que torna a avaliação auditável — não o rótulo.
           </CardDescription>
         </CardHeader>
-        <CardContent className="p-0 overflow-x-auto">
+        <CardContent className="p-0">
+          <DataTable className="rounded-none border-0">
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Dimensão</TableHead>
+                <TableHead className={colunaIdentificacao}>Dimensão</TableHead>
                 <TableHead>Grau</TableHead>
                 <TableHead>Rótulo</TableHead>
                 <TableHead>Definição</TableHead>
@@ -244,7 +248,7 @@ export default function MatrizRiscoAdmin() {
             <TableBody>
               {matriz.escalas.map((e) => (
                 <TableRow key={e.id}>
-                  <TableCell className="capitalize text-xs">{e.tipo}</TableCell>
+                  <TableCell className={`capitalize text-xs ${colunaIdentificacao}`}>{e.tipo}</TableCell>
                   <TableCell>{e.valor}</TableCell>
                   <TableCell>{e.rotulo}</TableCell>
                   <TableCell className="text-xs">{e.definicao || "—"}</TableCell>
@@ -252,6 +256,7 @@ export default function MatrizRiscoAdmin() {
               ))}
             </TableBody>
           </Table>
+          </DataTable>
         </CardContent>
       </Card>
     </div>

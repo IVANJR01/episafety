@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { DataTable, colunaIdentificacao } from "@/components/ui/data-table";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -638,11 +639,11 @@ export default function VideoTreinamentos() {
               Painel Consolidado por Curso
             </h3>
             {/* Desktop table */}
-            <div className="hidden md:block border rounded-lg overflow-hidden">
+            <DataTable className="hidden md:block">
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Curso</TableHead>
+                    <TableHead className={colunaIdentificacao}>Curso</TableHead>
                     <TableHead className="text-center">Módulos</TableHead>
                     <TableHead className="text-center">Atribuídos</TableHead>
                     <TableHead className="text-center"><span className="text-emerald-600">Concluídos</span></TableHead>
@@ -656,7 +657,7 @@ export default function VideoTreinamentos() {
                     const pct = c.totalAtribuidos > 0 ? Math.round((c.concluidos / c.totalAtribuidos) * 100) : 0;
                     return (
                       <TableRow key={c.id}>
-                        <TableCell><span className="font-medium text-sm">{c.titulo}</span></TableCell>
+                        <TableCell className={colunaIdentificacao}><span className="font-medium text-sm">{c.titulo}</span></TableCell>
                         <TableCell className="text-center text-sm">{c.totalModulos}</TableCell>
                         <TableCell className="text-center text-sm">{c.totalAtribuidos}</TableCell>
                         <TableCell className="text-center"><Badge className="bg-emerald-100 text-emerald-700 text-xs">{c.concluidos}</Badge></TableCell>
@@ -675,7 +676,7 @@ export default function VideoTreinamentos() {
                   })}
                 </TableBody>
               </Table>
-            </div>
+            </DataTable>
             {/* Mobile cards */}
             <div className="md:hidden space-y-2">
               {cursosConsolidados.map(c => {
@@ -1122,11 +1123,11 @@ export default function VideoTreinamentos() {
               {detailVideo.descricao && <p className="text-sm text-muted-foreground">{detailVideo.descricao}</p>}
               <div>
                 <h3 className="font-semibold text-sm mb-2">Acompanhamento de Funcionários</h3>
-                <div className="border rounded-lg overflow-hidden">
+                <DataTable maxHeightClass="max-h-72">
                   <Table>
                     <TableHeader>
                       <TableRow>
-                        <TableHead>Funcionário</TableHead>
+                        <TableHead className={colunaIdentificacao}>Funcionário</TableHead>
                         <TableHead className="text-center">% Assistido</TableHead>
                         <TableHead className="text-center">Status</TableHead>
                       </TableRow>
@@ -1142,7 +1143,7 @@ export default function VideoTreinamentos() {
                         const viz = detailVisualizacoes.find(v => v.funcionario_id === func.id);
                         return (
                           <TableRow key={func.id}>
-                            <TableCell><span className="font-medium text-sm">{func.nome}</span></TableCell>
+                            <TableCell className={colunaIdentificacao}><span className="font-medium text-sm">{func.nome}</span></TableCell>
                             <TableCell className="text-center">
                               {viz ? <span className="text-xs">{viz.percentual_assistido}%</span> : <span className="text-xs text-muted-foreground">--</span>}
                             </TableCell>
@@ -1156,7 +1157,7 @@ export default function VideoTreinamentos() {
                       })}
                     </TableBody>
                   </Table>
-                </div>
+                </DataTable>
               </div>
             </div>
           )}

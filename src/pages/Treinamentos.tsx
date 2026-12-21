@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { DataTable, colunaAcoes, colunaIdentificacao } from "@/components/ui/data-table";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
 import DocumentoEvidencia from "@/components/treinamentos/DocumentoEvidencia";
@@ -1182,10 +1183,11 @@ export default function Treinamentos() {
               {loading ? (
                 <div className="p-4"><ListSkeleton rows={5} variant="row" /></div>
               ) : (
+                <DataTable className="rounded-none border-0">
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead className="w-12 text-center">Nº</TableHead>
+                      <TableHead className={`w-12 text-center ${colunaIdentificacao}`}>Nº</TableHead>
                       <TableHead>Nome Completo</TableHead>
                       <TableHead>Função</TableHead>
                       <TableHead>Setor</TableHead>
@@ -1194,7 +1196,7 @@ export default function Treinamentos() {
                       <TableHead>Renovação</TableHead>
                       <TableHead>Status</TableHead>
                       <TableHead>Documento / Evidência</TableHead>
-                      <TableHead className="w-24"></TableHead>
+                      <TableHead className={`w-24 ${colunaAcoes}`}></TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -1205,7 +1207,7 @@ export default function Treinamentos() {
                       const status = getStatus(t.data_renovacao);
                       return (
                         <TableRow key={t.id}>
-                          <TableCell className="text-center font-medium text-muted-foreground">{index + 1}</TableCell>
+                          <TableCell className={`text-center font-medium text-muted-foreground ${colunaIdentificacao}`}>{index + 1}</TableCell>
                           <TableCell className="font-medium">{func?.nome || "—"}</TableCell>
                           <TableCell>{func?.cargo || "—"}</TableCell>
                           <TableCell className="text-muted-foreground">{func?.setor || "—"}</TableCell>
@@ -1252,7 +1254,7 @@ export default function Treinamentos() {
                               )}
                             </div>
                           </TableCell>
-                          <TableCell>
+                          <TableCell className={colunaAcoes}>
                             <div className="flex gap-1 justify-end">
                               <Button size="icon" variant="ghost" onClick={() => openEdit(t)}><Pencil className="w-3.5 h-3.5" /></Button>
                               <Button size="icon" variant="ghost" onClick={() => handleDelete(t.id)}><Trash2 className="w-3.5 h-3.5 text-destructive" /></Button>
@@ -1263,6 +1265,7 @@ export default function Treinamentos() {
                     })}
                   </TableBody>
                 </Table>
+                </DataTable>
               )}
             </CardContent>
           </Card>
