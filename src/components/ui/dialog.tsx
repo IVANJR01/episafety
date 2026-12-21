@@ -44,9 +44,12 @@ const DialogContent = React.forwardRef<
         // estava protegido.
         "inset-0 flex h-[100dvh] max-h-[100dvh] w-full max-w-full flex-col overflow-y-auto overscroll-contain p-4 pt-[calc(1rem+env(safe-area-inset-top))] pb-[calc(1rem+env(safe-area-inset-bottom))]",
         // Desktop (>=sm): modal centralizado clássico.
-        "sm:inset-auto sm:left-[50%] sm:top-[50%] sm:grid sm:h-auto sm:max-h-[90vh] sm:w-full sm:max-w-lg sm:translate-x-[-50%] sm:translate-y-[-50%] sm:gap-4 sm:overflow-y-auto sm:rounded-lg sm:border sm:p-6 sm:pb-6",
+        "sm:inset-auto sm:left-[50%] sm:top-[50%] sm:flex sm:h-auto sm:max-h-[90dvh] sm:w-full sm:max-w-lg sm:translate-x-[-50%] sm:translate-y-[-50%] sm:gap-4 sm:overflow-y-auto sm:rounded-lg sm:border sm:p-6 sm:pb-6",
         "data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[state=closed]:slide-out-to-left-1/2 data-[state=closed]:slide-out-to-top-[48%] data-[state=open]:slide-in-from-left-1/2 data-[state=open]:slide-in-from-top-[48%]",
         className,
+        // Por último: um max-h em vh no chamador voltava a cortar o rodapé
+        // quando a barra do navegador aparece. dvh acompanha a área visível.
+        "max-h-[100dvh] sm:max-h-[90dvh]",
       )}
       {...props}
     >
@@ -75,7 +78,8 @@ const DialogHeader = ({ className, ...props }: React.HTMLAttributes<HTMLDivEleme
       // 1rem para baixo da sua posição e cobria a primeira linha do
       // formulário (o rótulo do primeiro campo aparecia cortado).
       "sticky -top-4 z-10 -mx-4 -mt-4 flex flex-col space-y-1.5 border-b bg-background px-4 py-3 text-center",
-      "sm:static sm:mx-0 sm:mt-0 sm:border-0 sm:p-0 sm:text-left",
+      "sm:max-lg:-top-6 sm:max-lg:-mx-6 sm:max-lg:-mt-6 sm:max-lg:px-6",
+      "lg:static lg:mx-0 lg:mt-0 lg:border-0 lg:p-0 lg:text-left",
       className,
     )}
     {...props}
@@ -96,7 +100,8 @@ const DialogFooter = ({ className, ...props }: React.HTMLAttributes<HTMLDivEleme
       // embaixo dos botões. Margem negativa não resolve: ela move a posição
       // estática, não o ponto onde o `bottom` ancora.
       "sticky bottom-[calc((1rem+env(safe-area-inset-bottom))*-1)] z-10 -mx-4 mt-auto flex flex-col-reverse gap-2 border-t bg-background px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]",
-      "sm:static sm:mx-0 sm:flex-row sm:justify-end sm:gap-0 sm:space-x-2 sm:border-0 sm:p-0",
+      "sm:max-lg:bottom-[calc((1.5rem+env(safe-area-inset-bottom))*-1)] sm:max-lg:-mx-6 sm:max-lg:px-6",
+      "lg:static lg:mx-0 lg:flex-row lg:justify-end lg:gap-0 lg:space-x-2 lg:border-0 lg:p-0",
       className,
     )}
     {...props}

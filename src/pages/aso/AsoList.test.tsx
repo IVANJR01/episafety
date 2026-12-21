@@ -91,7 +91,8 @@ describe("tipo de documento do ASO no dossiê", () => {
   it("todo ASO anexa no mesmo tipo, qualquer que seja o exame", async () => {
     montar();
     const evidencias = await screen.findAllByTestId("evidencia");
-    expect(evidencias.length).toBe(ASOS.length);
+    // Card e tabela montam o anexo; o CSS esconde um dos dois conforme a largura.
+    expect(evidencias.length).toBe(ASOS.length * 2);
     for (const el of evidencias) {
       expect(el.getAttribute("data-tipo")).toBe(ID_GENERICO);
     }

@@ -258,20 +258,20 @@ export default function AsoList({ onEdit }: { onEdit?: (id: string) => void }) {
 
       <Card>
         <CardContent className="p-4 space-y-3">
-          <div className="flex flex-wrap items-center gap-2">
-          <div className="relative flex-1 min-w-[220px]">
+          <div className="flex flex-col gap-2 lg:flex-row lg:flex-wrap lg:items-center">
+          <div className="relative w-full min-w-0 lg:flex-1 lg:min-w-[220px]">
             <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
             <Input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Buscar por nº, nome, CPF ou empresa…" className="pl-8" />
           </div>
           <Select value={tipo} onValueChange={setTipo}>
-            <SelectTrigger className="w-[180px]"><SelectValue /></SelectTrigger>
+            <SelectTrigger className="w-full lg:w-[180px]"><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value="all">Todos os tipos</SelectItem>
               {Object.entries(TIPO).map(([k, l]) => <SelectItem key={k} value={k}>{l}</SelectItem>)}
             </SelectContent>
           </Select>
           <Select value={valid} onValueChange={setValid}>
-            <SelectTrigger className="w-[160px]"><SelectValue /></SelectTrigger>
+            <SelectTrigger className="w-full lg:w-[160px]"><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value="all">Todos status</SelectItem>
               <SelectItem value="válido">Válido</SelectItem>
@@ -281,6 +281,70 @@ export default function AsoList({ onEdit }: { onEdit?: (id: string) => void }) {
           </Select>
         </div>
 
+        <div className="space-y-3 lg:hidden" data-testid="aso-cards">
+          {isLoading && <p className="py-8 text-center text-sm text-muted-foreground">Carregando ASOs…</p>}
+          {!isLoading && rows.length === 0 && (
+            <p className="py-8 text-center text-sm text-muted-foreground">Nenhum ASO encontrado.</p>
+          )}
+          {rows.map((a: any) => {
+            const sv = statusValidade(a.data_vencimento);
+            return (
+              <Card key={a.id} className={a.status === "cancelado" ? "opacity-50" : ""}>
+                <CardContent className="space-y-3 p-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="font-mono text-sm font-semibold">{a.numero_aso || "—"}</p>
+                      <p className="truncate font-medium">{a.funcionarios?.nome || "—"}</p>
+                      <p className="text-xs text-muted-foreground tabular-nums">{a.funcionarios?.cpf}</p>
+                      <p className="text-sm text-muted-foreground">{a.empresa_config?.nome}</p>
+                    </div>
+                    {a.status === "cancelado"
+                      ? <Badge variant="outline">Cancelado</Badge>
+                      : <Badge className={sv.cls + " border-0"}>{sv.label}</Badge>}
+                  </div>
+                  <dl className="grid grid-cols-2 gap-2 text-sm">
+                    <div><dt className="text-xs text-muted-foreground">Tipo</dt><dd>{TIPO[a.tipo_exame] || a.tipo_exame}</dd></div>
+                    <div><dt className="text-xs text-muted-foreground">Aptidão</dt><dd>{aptidaoBadge(a.status_aptidao)}</dd></div>
+                    <div><dt className="text-xs text-muted-foreground">Emissão</dt><dd>{a.data_emissao ? format(parseISO(a.data_emissao), "dd/MM/yyyy") : "—"}</dd></div>
+                    <div><dt className="text-xs text-muted-foreground">Vencimento</dt><dd>{a.data_vencimento ? format(parseISO(a.data_vencimento), "dd/MM/yyyy") : "—"}</dd></div>
+                  </dl>
+                  <DocumentoEvidencia
+                    empresaId={a.empresa_id}
+                    colaboradorId={a.funcionario_id}
+                    tipoDocumentoId={tipoDocumentoAso || null}
+                    versaoDoRegistro
+                    rotuloVersao={rotuloDoAso}
+                    dataValidade={a.data_vencimento}
+                    registroId={a.id}
+                    origemTabela="asos"
+                    origemId={a.id}
+                    userId={user?.id}
+                    podeEditar={canEdit}
+                    semTipoTexto="Arquivo Digital indisponível"
+                    semTipoTitulo="O tipo de documento do ASO ainda não foi configurado neste banco."
+                  />
+                  <div className="flex flex-wrap gap-2">
+                    <Button type="button" variant="outline" className="h-11 min-h-11" onClick={() => gerarPdf(a.id)}>
+                      <FileDown className="mr-2 h-4 w-4" /> Gerar PDF
+                    </Button>
+                    {canEdit && (
+                      <Button type="button" variant="outline" className="h-11 min-h-11" onClick={() => onEdit?.(a.id)}>
+                        <Pencil className="mr-2 h-4 w-4" /> Editar
+                      </Button>
+                    )}
+                    {canDelete && (
+                      <Button type="button" variant="outline" className="h-11 min-h-11 text-destructive" onClick={() => remove(a.id)}>
+                        <Trash2 className="mr-2 h-4 w-4" /> Cancelar
+                      </Button>
+                    )}
+                  </div>
+                </CardContent>
+              </Card>
+            );
+          })}
+        </div>
+
+        <div className="hidden lg:block">
         <DataTable>
           <Table>
             <TableHeader>
@@ -359,6 +423,7 @@ export default function AsoList({ onEdit }: { onEdit?: (id: string) => void }) {
             </TableBody>
           </Table>
         </DataTable>
+        </div>
       </CardContent>
       </Card>
     </div>
