@@ -222,6 +222,34 @@ describe("ficha de EPI — histórico importado do sistema anterior", () => {
     expect(t).toContain(impressa);
   });
 
+  it("duas ciências da mesma coleta avisam o lote, mantêm a data original e o código, e não viram assinatura do sistema anterior", () => {
+    const coleta = "2026-12-21T18:04:05.000Z";
+    const codigoA = "aa".repeat(20);
+    const codigoB = "bb".repeat(20);
+    const linha = (id: string, data: string, epi: string) => ({
+      id, data, created_at: `${data}T15:00:00.000Z`,
+      quantidade: 1, epi_nome: epi, epi_ca: "12345", epi_descricao: null,
+      epi_validade: null, observacao: null, tipo: "entrega", status: "ativo",
+      data_devolucao: null, assinatura_colaborador: "arquivo:assinaturas-entregas/e1/complementar-x.jpg",
+      importada: true, assinatura_fonte: "complementar", assinado_em: coleta,
+    });
+    const doc = gerarFichaEPI({
+      empresa: { nome: "EMPRESA", cnpj: null, endereco: null, logo_url: null },
+      funcionario: { nome: "FULANO", cargo: null, setor: null, cpf: null, matricula: null, data_admissao: null },
+      entregas: [linha("a", "2022-05-03", "LUVA"), linha("b", "2022-06-01", "BOTA")],
+      fotosBase64: new Map(),
+      codigosAssinatura: [codigoA, codigoB],
+    });
+    const t = trechosDoPdf(new Uint8Array(doc.output("arraybuffer")));
+    expect(t).toContain("03/05/2022");
+    expect(t).toContain("01/06/2022");
+    expect(t).toContain(codigoA);
+    expect(t).toContain(codigoB);
+    expect(t.filter((s) => s === "Ciência complementar em lote").length).toBe(2);
+    expect(t).not.toContain("ASSINADO NO SISTEMA ANTERIOR");
+    expect(t).not.toContain("SEM ASSINATURA");
+  });
+
   it("linha ainda sem assinatura continua no aviso e na contagem; a regularizada sai da contagem", () => {
     const doc = gerarFichaEPI({
       empresa: { nome: "EMPRESA", cnpj: null, endereco: null, logo_url: null },

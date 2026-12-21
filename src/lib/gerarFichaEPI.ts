@@ -539,10 +539,14 @@ export function gerarFichaEPI(data: FichaData) {
       if (entrega.assinatura_fonte === "complementar") {
         // A data da coluna Entrega continua sendo a original. O texto diz
         // que a ciência foi dada agora, neste sistema, na hora da coleta.
+        // Várias linhas com a mesma hora de coleta saíram do mesmo ato.
+        const emLote = !!entrega.assinado_em && data.entregas.filter((outra) =>
+          outra.assinatura_fonte === "complementar" && outra.assinado_em === entrega.assinado_em,
+        ).length > 1;
         doc.setFontSize(4.5);
         doc.setFont("helvetica", "normal");
         doc.setTextColor(0, 80, 0);
-        doc.text("Ciência dada no SafetySoluções", sigX + sigW / 2, y + 10.6, { align: "center" });
+        doc.text(emLote ? "Ciência complementar em lote" : "Ciência dada no SafetySoluções", sigX + sigW / 2, y + 10.6, { align: "center" });
         doc.setTextColor(0);
       }
     } else if (pendenteDeAssinatura(entrega)) {
