@@ -40,6 +40,8 @@ interface EntregaItem {
   importada?: boolean;
   /** Quando foi assinada lá (se diferente do registro da entrega). */
   assinado_em?: string | null;
+  /** 'complementar' quando a ciência foi colhida agora no SafetySoluções. */
+  assinatura_fonte?: string | null;
 }
 
 interface FichaData {
@@ -529,10 +531,19 @@ export function gerarFichaEPI(data: FichaData) {
            */
           const imagem = data.assinaturasDeitadas?.[idx] || entrega.assinatura_colaborador;
           const props = doc.getImageProperties(imagem);
-          const caixaW = sigW - 4, caixaH = ROW_H * 0.55;
+          const caixaW = sigW - 4, caixaH = entrega.assinatura_fonte === "complementar" ? ROW_H * 0.42 : ROW_H * 0.55;
           const e = encaixar(props.width, props.height, caixaW, caixaH);
           doc.addImage(imagem, props.fileType, sigX + 2 + e.dx, y + 1 + e.dy, e.w, e.h);
         } catch (e) { /* ignore */ }
+      }
+      if (entrega.assinatura_fonte === "complementar") {
+        // A data da coluna Entrega continua sendo a original. O texto diz
+        // que a ciência foi dada agora, neste sistema, na hora da coleta.
+        doc.setFontSize(4.5);
+        doc.setFont("helvetica", "normal");
+        doc.setTextColor(0, 80, 0);
+        doc.text("Ciência dada no SafetySoluções", sigX + sigW / 2, y + 10.6, { align: "center" });
+        doc.setTextColor(0);
       }
     } else if (pendenteDeAssinatura(entrega)) {
       // Sem isto a linha saía como caixa vazia com uma data embaixo — que

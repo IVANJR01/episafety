@@ -193,6 +193,63 @@ describe("ficha de EPI — histórico importado do sistema anterior", () => {
     expect(t).toContain("ASSINADO NO SISTEMA ANTERIOR");
     expect(t).not.toContain("PENDENTE");
   });
+
+  it("ciência complementar imprime o código novo, a hora da coleta e a procedência deste sistema", () => {
+    const codigo = "cd".repeat(20);
+    const coleta = "2026-12-21T18:04:05.000Z";
+    const doc = gerarFichaEPI({
+      empresa: { nome: "EMPRESA", cnpj: null, endereco: null, logo_url: null },
+      funcionario: { nome: "FULANO", cargo: null, setor: null, cpf: null, matricula: null, data_admissao: null },
+      entregas: [{
+        id: "imp", data: "2022-05-03", created_at: "2022-05-03T15:00:00.000Z",
+        quantidade: 1, epi_nome: "LUVA", epi_ca: "12345", epi_descricao: null,
+        epi_validade: null, observacao: null, tipo: "entrega", status: "ativo",
+        data_devolucao: null, assinatura_colaborador: "arquivo:assinaturas-entregas/e1/complementar-x.jpg",
+        importada: true, assinatura_fonte: "complementar", assinado_em: coleta,
+      }],
+      fotosBase64: new Map(),
+      codigosAssinatura: [codigo],
+    });
+    const t = trechosDoPdf(new Uint8Array(doc.output("arraybuffer")));
+    expect(t).toContain("03/05/2022");
+    expect(t).toContain(codigo);
+    expect(t.some((s) => s.includes("SafetySolu"))).toBe(true);
+    expect(t).not.toContain("ASSINADO NO SISTEMA ANTERIOR");
+    expect(t).not.toContain("SEM ASSINATURA");
+    const hora = new Date(coleta);
+    const p = (n: number) => String(n).padStart(2, "0");
+    const impressa = `${p(hora.getDate())}/${p(hora.getMonth() + 1)}/${hora.getFullYear()} ${p(hora.getHours())}:${p(hora.getMinutes())}:${p(hora.getSeconds())}`;
+    expect(t).toContain(impressa);
+  });
+
+  it("linha ainda sem assinatura continua no aviso e na contagem; a regularizada sai da contagem", () => {
+    const doc = gerarFichaEPI({
+      empresa: { nome: "EMPRESA", cnpj: null, endereco: null, logo_url: null },
+      funcionario: { nome: "FULANO", cargo: null, setor: null, cpf: null, matricula: null, data_admissao: null },
+      entregas: [
+        {
+          id: "sem", data: "2022-05-03", created_at: "2022-05-03T15:00:00.000Z",
+          quantidade: 1, epi_nome: "LUVA", epi_ca: "12345", epi_descricao: null,
+          epi_validade: null, observacao: null, tipo: "entrega", status: "ativo",
+          data_devolucao: null, assinatura_colaborador: null, importada: true,
+        },
+        {
+          id: "ok", data: "2022-06-01", created_at: "2022-06-01T15:00:00.000Z",
+          quantidade: 1, epi_nome: "BOTA", epi_ca: "999", epi_descricao: null,
+          epi_validade: null, observacao: null, tipo: "entrega", status: "ativo",
+          data_devolucao: null, assinatura_colaborador: "arquivo:assinaturas-entregas/e1/complementar-x.jpg",
+          importada: true, assinatura_fonte: "complementar", assinado_em: "2026-12-21T18:04:05.000Z",
+        },
+      ],
+      fotosBase64: new Map(),
+      codigosAssinatura: [null, "cd".repeat(20)],
+    });
+    const t = trechosDoPdf(new Uint8Array(doc.output("arraybuffer")));
+    expect(t).toContain("SEM ASSINATURA");
+    expect(t).toContain("no sistema anterior");
+    expect(t).toContain("ATENÇÃO: 1 entrega desta ficha está SEM ASSINATURA.");
+    expect(t).not.toContain("ATENÇÃO: 2 entregas desta ficha estão SEM ASSINATURA.");
+  });
 });
 
 describe("ficha de EPI — numeração das páginas", () => {

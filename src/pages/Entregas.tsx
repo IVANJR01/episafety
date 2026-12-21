@@ -5,11 +5,13 @@ import { linhasDaFicha } from "@/lib/fichaEpiLinhas";
  * pode não estar no aparelho.
  */
 import { calcularCodigosDaFicha } from "@/lib/codigoAssinatura";
+import { codigoImpressoDaLinha } from "@/lib/assinaturaComplementar";
 import { assinaturaDeitadaDataUrl } from "@/lib/assinaturaDeitada";
 import { COLUNAS_DA_LISTA_DE_ENTREGAS, completarImagens } from "@/lib/entregasLeves";
 import { assinaturaDiretoDaOrigem, assinaturaEmArquivo, dataUrlDaAssinatura } from "@/lib/assinaturasImportadas";
 import ImportarHistoricoEpiDialog from "@/components/entregas/ImportarHistoricoEpiDialog";
 import ImportarFichasAssinadasDialog from "@/components/entregas/ImportarFichasAssinadasDialog";
+import AssinarHistoricoDialog from "@/components/entregas/AssinarHistoricoDialog";
 import { useState, useRef, useMemo, useCallback, useEffect } from "react";
 import { episParaEscolher, mostrarLocalDeBaixa, rotuloSalvarEntrega } from "@/lib/entregaSimples";
 import { useFormDraft } from "@/hooks/useFormDraft";
@@ -200,6 +202,7 @@ export default function Entregas() {
   const { user, empresaId, contratoId, isSuperAdmin, isPrincipal } = useAuth();
   const [historicoAberto, setHistoricoAberto] = useState(false);
   const [fichasPdfAberto, setFichasPdfAberto] = useState(false);
+  const [assinarHistoricoAberto, setAssinarHistoricoAberto] = useState(false);
 
 
   const offlinePendingIds = useMemo(() => {
@@ -1409,10 +1412,15 @@ export default function Entregas() {
      */
     let historico: any[] = [];
     if (isOnline()) {
-      const { data: imp } = await (supabase.from as any)("entregas_importadas")
-        .select("id, data_entrega, quantidade, tipo, epi_id, epi_nome, ca, validade_ca, data_devolucao, assinatura, assinatura_origem_url, assinado_em_origem")
+      const colunasBase = "id, data_entrega, quantidade, tipo, epi_id, epi_nome, ca, validade_ca, data_devolucao, assinatura, assinatura_origem_url, assinado_em_origem";
+      const consulta = (colunas: string) => (supabase.from as any)("entregas_importadas")
+        .select(colunas)
         .eq("funcionario_id", fichaFuncId).is("excluido_em", null)
         .order("data_entrega", { ascending: true });
+      // As colunas da ciência complementar só existem depois da migration.
+      // Sem elas, a ficha continua saindo com o histórico como hoje.
+      let { data: imp, error: erroImp } = await consulta(`${colunasBase}, assinatura_fonte, assinado_em_complementar, assinatura_codigo`);
+      if (erroImp) ({ data: imp } = await consulta(colunasBase));
       historico = imp || [];
     }
     if (funcEntregas.length === 0 && historico.length === 0) { toast({ title: "Nenhuma entrega encontrada para este funcionário", variant: "destructive" }); return; }
@@ -1489,8 +1497,13 @@ export default function Entregas() {
         foto_reconhecimento: null,
         importada: true,
         assinatura_origem_url: h.assinatura ? null : h.assinatura_origem_url,
-        // Hora em que foi assinado lá (impressa na ficha do sistema anterior).
-        assinado_em: h.assinado_em_origem || null,
+        assinatura_fonte: h.assinatura_fonte || null,
+        assinatura_codigo: h.assinatura_codigo || null,
+        // Ciência complementar: a hora impressa é a da coleta neste sistema.
+        // Assinatura do sistema anterior: a hora de lá, quando houver.
+        assinado_em: h.assinatura_fonte === "complementar"
+          ? (h.assinado_em_complementar || null)
+          : (h.assinado_em_origem || null),
       } as any);
     }
     entregasData.sort((a: any, b: any) => String(a.created_at).localeCompare(String(b.created_at)));
@@ -1505,9 +1518,9 @@ export default function Entregas() {
     // Códigos de verificação das assinaturas. Calculados aqui porque usam
     // `crypto.subtle`, que é assíncrono, e montar o PDF é síncrono.
     const codigosAssinatura = (await calcularCodigosDaFicha(entregasData)).map((c, i) =>
-      // Assinatura colhida no sistema anterior: o código de conferência é
-      // deste sistema e não valeria para ela — a ficha diz a procedência.
-      (entregasData[i] as any).importada && entregasData[i].assinatura_colaborador ? "ASSINADO NO SISTEMA ANTERIOR" : c);
+      // Ciência complementar imprime o código gravado na coleta.
+      // Assinatura colhida no sistema anterior: a ficha diz a procedência.
+      codigoImpressoDaLinha(entregasData[i] as any, c));
 
     // Assinaturas recortadas e deitadas para o papel — depois dos códigos,
     // que valem sobre a imagem como foi gravada.
@@ -1694,6 +1707,11 @@ export default function Entregas() {
             {podeFicha && (
               <Button variant="outline" onClick={() => openFicha()} className="text-xs sm:text-sm">
                 <FileText className="w-4 h-4 mr-1 sm:mr-2" />Ficha
+              </Button>
+            )}
+            {canEdit && (
+              <Button variant="outline" onClick={() => setAssinarHistoricoAberto(true)} className="text-xs sm:text-sm" title="Colher ciência das entregas do histórico que vieram sem assinatura">
+                <PenLine className="w-4 h-4 mr-1 sm:mr-2" />Assinar histórico
               </Button>
             )}
             {(isSuperAdmin || isPrincipal) && (
@@ -2742,6 +2760,9 @@ export default function Entregas() {
       </Dialog>
       <ImportarHistoricoEpiDialog open={historicoAberto} onOpenChange={setHistoricoAberto} empresaId={empresaId} />
       <ImportarFichasAssinadasDialog open={fichasPdfAberto} onOpenChange={setFichasPdfAberto} empresaId={empresaId} />
+      {canEdit && (
+        <AssinarHistoricoDialog open={assinarHistoricoAberto} onOpenChange={setAssinarHistoricoAberto} empresaId={empresaId} />
+      )}
     </div>
   );
 }
