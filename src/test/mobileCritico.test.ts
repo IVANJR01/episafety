@@ -10,9 +10,9 @@ describe("mobile crítico", () => {
     expect(entregas).toContain('placeholder="Buscar por CPF, matrícula ou nome..."');
     expect(entregas).not.toMatch(/pl-9 text-sm/);
     const input = ler("components/ui/input.tsx");
-    expect(input).toContain("max-md:text-base");
-    expect(ler("components/ui/textarea.tsx")).toContain("max-md:text-base");
-    expect(ler("components/ui/select.tsx")).toContain("max-md:text-base");
+    expect(input).toContain("max-lg:text-base");
+    expect(ler("components/ui/textarea.tsx")).toContain("max-lg:text-base");
+    expect(ler("components/ui/select.tsx")).toContain("max-lg:text-base");
   });
 
   it("os alvos de toque pedidos ficam em 44px", () => {

@@ -123,6 +123,27 @@ async function tratar(url: string, nomeSugerido?: string) {
 
 const interceptavel = (href: string) => href.startsWith("blob:") || href.startsWith("data:");
 
+/**
+ * Abre um PDF. No celular usa o cartão de compartilhar/baixar, porque
+ * window.open depois de um await é bloqueado. No computador mantém a aba nova,
+ * para a impressão continuar igual.
+ */
+export function abrirPdf(url: string, nome?: string): Window | null {
+  if (ehCelular()) {
+    void (async () => {
+      try {
+        const blob = await obterBlob(url);
+        mostrarCartao(blob, (nome && nome.trim()) || EXT_POR_MIME[blob.type] || "documento.pdf");
+      } catch {
+        window.location.href = url;
+      }
+    })();
+    return null;
+  }
+  // Sem noopener: a impressão do ASO precisa da janela devolvida.
+  return window.open(url, "_blank");
+}
+
 export function instalarDownloadMobile() {
   if (typeof window === "undefined" || !ehCelular()) return;
   if ((window as unknown as { __dlMobile?: boolean }).__dlMobile) return;

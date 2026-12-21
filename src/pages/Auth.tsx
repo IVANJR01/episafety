@@ -91,7 +91,7 @@ export default function Auth() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-background p-4">
+    <div className="min-h-screen flex items-center justify-center bg-background p-4 pb-36">
       <Card className="w-full max-w-md">
         <CardHeader className="text-center space-y-4">
           <img alt="SafetySoluções" className="mx-auto w-32 h-32 object-contain" src="/marca/logo-256.webp" />

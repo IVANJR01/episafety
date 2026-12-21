@@ -371,9 +371,9 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
             <button onClick={() => setMobileOpen(true)} className="inline-flex h-11 w-11 items-center justify-center -ml-2" aria-label="Abrir menu">
               <Menu className="w-5 h-5" />
             </button>
-            <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2">
               <img alt="SafetySoluções" className="w-8 h-8 object-contain" src="/marca/logo-256.webp" onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }} />
-              <div className="flex flex-col">
+              <div className="hidden flex-col min-[430px]:flex">
                 <span className="font-bold text-xs leading-none">SafetySoluções</span>
                 <span className="text-[10px] text-muted-foreground">Multiempresa</span>
               </div>
@@ -388,7 +388,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
               <select
                 value={empresaId || ""}
                 onChange={(e) => setActiveEmpresaId(e.target.value)}
-                className="text-[10px] bg-muted border-none rounded-md px-1.5 py-1 focus:ring-1 focus:ring-primary max-w-[100px] truncate"
+                className="h-11 min-h-11 min-w-[7.5rem] max-w-[42vw] truncate rounded-md border-0 bg-muted px-2 text-base focus:ring-1 focus:ring-primary"
               >
                 {empresasSwitcherIds.map(id => (
                   <option key={id} value={id}>

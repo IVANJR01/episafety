@@ -271,7 +271,7 @@ export default function PgrDashboard() {
 
       <Card>
         <CardHeader className="pb-2"><CardTitle className="text-base">Filtros</CardTitle></CardHeader>
-        <CardContent className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <CardContent className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-4">
           <div>
             <Label className="text-xs">Status PGR</Label>
             <Select value={fStatus} onValueChange={setFStatus}>
@@ -346,14 +346,14 @@ export default function PgrDashboard() {
       </Card>
 
       {/* KPIs PGR */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-2">
         <Kpi icon={FileText} label="Total de PGRs" value={total} tone="info" />
         <Kpi icon={ShieldCheck} label="Vigentes" value={vigentes} tone="ok" />
         <Kpi icon={Activity} label="Em revisão" value={emRevisao} tone="warn" />
         <Kpi icon={AlertTriangle} label="Vigentes vencidos" value={vencidos} tone={vencidos > 0 ? "fail" : "ok"} />
       </div>
 
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-2">
+      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-2">
         {CLASSES_ORDENADAS.map((c) => (
           <Card key={c} className="border">
             <CardContent className="p-3">
@@ -367,7 +367,7 @@ export default function PgrDashboard() {
         ))}
       </div>
 
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-2">
+      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-2">
         <Kpi icon={ListChecks} label="Total ações" value={acoesFilt.length} tone="info" />
         <Kpi icon={Activity} label="Pendentes" value={acoesPend} tone="warn" />
         <Kpi icon={Activity} label="Em andamento" value={acoesAnd} tone="info" />
@@ -375,7 +375,7 @@ export default function PgrDashboard() {
         <Kpi icon={ListChecks} label="Concluídas" value={acoesConcluidas} tone="ok" detail={`${pctConclusao}% conclusão`} />
       </div>
 
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-2">
         <Kpi icon={FileText} label="PDF desatualizado" value={pdfDesatualizados} tone={pdfDesatualizados > 0 ? "warn" : "ok"} />
         <Kpi icon={PenLine} label="Sem assinatura visual" value={semAssinatura} tone={semAssinatura > 0 ? "warn" : "ok"} />
         <Kpi icon={Send} label="Prontos para publicação" value={prontosPub} tone={prontosPub > 0 ? "ok" : "info"} />

@@ -22,6 +22,7 @@ import { Eye, FileDown, Printer, Search, LogOut, FileText, X, FilePlus2, AlertTr
 import { toast } from "sonner";
 import { differenceInDays, parseISO, format, addYears, addDays } from "date-fns";
 import { gerarPdfAso, gerarPdfAsoBlob } from "@/lib/asoPdf";
+import { abrirPdf } from "@/lib/downloadMobile";
 import { validadeDoAso, type TipoExameAso } from "@/lib/validadeAso";
 import { temRiscoIdentificado } from "@/lib/examesDoGes";
 import { loadMatrizDoGes, GRUPOS_RISCO } from "@/lib/asoFromGhe";
@@ -387,7 +388,7 @@ export default function PortalRH() {
       if (alsoPrint) {
         const blob = await gerarPdfAsoBlob(asoId);
         const url = URL.createObjectURL(blob);
-        const w = window.open(url);
+        const w = abrirPdf(url, "aso.pdf");
         if (w) setTimeout(() => { try { w.print(); } catch {} }, 800);
       } else {
         await gerarPdfAso(asoId);
@@ -467,7 +468,7 @@ export default function PortalRH() {
     try {
       const blob = await gerarPdfAsoBlob(a.id);
       const url = URL.createObjectURL(blob);
-      const w = window.open(url);
+      const w = abrirPdf(url, buildFilename(a));
       if (w) setTimeout(() => { try { w.print(); } catch {} }, 800);
       await logAcao({ empresa_id: a.empresa_id, aso_id: a.id, funcionario_id: a.funcionario_id, usuario_id: user?.id, acao: "imprimiu_aso" });
     } catch (e: any) { toast.error("Erro: " + e.message); }
@@ -602,7 +603,7 @@ export default function PortalRH() {
                         </SelectContent>
                       </Select>
                     </div>
-                    <div className="grid grid-cols-2 gap-2">
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                       <div>
                         <Label>Data de emissão *</Label>
                         <Input type="date" value={dataEmissao} onChange={(e) => setDataEmissao(e.target.value)} />

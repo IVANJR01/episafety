@@ -156,7 +156,7 @@ export function ExtintorCadastrosApoioDialog({
                     <Button
                       variant="ghost"
                       size="sm"
-                      className="h-8 w-8 p-0 text-muted-foreground hover:text-red-600 shrink-0"
+                      className="h-11 w-11 p-0 text-muted-foreground hover:text-red-600 shrink-0 lg:h-8 lg:w-8"
                       onClick={() => handleExcluir("SETOR", s)}
                       title="Excluir setor"
                     >
@@ -205,7 +205,7 @@ export function ExtintorCadastrosApoioDialog({
                     <Button
                       variant="ghost"
                       size="sm"
-                      className="h-8 w-8 p-0 text-muted-foreground hover:text-red-600 shrink-0"
+                      className="h-11 w-11 p-0 text-muted-foreground hover:text-red-600 shrink-0 lg:h-8 lg:w-8"
                       onClick={() => handleExcluir("LOCAL", l)}
                       title="Excluir local"
                     >
@@ -254,7 +254,7 @@ export function ExtintorCadastrosApoioDialog({
                     <Button
                       variant="ghost"
                       size="sm"
-                      className="h-8 w-8 p-0 text-muted-foreground hover:text-red-600 shrink-0"
+                      className="h-11 w-11 p-0 text-muted-foreground hover:text-red-600 shrink-0 lg:h-8 lg:w-8"
                       onClick={() => handleExcluir("FABRICANTE", f)}
                       title="Excluir fabricante"
                     >
