@@ -1,10 +1,11 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useCallback } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { Menu, LogOut, Building2, ChevronDown, Crown, X, Download, RefreshCw, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
-import { canAccessModule } from "@/lib/permissions";
+import { podeAcessarMenu } from "@/lib/acessoMenu";
+import { BuscaGlobal } from "@/components/busca/BuscaGlobal";
 import { versaoParaMostrar } from "@/lib/verificarAtualizacao";
 import { forceAppUpdate } from "@/lib/appUpdate";
 import SuporteButton from "@/components/SuporteButton";
@@ -39,7 +40,7 @@ function lerRecolhido(): boolean {
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   const location = useLocation();
   const [mobileOpen, setMobileOpen] = useState(false);
-  const { signOut, user, modulosPermitidos, isSuperAdmin, isPrincipal, empresaId, empresasIds, setActiveEmpresaId } = useAuth();
+  const { signOut, user, modulosPermitidos, isSuperAdmin, isPrincipal, empresaId, empresasIds, empresaScopeIds, setActiveEmpresaId } = useAuth();
   const [installPrompt, setInstallPrompt] = useState<any>(null);
   const [showInstallButton, setShowInstallButton] = useState(false);
   const [faturasAlerta, setFaturasAlerta] = useState(0);
@@ -105,21 +106,34 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   }, [isSuperAdmin, isPrincipal]);
   */
 
-  const canAccess = (moduleKey: string) => {
-    if (isSuperAdmin || isPrincipal) return true;
-    // Portal RH: aceita chave nova `portal_rh`, legado `rh`, ou compat por `aso`.
-    if (moduleKey === "portal_rh") {
-      return canAccessModule(modulosPermitidos, "portal_rh")
-        || canAccessModule(modulosPermitidos, "rh")
-        || canAccessModule(modulosPermitidos, "aso");
-    }
-    // Extintores: aceita permissão direta ou herda de inspeções
-    if (moduleKey === "extintores") {
-      return canAccessModule(modulosPermitidos, "extintores")
-        || canAccessModule(modulosPermitidos, "inspecoes_se");
-    }
-    return canAccessModule(modulosPermitidos, moduleKey);
-  };
+  const canAccess = useCallback(
+    (moduleKey: string) => podeAcessarMenu(moduleKey, { isSuperAdmin, isPrincipal, modulosPermitidos }),
+    [isSuperAdmin, isPrincipal, modulosPermitidos],
+  );
+
+  const empresasDaBusca = useMemo(
+    () => empresasSwitcherIds.map((id) => ({ id, nome: empresasInfo[id]?.nome || id })),
+    [empresasSwitcherIds, empresasInfo],
+  );
+  const [cabecalhoEstreito, setCabecalhoEstreito] = useState(() => window.innerWidth < 1024);
+  useEffect(() => {
+    const mql = window.matchMedia("(max-width: 1023px)");
+    const atualizar = () => setCabecalhoEstreito(window.innerWidth < 1024);
+    mql.addEventListener("change", atualizar);
+    atualizar();
+    return () => mql.removeEventListener("change", atualizar);
+  }, []);
+  const buscaGlobal = (
+    <BuscaGlobal
+      canAccess={canAccess}
+      empresaId={empresaId}
+      empresaScopeIds={empresaScopeIds}
+      isSuperAdmin={isSuperAdmin}
+      empresas={empresasDaBusca}
+      empresaAtivaNome={empresasInfo[empresaId || ""]?.nome || ""}
+      onTrocarEmpresa={setActiveEmpresaId}
+    />
+  );
 
   // Só o que a pessoa pode abrir; módulo sem item visível some inteiro.
   const filtrar = (m: ModuloMenu): ModuloMenu => ({ ...m, itens: m.itens.filter((i) => canAccess(i.moduleKey)) });
@@ -366,6 +380,9 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
             </div>
           </div>
           
+          <div className="flex min-w-0 flex-1 items-center justify-end gap-2 px-2">
+            {cabecalhoEstreito ? buscaGlobal : null}
+          </div>
           <div className="flex items-center gap-1">
             {showEmpresaSwitcher && (
               <select
@@ -388,9 +405,13 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         </header>
         </>
       )}
-      pageHeader={ativo && moduloAtivo ? (
-        <CabecalhoPagina modulo={moduloAtivo.label} titulo={ativo.label} />
-      ) : null}
+      pageHeader={(
+        <CabecalhoPagina
+          modulo={moduloAtivo?.label}
+          titulo={ativo?.label}
+          actions={cabecalhoEstreito ? null : buscaGlobal}
+        />
+      )}
       bottomNav={(
       <nav className="fixed bottom-0 left-0 right-0 z-50 bg-background/95 backdrop-blur-sm border-t border-border lg:hidden pb-[env(safe-area-inset-bottom,0px)]">
         <div className="flex items-stretch justify-around">
