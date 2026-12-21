@@ -32,6 +32,50 @@ function formatarNumeroAsoParaPdf(n?: string | null): string {
  * é onde a regra já foi aplicada. Recalcular aqui faria o papel divergir
  * do registro — e é o papel que vai à fiscalização.
  */
+/** Data de emissão gravada, no formato do papel. Sem data, o campo fica em branco. */
+export function dataEmissaoParaPdf(data?: string | null): string {
+  const m = String(data || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return "______/______/______";
+  return `${m[3]}/${m[2]}/${m[1]}`;
+}
+
+/**
+ * Conclusão que o PDF marca.
+ *
+ * O Portal RH grava `status_aptidao` e deixa os quadrinhos `apto_*` falsos.
+ * A lista mostra esse status. Sem quadrinho marcado, o papel usa o status
+ * gravado, para não sair diferente do registro.
+ */
+export function conclusaoParaPdf(aso: any): {
+  aptoCargo: boolean;
+  inaptoCargo: boolean;
+  aptoRestricao: boolean;
+  aptoNr35: boolean;
+  inaptoNr35: boolean;
+  nr35NaoAplica: boolean;
+} {
+  const marcada = !!(aso.apto_cargo || aso.inapto_cargo || aso.apto_restricao || aso.apto_nr35 || aso.inapto_nr35 || aso.nr35_nao_aplica);
+  if (aso.preencher_conclusao_automaticamente || marcada) {
+    return {
+      aptoCargo: !!aso.apto_cargo,
+      inaptoCargo: !!aso.inapto_cargo,
+      aptoRestricao: !!aso.apto_restricao,
+      aptoNr35: !!aso.apto_nr35,
+      inaptoNr35: !!aso.inapto_nr35,
+      nr35NaoAplica: !!aso.nr35_nao_aplica,
+    };
+  }
+  const status = String(aso.status_aptidao || "").toLowerCase();
+  return {
+    aptoCargo: status === "apto",
+    inaptoCargo: status === "inapto",
+    aptoRestricao: status === "apto_restricao",
+    aptoNr35: false,
+    inaptoNr35: false,
+    nr35NaoAplica: false,
+  };
+}
+
 export function inferValidadeTipo(aso: any): string | null {
   const tipo = String(aso.tipo_exame || "").toLowerCase();
   if (tipo === "demissional") return null;   // não vence
@@ -69,7 +113,8 @@ async function buildPdf(asoId: string): Promise<{ doc: jsPDF; numero: string; no
   const tipo = aso.tipo_exame as string;
   const local = (aso.local_emissao && String(aso.local_emissao).trim()) || (aso.empresa_config?.endereco && String(aso.empresa_config.endereco).trim()) || "—";
   const validadeTipo = inferValidadeTipo(aso);
-  const autoConclusao = !!(aso as any).preencher_conclusao_automaticamente;
+  const dataEmissao = dataEmissaoParaPdf(aso.data_emissao);
+  const conclusao = conclusaoParaPdf(aso);
 
   const riscosPorGrupo = (k: string) => {
     const items = riscos.filter((r: any) => r.grupo === k).map((r: any) => (r.descricao || "").trim()).filter(Boolean);
@@ -198,8 +243,7 @@ async function buildPdf(asoId: string): Promise<{ doc: jsPDF; numero: string; no
   });
   startY = (doc as any).lastAutoTable.finalY;
 
-  // Conclusão
-  const aC = autoConclusao;
+  // Conclusão — imprime o que já está no registro
   autoTable(doc, {
     ...tableOpts,
     startY,
@@ -207,16 +251,16 @@ async function buildPdf(asoId: string): Promise<{ doc: jsPDF; numero: string; no
     body: [[
       {
         content:
-          `${aC ? chk(!!aso.apto_cargo) : "( )"} APTO para as atividades do cargo\n` +
-          `${aC ? chk(!!aso.apto_nr35) : "( )"} APTO para trabalho em altura (NR-35)\n` +
-          `${aC ? chk(!!aso.apto_restricao) : "( )"} APTO para as atividades do cargo com restrições`,
+          `${chk(conclusao.aptoCargo)} APTO para as atividades do cargo\n` +
+          `${chk(conclusao.aptoNr35)} APTO para trabalho em altura (NR-35)\n` +
+          `${chk(conclusao.aptoRestricao)} APTO para as atividades do cargo com restrições`,
         styles: { cellWidth: innerW / 2 },
       },
       {
         content:
-          `${aC ? chk(!!aso.inapto_cargo) : "( )"} INAPTO para as atividades do cargo\n` +
-          `${aC ? chk(!!aso.inapto_nr35) : "( )"} INAPTO para trabalho em altura (NR-35)\n` +
-          `${aC ? chk(!!aso.nr35_nao_aplica) : "( )"} Não se aplica (NR-35)`,
+          `${chk(conclusao.inaptoCargo)} INAPTO para as atividades do cargo\n` +
+          `${chk(conclusao.inaptoNr35)} INAPTO para trabalho em altura (NR-35)\n` +
+          `${chk(conclusao.nr35NaoAplica)} Não se aplica (NR-35)`,
       },
     ]],
   });
@@ -264,7 +308,7 @@ async function buildPdf(asoId: string): Promise<{ doc: jsPDF; numero: string; no
     startY,
     head: [[{ content: "LOCAL E DATA", styles: { halign: "left", fontStyle: "bold", fillColor: [230, 230, 230] } }]],
     body: [[{
-      content: `Local: ${local}                              ______/______/______`,
+      content: `Local: ${local}                              ${dataEmissao}`,
       styles: { minCellHeight: 10 },
     }]],
   });

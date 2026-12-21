@@ -161,9 +161,11 @@
 .data-table thead {
   position: sticky;
   top: 0;
-  z-index: 15;
+  /* Acima das células fixas do corpo (z-20), para o título não sumir na rolagem. */
+  z-index: 30;
 }
 .data-table thead th {
+  z-index: 31;
   background: hsl(var(--muted));
 }
 .data-table tbody tr:hover td.sticky {

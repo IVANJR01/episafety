@@ -866,7 +866,7 @@ export default function PortalRH() {
 
       {/* Preview Modal */}
       {previewBlob && (
-        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4" onClick={() => { URL.revokeObjectURL(previewBlob.url); setPreviewBlob(null); }}>
+        <div className="fixed inset-0 z-[70] bg-black/70 flex items-center justify-center p-4" onClick={() => { URL.revokeObjectURL(previewBlob.url); setPreviewBlob(null); }}>
           <div className="bg-card rounded-lg w-full max-w-4xl h-[90vh] flex flex-col" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between p-3 border-b">
               <div className="font-medium truncate">{previewBlob.nome}</div>

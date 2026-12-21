@@ -57,7 +57,8 @@ export function SplitFormPreview({
             </Button>
           </div>
         </div>
-        <div style={{ fontSize: `${zoom}%` }}>{preview}</div>
+        {/* zoom escala o texto inteiro. font-size em % não mexe em text-sm. */}
+        <div style={{ zoom: zoom / 100 }}>{preview}</div>
       </aside>
     </div>
   );
