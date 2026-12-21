@@ -33,6 +33,7 @@ const DIAS_GUARDADOS = 30;
 const TEMPO_MAX_MS = 110_000;
 const BYTES_MAX_POR_EXECUCAO = 80 * 1024 * 1024;
 const LINHAS_POR_PAGINA = 1000;
+const ARQUIVOS_EM_PARALELO = 12;
 
 const json = (cors: Record<string, string>, corpo: unknown, status = 200) =>
   new Response(JSON.stringify(corpo), { status, headers: { ...cors, "Content-Type": "application/json" } });
@@ -240,17 +241,26 @@ async function copiarArquivos(admin: SupabaseClient, inicio: number) {
   });
   let copiadosAgora = 0, bytes = 0;
   const erros: string[] = [];
-  for (const o of pendentes) {
+  // Cada arquivo é pequeno (assinatura de EPI tem ~15 kB): o tempo vai quase
+  // todo em ida e volta de rede, não em dado. Copiar de ARQUIVOS_EM_PARALELO
+  // em paralelo tira a cópia de ~120 arquivos por execução para milhares.
+  for (let i = 0; i < pendentes.length; i += ARQUIVOS_EM_PARALELO) {
     if (Date.now() - inicio > TEMPO_MAX_MS || bytes > BYTES_MAX_POR_EXECUCAO) break;
-    const baixado = await admin.storage.from(o.pasta).download(o.nome);
-    if (baixado.error || !baixado.data) { erros.push(`${o.pasta}/${o.nome}: ${baixado.error?.message}`); continue; }
-    const conteudo = new Uint8Array(await baixado.data.arrayBuffer());
-    const up = await admin.storage.from(PASTA).upload(`arquivos/${o.pasta}/${o.nome}`, conteudo, {
-      contentType: baixado.data.type || "application/octet-stream", upsert: true,
-    });
-    if (up.error) { erros.push(`${o.pasta}/${o.nome}: ${up.error.message}`); continue; }
-    copiadosAgora++;
-    bytes += conteudo.length;
+    const lote = pendentes.slice(i, i + ARQUIVOS_EM_PARALELO);
+    const feitos = await Promise.all(lote.map(async (o) => {
+      const baixado = await admin.storage.from(o.pasta).download(o.nome);
+      if (baixado.error || !baixado.data) return { erro: `${o.pasta}/${o.nome}: ${baixado.error?.message}`, bytes: 0 };
+      const conteudo = new Uint8Array(await baixado.data.arrayBuffer());
+      const up = await admin.storage.from(PASTA).upload(`arquivos/${o.pasta}/${o.nome}`, conteudo, {
+        contentType: baixado.data.type || "application/octet-stream", upsert: true,
+      });
+      if (up.error) return { erro: `${o.pasta}/${o.nome}: ${up.error.message}`, bytes: 0 };
+      return { erro: null, bytes: conteudo.length };
+    }));
+    for (const f of feitos) {
+      if (f.erro) erros.push(f.erro);
+      else { copiadosAgora++; bytes += f.bytes; }
+    }
   }
   return { copiados: copiadosAgora, pendentes: pendentes.length - copiadosAgora, bytes, erros: erros.slice(0, 20) };
 }
