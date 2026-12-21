@@ -9,6 +9,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { DataTable, colunaAcoes, colunaIdentificacao } from "@/components/ui/data-table";
 import { Badge } from "@/components/ui/badge";
 
 interface Exame {
@@ -95,16 +96,17 @@ export default function PCMSO() {
           {loading ? (
             <div className="flex justify-center py-8"><div className="animate-spin rounded-full h-6 w-6 border-b-2 border-primary" /></div>
           ) : (
+            <DataTable className="rounded-none border-0">
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Funcionário</TableHead>
+                  <TableHead className={colunaIdentificacao}>Funcionário</TableHead>
                   <TableHead>Tipo</TableHead>
                   <TableHead>Data</TableHead>
                   <TableHead>Vencimento</TableHead>
                   <TableHead>Resultado</TableHead>
                   <TableHead>Médico</TableHead>
-                  <TableHead className="w-24"></TableHead>
+                  <TableHead className={`w-24 ${colunaAcoes}`}></TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -112,13 +114,13 @@ export default function PCMSO() {
                   <TableRow><TableCell colSpan={7} className="text-center text-muted-foreground py-8">Nenhum exame cadastrado</TableCell></TableRow>
                 ) : items.map(e => (
                   <TableRow key={e.id}>
-                    <TableCell className="font-medium">{getFuncName(e.funcionario_id)}</TableCell>
+                    <TableCell className={`font-medium ${colunaIdentificacao}`}>{getFuncName(e.funcionario_id)}</TableCell>
                     <TableCell><Badge variant="secondary">{tipoLabels[e.tipo] || e.tipo}</Badge></TableCell>
                     <TableCell className="font-mono text-xs">{e.data}</TableCell>
                     <TableCell className="font-mono text-xs">{e.data_vencimento || "—"}</TableCell>
                     <TableCell><Badge variant={resultadoConfig[e.resultado]?.variant || "outline"}>{resultadoConfig[e.resultado]?.label || e.resultado}</Badge></TableCell>
                     <TableCell>{e.medico || "—"}</TableCell>
-                    <TableCell>
+                    <TableCell className={colunaAcoes}>
                       <div className="flex gap-1 justify-end">
                         <Button size="icon" variant="ghost" onClick={() => openEdit(e)}><Pencil className="w-3.5 h-3.5" /></Button>
                         <Button size="icon" variant="ghost" onClick={() => remove(e.id)}><Trash2 className="w-3.5 h-3.5 text-destructive" /></Button>
@@ -128,6 +130,7 @@ export default function PCMSO() {
                 ))}
               </TableBody>
             </Table>
+            </DataTable>
           )}
         </CardContent>
       </Card>

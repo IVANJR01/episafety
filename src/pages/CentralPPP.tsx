@@ -12,6 +12,7 @@ import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { DataTable, colunaAcoes, colunaIdentificacao } from "@/components/ui/data-table";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
@@ -575,23 +576,24 @@ export default function CentralPPP() {
                   </div>
                 </CardHeader>
                 <CardContent className="p-0">
+                  <DataTable className="rounded-none border-0">
                   <Table>
                     <TableHeader>
                       <TableRow>
-                        <TableHead>Tipo</TableHead>
+                        <TableHead className={colunaIdentificacao}>Tipo</TableHead>
                         <TableHead>Fator de Risco</TableHead>
                         <TableHead className="hidden md:table-cell">Intensidade</TableHead>
                         <TableHead className="hidden md:table-cell">Técnica</TableHead>
                         <TableHead className="hidden sm:table-cell">EPC</TableHead>
                         <TableHead className="hidden sm:table-cell">EPI</TableHead>
                         <TableHead className="hidden sm:table-cell">CA</TableHead>
-                        <TableHead className="w-20"></TableHead>
+                        <TableHead className={`w-20 ${colunaAcoes}`}></TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
                       {items.map((r) => (
                         <TableRow key={r.id}>
-                          <TableCell>
+                          <TableCell className={colunaIdentificacao}>
                             <Badge variant={TIPO_RISCO_COLORS[r.tipo_risco] || "outline"}>
                               {TIPO_RISCO_LABELS[r.tipo_risco] || r.tipo_risco}
                             </Badge>
@@ -602,7 +604,7 @@ export default function CentralPPP() {
                           <TableCell className="hidden sm:table-cell">{r.epc_eficaz ? "✓" : "—"}</TableCell>
                           <TableCell className="hidden sm:table-cell">{r.epi_eficaz ? "✓" : "—"}</TableCell>
                           <TableCell className="hidden sm:table-cell text-xs font-mono">{r.ca_epi || "—"}</TableCell>
-                          <TableCell>
+                          <TableCell className={colunaAcoes}>
                             <div className="flex justify-end">
                               <Button
                                 size="sm"
@@ -620,6 +622,7 @@ export default function CentralPPP() {
                       ))}
                     </TableBody>
                   </Table>
+                  </DataTable>
                 </CardContent>
               </Card>
             ))
@@ -637,15 +640,16 @@ export default function CentralPPP() {
 
           <Card>
             <CardContent className="p-0">
+              <DataTable className="rounded-none border-0">
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Tipo</TableHead>
+                    <TableHead className={colunaIdentificacao}>Tipo</TableHead>
                     <TableHead>Nome</TableHead>
                     <TableHead className="hidden sm:table-cell">CPF</TableHead>
                     <TableHead className="hidden sm:table-cell">Reg. Conselho</TableHead>
                     <TableHead className="hidden md:table-cell">Período</TableHead>
-                    <TableHead className="w-20"></TableHead>
+                    <TableHead className={`w-20 ${colunaAcoes}`}></TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -658,7 +662,7 @@ export default function CentralPPP() {
                   ) : (
                     responsaveis.map((r) => (
                       <TableRow key={r.id}>
-                        <TableCell>
+                        <TableCell className={colunaIdentificacao}>
                           <Badge variant={r.tipo === "engenheiro" ? "default" : "secondary"}>
                             {r.tipo === "engenheiro" ? "Engenheiro" : "Médico"}
                           </Badge>
@@ -669,7 +673,7 @@ export default function CentralPPP() {
                         <TableCell className="hidden md:table-cell text-xs">
                           {r.periodo_inicio || "—"} a {r.periodo_fim || "atual"}
                         </TableCell>
-                        <TableCell>
+                        <TableCell className={colunaAcoes}>
                           <div className="flex gap-1 justify-end">
                             <Button size="icon" variant="ghost" onClick={() => openEditResp(r)}>
                               <Pencil className="w-3.5 h-3.5" />
@@ -684,6 +688,7 @@ export default function CentralPPP() {
                   )}
                 </TableBody>
               </Table>
+              </DataTable>
             </CardContent>
           </Card>
         </TabsContent>

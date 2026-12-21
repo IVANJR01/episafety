@@ -4,6 +4,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { DataTable, colunaIdentificacao } from "@/components/ui/data-table";
 import {
   ClipboardList, AlertTriangle, CheckCircle2, Clock, BarChart3, CalendarClock,
   ShieldAlert, Timer, Info, OctagonAlert, TrendingUp, MapPin, BookOpen,
@@ -652,10 +653,11 @@ export default function InspecoesDashboard() {
         </CardHeader>
         <CardContent className="p-0">
           {m.prioridades.length > 0 ? (
+            <DataTable className="rounded-none border-0">
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead className="w-14">Nº</TableHead>
+                  <TableHead className={`w-14 ${colunaIdentificacao}`}>Nº</TableHead>
                   <TableHead className="min-w-[240px]">Situação detectada</TableHead>
                   <TableHead className="whitespace-nowrap">Gravidade</TableHead>
                   {mostrarObra && <TableHead className="whitespace-nowrap">Obra</TableHead>}
@@ -668,7 +670,7 @@ export default function InspecoesDashboard() {
               <TableBody>
                 {m.prioridades.map(({ c, dias }) => (
                   <TableRow key={c.id}>
-                    <TableCell className="font-mono text-xs">{c.numero ?? "—"}</TableCell>
+                    <TableCell className={`font-mono text-xs ${colunaIdentificacao}`}>{c.numero ?? "—"}</TableCell>
                     <TableCell className="text-sm">
                       <span className="line-clamp-2" title={c.situacao_detectada || ""}>
                         {c.situacao_detectada || "—"}
@@ -688,6 +690,7 @@ export default function InspecoesDashboard() {
                 ))}
               </TableBody>
             </Table>
+            </DataTable>
           ) : (
             <div className="p-4">
               <EmptyState icon={CheckCircle2} title="Nada pendente" description="Todas as não conformidades do período foram solucionadas." bare />

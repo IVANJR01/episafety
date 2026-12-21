@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { DataTable, colunaAcoes, colunaIdentificacao } from "@/components/ui/data-table";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -494,18 +495,18 @@ export default function ExtintoresDashboard() {
       <Card className="border-border">
         <CardContent className="p-0">
           {/* VISUALIZAÇÃO EM TABELA PARA TELAS MÉDIAS E GRANDES (DESKTOP) */}
-          <div className="hidden md:block overflow-x-auto">
+          <DataTable className="hidden rounded-none border-0 md:block">
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead className="w-[110px]">TAG / Nº</TableHead>
+                  <TableHead className={`w-[110px] ${colunaIdentificacao}`}>TAG / Nº</TableHead>
                   <TableHead>Agente / Capacidade</TableHead>
                   <TableHead>Setor / Local</TableHead>
                   <TableHead>Situação</TableHead>
                   <TableHead>Próxima Recarga</TableHead>
                   <TableHead>Próximo Teste H.</TableHead>
                   <TableHead>Última Inspeção</TableHead>
-                  <TableHead className="text-right w-[100px]">Ações</TableHead>
+                  <TableHead className={`text-right w-[100px] ${colunaAcoes}`}>Ações</TableHead>
                 </TableRow>
               </TableHeader>
 
@@ -538,7 +539,7 @@ export default function ExtintoresDashboard() {
                 ) : (
                   extintoresFiltrados.map((ext) => (
                     <TableRow key={ext.id}>
-                      <TableCell className="font-bold text-foreground">
+                      <TableCell className={`font-bold text-foreground ${colunaIdentificacao}`}>
                         <div className="flex items-center gap-1.5">
                           <span>{ext.numero}</span>
                         </div>
@@ -608,7 +609,7 @@ export default function ExtintoresDashboard() {
                         </div>
                       </TableCell>
 
-                      <TableCell className="text-right">
+                      <TableCell className={`text-right ${colunaAcoes}`}>
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
                             <Button variant="ghost" size="icon" className="h-8 w-8">
@@ -668,7 +669,7 @@ export default function ExtintoresDashboard() {
                 )}
               </TableBody>
             </Table>
-          </div>
+          </DataTable>
 
           {/* VISUALIZAÇÃO EM CARDS PARA MODO MOBILE (TELAS PEQUENAS) */}
           <div className="block md:hidden p-2.5 sm:p-3 space-y-3">
