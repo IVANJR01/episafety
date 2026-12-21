@@ -12,6 +12,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { DataTable, colunaAcoes, colunaIdentificacao } from "@/components/ui/data-table";
 import { Badge } from "@/components/ui/badge";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { PageHeader } from "@/components/ui/page-header";
@@ -532,10 +533,11 @@ export default function EPIs() {
           {/* Desktop table */}
           <Card className="hidden lg:block">
             <CardContent className="p-0">
+              <DataTable className="rounded-none border-0">
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead className="w-10"></TableHead>
+                    <TableHead className={`w-10 ${colunaIdentificacao}`}></TableHead>
                     <TableHead>Nome</TableHead>
                     <TableHead>CA</TableHead>
                     <TableHead>Categoria</TableHead>
@@ -543,7 +545,7 @@ export default function EPIs() {
                     <TableHead>Validade</TableHead>
                     <TableHead className="text-right">Valor</TableHead>
                     <TableHead className="text-right">Estoque</TableHead>
-                    <TableHead className="w-24"></TableHead>
+                    <TableHead className={`w-24 ${colunaAcoes}`}></TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -564,7 +566,7 @@ export default function EPIs() {
                     return (
                       <>
                         <TableRow key={g.key} className="hover:bg-muted/30 cursor-pointer" onClick={() => hasMultiple && toggleGroup(g.key)}>
-                          <TableCell className="text-center">
+                          <TableCell className={`text-center ${colunaIdentificacao}`}>
                             {hasMultiple && (
                               <span className="text-muted-foreground hover:text-foreground">
                                 {isExpanded ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
@@ -590,7 +592,7 @@ export default function EPIs() {
                           <TableCell className="text-right">
                             <span className={baixo ? "text-destructive font-semibold" : ""}>{g.estoqueTotal}</span>
                           </TableCell>
-                          <TableCell onClick={e => e.stopPropagation()}>
+                          <TableCell className={colunaAcoes} onClick={e => e.stopPropagation()}>
                             {!hasMultiple ? (
                               <div className="flex gap-1 justify-end">
                                 {canEdit && <Button size="icon" variant="ghost" onClick={() => openEdit(g.itens[0])}><Pencil className="w-3.5 h-3.5" /></Button>}
@@ -603,7 +605,7 @@ export default function EPIs() {
                         {/* Linhas filhas (tamanhos específicos) */}
                         {hasMultiple && isExpanded && g.itens.map(e => (
                           <TableRow key={e.id} className="bg-muted/20 border-l-2 border-primary">
-                            <TableCell></TableCell>
+                            <TableCell className={colunaIdentificacao}></TableCell>
                             <TableCell className="pl-6 text-xs text-muted-foreground flex items-center gap-2">
                               <span>Tamanho:</span>
                               <Badge variant="outline" className="text-[10px] px-1 py-0 font-semibold">{tamanhoDoRegistro(e) || "Sem tamanho"}</Badge>
@@ -616,7 +618,7 @@ export default function EPIs() {
                             <TableCell className="text-right">
                               <span className={e.estoque <= e.estoque_minimo ? "text-destructive font-semibold" : ""}>{e.estoque}</span>
                             </TableCell>
-                            <TableCell>
+                            <TableCell className={colunaAcoes}>
                               <div className="flex gap-1 justify-end">
                                 {canEdit && <Button size="icon" variant="ghost" onClick={() => openEdit(e)}><Pencil className="w-3.5 h-3.5" /></Button>}
                                 {canDelete && <Button size="icon" variant="ghost" onClick={() => remove(e.id)}><Trash2 className="w-3.5 h-3.5 text-destructive" /></Button>}
@@ -629,6 +631,7 @@ export default function EPIs() {
                   })}
                 </TableBody>
               </Table>
+              </DataTable>
             </CardContent>
           </Card>
         </>

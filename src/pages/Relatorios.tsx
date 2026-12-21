@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { DataTable, colunaIdentificacao } from "@/components/ui/data-table";
 
 interface Entrega { id: string; funcionario_id: string; epi_id: string; quantidade: number; data: string; }
 interface Funcionario { id: string; nome: string; setor: string | null; }
@@ -108,10 +109,11 @@ export default function Relatorios() {
       <Card>
         <CardHeader className="pb-3"><CardTitle className="text-base">Detalhamento</CardTitle></CardHeader>
         <CardContent className="p-0">
+          <DataTable className="rounded-none border-0">
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Data</TableHead>
+                <TableHead className={colunaIdentificacao}>Data</TableHead>
                 <TableHead>Funcionário</TableHead>
                 <TableHead>Setor</TableHead>
                 <TableHead>EPI</TableHead>
@@ -125,7 +127,7 @@ export default function Relatorios() {
                 const func = funcionarios.find(f => f.id === e.funcionario_id);
                 return (
                   <TableRow key={e.id}>
-                    <TableCell className="font-mono text-xs">{e.data}</TableCell>
+                    <TableCell className={`font-mono text-xs ${colunaIdentificacao}`}>{e.data}</TableCell>
                     <TableCell className="font-medium">{func?.nome || "—"}</TableCell>
                     <TableCell>{func?.setor || "—"}</TableCell>
                     <TableCell>{epis.find(ep => ep.id === e.epi_id)?.nome || "—"}</TableCell>
@@ -135,6 +137,7 @@ export default function Relatorios() {
               })}
             </TableBody>
           </Table>
+          </DataTable>
         </CardContent>
       </Card>
     </div>
