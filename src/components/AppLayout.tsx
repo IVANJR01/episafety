@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useCallback } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { Menu, LogOut, Building2, ChevronDown, Crown, X, Download, RefreshCw, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { Menu, LogOut, Building2, ChevronDown, Crown, X, Download, RefreshCw, PanelLeftClose, PanelLeftOpen, User, ChevronsUpDown } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
@@ -12,6 +12,7 @@ import SuporteButton from "@/components/SuporteButton";
 import TermsAcceptanceBanner from "@/components/TermsAcceptanceBanner";
 import { pedirInstalacao } from "@/lib/instalarPwa";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
   MODULOS_MENU, MODULO_ADMIN, ATALHOS_CELULAR, itemAtivo, moduloDoItem,
   type ItemMenu, type ModuloMenu,
@@ -277,25 +278,16 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           )}
         </nav>
 
-        <div className={`border-t border-sidebar-border space-y-2 ${compacto ? "p-2" : "p-3"}`}>
-          {showInstallButton && !compacto && (
-            <button
-              onClick={handleInstallClick}
-              className="flex items-center gap-2 w-full px-3 py-2 rounded-lg text-sm text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-foreground transition-colors"
-            >
-              <Download className="w-4 h-4 shrink-0" />
-              <span>Instalar App</span>
-            </button>
-          )}
+        <div className={`border-t border-sidebar-border space-y-2 ${compacto ? "p-2" : "p-2.5"}`}>
           {(showEmpresaSwitcher || isSuperAdmin) && (compacto ? (
             <ComDica texto={empresasInfo[empresaSelecionadaId || ""]?.nome || "Empresa ativa"} ativo>
-              <button onClick={alternarRecolhido} className="flex w-full justify-center p-2.5 rounded-lg text-sidebar-foreground/60 hover:bg-sidebar-accent hover:text-sidebar-foreground" aria-label="Empresa ativa">
+              <button onClick={alternarRecolhido} className="flex w-full justify-center p-2.5 rounded-lg text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-foreground" aria-label="Empresa ativa">
                 <Building2 className="w-4 h-4" />
               </button>
             </ComDica>
           ) : (
             <div className="space-y-1">
-              <label className="text-[10px] uppercase font-semibold tracking-wide text-sidebar-foreground/40 px-1">
+              <label className="text-[11px] uppercase font-medium tracking-wide text-sidebar-foreground/65 px-1">
                 Empresa ativa
               </label>
               <select
@@ -313,82 +305,123 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
               </select>
             </div>
           ))}
-          {!compacto && (
-            <div className="flex items-center justify-between gap-2 px-1">
-              <p className="text-[11px] text-sidebar-foreground/45 truncate">{user?.email}</p>
+
+          <div className={compacto ? "flex flex-col items-center gap-1" : "flex items-center gap-1"}>
+            <Popover>
+              <PopoverTrigger asChild>
+                <button
+                  type="button"
+                  aria-label="Conta e preferências"
+                  title={user?.email || "Conta e preferências"}
+                  className={`flex items-center gap-2 rounded-lg text-xs text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-foreground transition-colors ${compacto ? "w-full justify-center p-2.5" : "flex-1 min-w-0 px-2.5 py-2 min-h-[44px] lg:min-h-0"}`}
+                >
+                  <div className="w-6 h-6 rounded-full bg-sidebar-accent border border-sidebar-border flex items-center justify-center shrink-0">
+                    <User className="w-3.5 h-3.5 text-sidebar-foreground/80" aria-hidden="true" />
+                  </div>
+                  {!compacto && (
+                    <>
+                      <span className="truncate flex-1 text-left font-medium">{user?.email || "Conta"}</span>
+                      <ChevronsUpDown className="w-3.5 h-3.5 text-sidebar-foreground/55 shrink-0" aria-hidden="true" />
+                    </>
+                  )}
+                </button>
+              </PopoverTrigger>
+              <PopoverContent side="top" align="start" sideOffset={8} className="w-64 p-2 space-y-1.5">
+                <div className="px-2 py-1.5 border-b border-border">
+                  <p className="text-xs font-medium text-foreground truncate" title={user?.email || undefined}>
+                    {user?.email}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleCheckUpdate}
+                    disabled={checking}
+                    className="mt-1 inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors"
+                    title="Atualizar para a versão mais recente"
+                  >
+                    <RefreshCw className={`w-3 h-3 ${checking ? "animate-spin" : ""}`} aria-hidden="true" />
+                    <span>Versão v{versaoParaMostrar()}</span>
+                  </button>
+                </div>
+
+                <div className="px-1">
+                  <DensidadeToggle className="text-foreground hover:bg-accent hover:text-foreground min-h-[44px] lg:min-h-0 px-2.5 rounded-md font-medium" />
+                </div>
+
+                {showInstallButton && (
+                  <button
+                    type="button"
+                    onClick={handleInstallClick}
+                    className="flex items-center gap-2 w-full px-2.5 py-2 min-h-[44px] lg:min-h-0 rounded-md text-xs font-medium text-foreground hover:bg-accent transition-colors"
+                  >
+                    <Download className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>Instalar App</span>
+                  </button>
+                )}
+
+                <div className="px-1">
+                  <SuporteButton variant="sidebar" className="text-foreground hover:bg-accent hover:text-foreground" />
+                </div>
+
+                <div className="flex items-center gap-2 px-2.5 py-1 text-xs text-muted-foreground border-t border-border pt-2">
+                  <Link to="/termos" onClick={() => setMobileOpen(false)} className="hover:text-foreground hover:underline">Termos</Link>
+                  <span>·</span>
+                  <Link to="/privacidade" onClick={() => setMobileOpen(false)} className="hover:text-foreground hover:underline">Privacidade</Link>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={signOut}
+                  className="flex items-center gap-2 w-full px-2.5 py-2 min-h-[44px] lg:min-h-0 rounded-md text-xs font-medium text-destructive hover:bg-destructive/10 transition-colors"
+                >
+                  <LogOut className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>Sair</span>
+                </button>
+              </PopoverContent>
+            </Popover>
+
+            <ComDica texto={recolhido ? "Expandir menu" : "Recolher menu"} ativo>
               <button
-                onClick={handleCheckUpdate}
-                disabled={checking}
-                className="flex items-center gap-1 text-[10px] text-sidebar-foreground/30 hover:text-sidebar-foreground/60 transition-colors shrink-0"
-                title="Atualizar para a versão mais recente"
+                type="button"
+                onClick={alternarRecolhido}
+                className="hidden lg:inline-flex items-center justify-center h-9 w-9 rounded-lg text-sidebar-foreground/65 hover:bg-sidebar-accent hover:text-sidebar-foreground transition-colors shrink-0"
+                aria-label={recolhido ? "Expandir menu" : "Recolher menu"}
               >
-                <RefreshCw className={`w-3 h-3 ${checking ? "animate-spin" : ""}`} />
-                <span>v{versaoParaMostrar()}</span>
-              </button>
-            </div>
-          )}
-          <div className={compacto ? "space-y-1" : "flex items-center gap-1"}>
-            <div className={compacto ? "flex justify-center" : "flex-1"}>
-              <SuporteButton variant={compacto ? "icon" : "sidebar"} className={compacto ? "text-sidebar-foreground/60 hover:text-sidebar-foreground" : ""} />
-            </div>
-            <ComDica texto="Sair" ativo={compacto}>
-              <button onClick={signOut} aria-label="Sair" className={`flex items-center gap-2 rounded-lg text-sm text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-foreground transition-colors ${compacto ? "w-full justify-center p-2.5" : "px-3 py-2"}`}>
-                <LogOut className="w-4 h-4 shrink-0" />
-                {!compacto && <span>Sair</span>}
+                {recolhido ? <PanelLeftOpen className="w-4 h-4" /> : <PanelLeftClose className="w-4 h-4" />}
               </button>
             </ComDica>
           </div>
-          {!compacto && (
-            <div className="flex items-center gap-2 px-1 text-[10px] text-sidebar-foreground/35">
-              <Link to="/termos" className="hover:text-sidebar-foreground/70 hover:underline">Termos</Link>
-              <span>·</span>
-              <Link to="/privacidade" className="hover:text-sidebar-foreground/70 hover:underline">Privacidade</Link>
-            </div>
-          )}
-          <DensidadeToggle compacto={compacto} />
-          <ComDica texto={recolhido ? "Expandir menu" : "Recolher menu"} ativo={compacto}>
-            <button
-              onClick={alternarRecolhido}
-              className={`hidden lg:flex items-center gap-2 w-full rounded-lg text-xs text-sidebar-foreground/45 hover:bg-sidebar-accent hover:text-sidebar-foreground transition-colors ${compacto ? "justify-center p-2.5" : "px-3 py-2"}`}
-              aria-label={recolhido ? "Expandir menu" : "Recolher menu"}
-            >
-              {recolhido ? <PanelLeftOpen className="w-4 h-4" /> : <PanelLeftClose className="w-4 h-4" />}
-              {!compacto && <span>Recolher menu</span>}
-            </button>
-          </ComDica>
         </div>
       </aside>
       </>
       )}
       mobileHeader={(
         <>
-        {/* iOS status bar background */}
-        <div className="sticky top-0 z-40 h-[env(safe-area-inset-top,44px)] min-h-[44px] bg-primary lg:hidden" />
+        {/* Safe area superior (iOS/Capacitor) sem desperdiçar altura fixa fora do notch */}
+        <div className="sticky top-0 z-40 h-[env(safe-area-inset-top,0px)] bg-background lg:hidden" />
 
-        {/* Mobile top header */}
-        <header className="sticky top-[env(safe-area-inset-top,44px)] z-30 flex items-center justify-between px-4 py-2 bg-background border-b border-border lg:hidden">
-          <div className="flex items-center gap-3">
-            <button onClick={() => setMobileOpen(true)} className="inline-flex h-11 w-11 items-center justify-center -ml-2" aria-label="Abrir menu">
+        {/* Mobile top header — hierarquia limpa: Menu + Marca | Busca + Empresa (alvos >= 44px) */}
+        <header className="sticky top-[env(safe-area-inset-top,0px)] z-30 flex items-center justify-between gap-2 px-3 py-1.5 bg-background border-b border-border lg:hidden">
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button onClick={() => setMobileOpen(true)} className="inline-flex h-11 w-11 items-center justify-center -ml-2 rounded-md text-foreground hover:bg-muted" aria-label="Abrir menu">
               <Menu className="w-5 h-5" />
             </button>
-              <div className="flex items-center gap-2">
-              <img alt="SafetySoluções" className="w-8 h-8 object-contain" src="/marca/logo-256.webp" onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }} />
-              <div className="hidden flex-col min-[430px]:flex">
+            <Link to="/" className="flex items-center gap-2" aria-label="Início SafetySoluções">
+              <img alt="SafetySoluções" className="w-7 h-7 object-contain shrink-0" src="/marca/logo-256.webp" onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }} />
+              <div className="hidden flex-col sm:flex">
                 <span className="font-bold text-xs leading-none">SafetySoluções</span>
-                <span className="text-[10px] text-muted-foreground">Multiempresa</span>
+                <span className="text-[11px] text-muted-foreground">Multiempresa</span>
               </div>
-            </div>
+            </Link>
           </div>
-          
-          <div className="flex min-w-0 flex-1 items-center justify-end gap-2 px-2">
+
+          <div className="flex min-w-0 flex-1 items-center justify-end gap-2">
             {cabecalhoEstreito ? buscaGlobal : null}
-          </div>
-          <div className="flex items-center gap-1">
             {showEmpresaSwitcher && (
               <select
                 value={empresaId || ""}
                 onChange={(e) => setActiveEmpresaId(e.target.value)}
-                className="h-11 min-h-11 min-w-[7.5rem] max-w-[42vw] truncate rounded-md border-0 bg-muted px-2 text-base focus:ring-1 focus:ring-primary"
+                aria-label="Alternar empresa ativa"
+                className="h-11 min-h-11 min-w-[7.5rem] max-w-[42vw] truncate rounded-md border border-border bg-muted/60 px-2.5 text-base focus:outline-none focus:ring-1 focus:ring-primary"
               >
                 {empresasSwitcherIds.map(id => (
                   <option key={id} value={id}>
@@ -397,10 +430,6 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
                 ))}
               </select>
             )}
-            <SuporteButton variant="icon" className="text-muted-foreground hover:text-foreground" />
-            <button onClick={signOut} className="p-2 text-muted-foreground hover:text-foreground" aria-label="Sair">
-              <LogOut className="w-4 h-4" />
-            </button>
           </div>
         </header>
         </>

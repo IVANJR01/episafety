@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 
 export type KpiTone = "neutral" | "success" | "warning" | "danger" | "info";
@@ -46,10 +47,14 @@ export function KpiCard({
         )}
         <div className="min-w-0">
           <p className="text-xs font-medium text-muted-foreground">{label}</p>
-          <p className="mt-0.5 text-2xl font-semibold tabular-nums tracking-tight text-foreground">
-            {loading ? "…" : value}
-          </p>
-          {hint && <p className="mt-1 text-[11px] text-muted-foreground">{hint}</p>}
+          {loading ? (
+            <Skeleton className="mt-1.5 h-7 w-16" aria-label="Carregando indicador" />
+          ) : (
+            <p className="mt-0.5 text-2xl font-semibold tabular-nums tracking-tight text-foreground">
+              {value}
+            </p>
+          )}
+          {hint && <p className="mt-1 text-xs text-muted-foreground">{hint}</p>}
         </div>
       </CardContent>
     </Card>

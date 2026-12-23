@@ -2,12 +2,13 @@ import { Package, Users, ClipboardList, AlertTriangle, DollarSign, TrendingUp, F
 import { useSupabaseQuery } from "@/hooks/useSupabaseData";
 import { supabase } from "@/integrations/supabase/client";
 import { cachedQuery, getCachedData } from "@/lib/offlineStorage";
-import { motion } from "framer-motion";
+import { motion, useReducedMotion } from "framer-motion";
 import { useAuth } from "@/contexts/AuthContext";
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { DataTable, colunaIdentificacao } from "@/components/ui/data-table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Progress } from "@/components/ui/progress";
 import { useMemo, useState, useEffect } from "react";
@@ -15,22 +16,12 @@ import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGri
 import { useIsMobile } from "@/hooks/use-mobile";
 import { EmptyState } from "@/components/ui/empty-state";
 import { KpiCard } from "@/components/ui/kpi-card";
+import { Skeleton } from "@/components/ui/skeleton";
 import { resolveResponsavelName } from "@/lib/userResolver";
+import { agruparParetoConsumo } from "@/lib/paretoConsumo";
 import AnaliseEpi from "@/components/dashboard/AnaliseEpi";
 
-const fadeUp = {
-  hidden: { opacity: 0, y: 20 },
-  visible: (i: number) => ({
-    opacity: 1,
-    y: 0,
-    transition: { delay: i * 0.08, duration: 0.5, ease: [0.22, 1, 0.36, 1] as [number, number, number, number] },
-  }),
-};
-
-const staggerContainer = {
-  hidden: {},
-  visible: { transition: { staggerChildren: 0.08 } },
-};
+const cardSurface = "border-border shadow-[var(--shadow-card)]";
 
 interface EPI { id: string; nome: string; estoque: number; estoque_minimo: number; valor: number | null; empresa_id: string | null; tamanho?: string | null; }
 interface Funcionario { id: string; nome: string; empresa_id?: string | null; data_demissao?: string | null; ghe_id?: string | null; setor?: string | null; }
@@ -69,8 +60,9 @@ interface UsuarioLiberado {
 
 export default function Dashboard() {
   const isMobile = useIsMobile();
+  const prefersReducedMotion = useReducedMotion();
   const { user, empresaId, empresaScopeIds } = useAuth();
-  const [activeTab, setActiveTab] = useState("overview");
+  const [activeTab, setActiveTab] = useState("operacional");
 
   const { data: allEpis = [], loading: episLoading, error: episError } = useSupabaseQuery<EPI>("epis", undefined, undefined, "id, nome, estoque, estoque_minimo, valor, empresa_id, tamanho");
   const { data: allFuncionarios = [], loading: funcionariosLoading, error: funcionariosError } = useSupabaseQuery<Funcionario>("funcionarios", undefined, undefined, "id, nome, empresa_id, data_demissao, ghe_id, setor");
@@ -419,11 +411,10 @@ export default function Dashboard() {
   }, [entregas, epis, valorEstoqueAtual, movimentacoes, contratoEpis]);
 
   // Pareto de Consumo (baseado em entregas reais + saídas genéricas)
-  const { consumoChartData, totalConsumoValor } = useMemo(() => {
+  const { consumoChartData, totalConsumoValor, totalEpisConsumo, agrupouOutrosPareto } = useMemo(() => {
     const epiMap = new Map(epis.map(e => [e.id, e]));
-    // Aggregate consumption by EPI from entregas (only outgoing types)
     const consumoPorEpi: Record<string, { nome: string; qtd: number; valor: number }> = {};
-    
+
     const addConsumo = (epi_id: string, quantidade: number) => {
       const epi = epiMap.get(epi_id);
       if (!epi) return;
@@ -431,7 +422,7 @@ export default function Dashboard() {
       if (!consumoPorEpi[epi_id]) {
         const label = epi.tamanho ? `${epi.nome} (${epi.tamanho})` : epi.nome;
         consumoPorEpi[epi_id] = {
-          nome: label.length > 30 ? label.substring(0, 27) + "..." : label,
+          nome: label.length > 26 ? label.substring(0, 23) + "..." : label,
           qtd: 0,
           valor: 0,
         };
@@ -448,32 +439,15 @@ export default function Dashboard() {
       .filter(m => ["saida", "perda", "dano"].includes(m.tipo))
       .forEach(m => addConsumo(m.epi_id, m.quantidade));
 
-    const items = Object.values(consumoPorEpi)
-      .filter(i => i.valor > 0)
-      .map(i => ({ ...i, valor: Number(i.valor.toFixed(2)) }))
-      .sort((a, b) => b.valor - a.valor);
-
-    const totalValor = items.reduce((s, d) => s + d.valor, 0);
-    let acumulado = 0;
-    const data = items.map(item => {
-      acumulado += item.valor;
-      const percentualIndividual = totalValor > 0 ? Number(((item.valor / totalValor) * 100).toFixed(1)) : 0;
-      const percentualAcumulado = totalValor > 0 ? Number(((acumulado / totalValor) * 100).toFixed(1)) : 0;
-      return { ...item, percentualIndividual, percentualAcumulado };
-    });
-    return { consumoChartData: data, totalConsumoValor: totalValor };
-  }, [epis, entregas]);
-
-  const CHART_COLORS = [
-    "hsl(24, 95%, 53%)",
-    "hsl(199, 89%, 48%)",
-    "hsl(142, 71%, 45%)",
-    "hsl(262, 83%, 58%)",
-    "hsl(346, 77%, 50%)",
-    "hsl(47, 95%, 53%)",
-    "hsl(173, 80%, 40%)",
-    "hsl(25, 95%, 53%)",
-  ];
+    const limitePareto = isMobile ? 6 : 10;
+    const resultado = agruparParetoConsumo(Object.values(consumoPorEpi), limitePareto);
+    return {
+      consumoChartData: resultado.dados,
+      totalConsumoValor: resultado.totalValor,
+      totalEpisConsumo: resultado.totalItensOriginais,
+      agrupouOutrosPareto: resultado.agrupouOutros,
+    };
+  }, [epis, entregas, movimentacoes, isMobile]);
 
   // Per-unit monthly entry/exit chart data, broken down by contract
   const perUnitChartData = useMemo(() => {
@@ -537,8 +511,8 @@ export default function Dashboard() {
     return result;
   }, [movimentacoes, contratos, unidades, epis]);
 
-  const CHART_COLORS_ENTRADA = ["hsl(142, 71%, 45%)", "hsl(142, 71%, 60%)", "hsl(142, 71%, 35%)", "hsl(173, 80%, 40%)"];
-  const CHART_COLORS_SAIDA = ["hsl(0, 72%, 51%)", "hsl(24, 95%, 53%)", "hsl(346, 77%, 50%)", "hsl(0, 72%, 65%)"];
+  const CHART_COLORS_ENTRADA = ["hsl(var(--success))", "hsl(var(--success) / 0.78)", "hsl(var(--success) / 0.58)", "hsl(var(--info))"];
+  const CHART_COLORS_SAIDA = ["hsl(var(--destructive))", "hsl(var(--brand))", "hsl(var(--destructive) / 0.72)", "hsl(var(--warning))"];
 
   const { mediaMensalEPI, mesesOrdenados } = useMemo(() => {
     if (entregas.length === 0) return { mediaMensalEPI: [], mesesOrdenados: [] as string[] };
@@ -644,42 +618,32 @@ export default function Dashboard() {
   const dashboardLoading = episLoading || funcionariosLoading || entregasLoading || asosLoading || treinamentosLoading;
   const dashboardError = episError || funcionariosError || entregasError || asosError || treinamentosError;
 
+  const fadeProps = prefersReducedMotion
+    ? {}
+    : {
+        initial: { opacity: 0, y: 6 },
+        animate: { opacity: 1, y: 0 },
+        transition: { duration: 0.18, ease: "easeOut" as const },
+      };
+
   return (
-    <motion.div
-      className="space-y-6 sm:space-y-8"
-      initial="hidden"
-      animate="visible"
-      variants={staggerContainer}
-    >
-      {/* Header */}
-      <motion.div variants={fadeUp} custom={0} className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-2">
-        <div>
-          <div className="flex items-center gap-2 mb-1">
-            <motion.div
-              className="w-1.5 h-8 rounded-full bg-primary"
-              initial={{ scaleY: 0 }}
-              animate={{ scaleY: 1 }}
-              transition={{ duration: 0.4, ease: "easeOut" }}
-            />
-            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
-              Visão Geral
-            </h1>
-          </div>
-          <p className="text-muted-foreground text-sm ml-3.5">
-            Resumo de EPIs, entregas e vencimentos.
-          </p>
-        </div>
-        <div className="flex items-center gap-2 ml-3.5 sm:ml-0">
-          <div className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold ${
-            complianceScore >= 80 ? "bg-[hsl(142,71%,45%)]/10 text-[hsl(142,71%,32%)]" :
+    <motion.div className="space-y-6" {...fadeProps}>
+      {/* Barra compacta: subtítulo + conformidade (o título "Visão Geral" já está no CabecalhoPagina) */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+        <p className="text-sm text-muted-foreground">
+          Resumo de EPIs, entregas e vencimentos.
+        </p>
+        <div className="flex items-center gap-2">
+          <div className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium tabular-nums ${
+            complianceScore >= 80 ? "bg-success/10 text-success" :
             complianceScore >= 50 ? "bg-warning/10 text-warning" :
             "bg-destructive/10 text-destructive"
           }`}>
-            <ShieldCheck className="w-3.5 h-3.5" />
-            Conformidade: {complianceScore}%
+            <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
+            Conformidade: {dashboardLoading ? "—" : `${complianceScore}%`}
           </div>
         </div>
-      </motion.div>
+      </div>
 
       {dashboardError && (
         <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
@@ -688,144 +652,163 @@ export default function Dashboard() {
       )}
 
       {/* Hero Stats */}
-      <motion.div className="grid gap-3 sm:gap-4 grid-cols-2 lg:grid-cols-3 xl:grid-cols-6" variants={staggerContainer}>
-        {heroStats.map((s, i) => (
-          <motion.div key={s.label} variants={fadeUp} custom={i + 1} initial="hidden" animate="visible">
-            <KpiCard
-              label={s.label}
-              value={s.value}
-              icon={s.icon}
-              tone={s.tone}
-              loading={dashboardLoading}
-            />
-          </motion.div>
+      <div className="grid gap-3 sm:gap-4 grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+        {heroStats.map((s) => (
+          <KpiCard
+            key={s.label}
+            label={s.label}
+            value={s.value}
+            icon={s.icon}
+            tone={s.tone}
+            loading={dashboardLoading}
+          />
         ))}
-      </motion.div>
+      </div>
 
+      <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
+        <TabsList className="w-full sm:w-auto grid grid-cols-2 sm:inline-flex h-10">
+          <TabsTrigger value="operacional" className="text-xs sm:text-sm font-medium gap-1.5">
+            <ClipboardList className="w-4 h-4" aria-hidden="true" />
+            Resumo Operacional
+          </TabsTrigger>
+          <TabsTrigger value="custos" className="text-xs sm:text-sm font-medium gap-1.5">
+            <TrendingUp className="w-4 h-4" aria-hidden="true" />
+            Custos e Consumo
+          </TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="custos" className="space-y-6 mt-0">
       {/* Financial Overview — Two big cards */}
-      <motion.div variants={fadeUp} custom={5} className="grid gap-4 lg:grid-cols-2">
-        <Card className="shadow-md border-border/50 hover:shadow-lg transition-shadow">
-          <CardContent className="p-5 sm:p-6">
-            <div className="flex items-start justify-between mb-3">
-              <div className="flex items-center gap-2">
-                <div className="p-2 rounded-lg bg-primary/10">
-                  <Boxes className="w-4 h-4 text-primary" />
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Card className={cardSurface}>
+          <CardContent className="p-5">
+            <div className="flex items-start justify-between gap-3 mb-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="p-2 rounded-md bg-primary/10 shrink-0">
+                  <Boxes className="w-4 h-4 text-primary" aria-hidden="true" />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <p className="text-xs text-muted-foreground font-medium">Valor em Estoque</p>
-                  <p className="text-xl sm:text-2xl font-extrabold font-mono tracking-tight">
-                    R$ {valorEstoqueAtual.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
-                  </p>
+                  {dashboardLoading ? (
+                    <Skeleton className="mt-1.5 h-7 w-36" aria-label="Carregando valor em estoque" />
+                  ) : (
+                    <p className="text-xl sm:text-2xl font-semibold tabular-nums tracking-tight text-foreground">
+                      R$ {valorEstoqueAtual.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+                    </p>
+                  )}
                 </div>
               </div>
-              <div className="flex items-center gap-1 text-[hsl(142,71%,45%)] bg-[hsl(142,71%,45%)]/10 px-2 py-1 rounded-full text-xs font-semibold">
-                <ArrowUpRight className="w-3 h-3" />
+              <div className="inline-flex items-center gap-1 text-success bg-success/10 px-2.5 py-1 rounded-full text-xs font-medium shrink-0">
+                <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
                 Ativo
               </div>
             </div>
             <Progress value={Math.min(100, (epis.filter(e => (estoqueConsolidadoPorEpi[e.id] || e.estoque) > 0).length / Math.max(epis.length, 1)) * 100)} className="h-2" />
-            <p className="text-[10px] text-muted-foreground mt-1.5">{epis.filter(e => (estoqueConsolidadoPorEpi[e.id] || e.estoque) > 0).length} de {epis.length} EPIs com estoque</p>
+            <p className="text-xs text-muted-foreground mt-2 tabular-nums">
+              {epis.filter(e => (estoqueConsolidadoPorEpi[e.id] || e.estoque) > 0).length} de {epis.length} EPIs com estoque
+            </p>
           </CardContent>
         </Card>
 
-        <Card className="shadow-md border-border/50 hover:shadow-lg transition-shadow">
-          <CardContent className="p-5 sm:p-6">
-            <div className="flex items-start justify-between mb-3">
-              <div className="flex items-center gap-2">
-                <div className="p-2 rounded-lg bg-destructive/10">
-                  <DollarSign className="w-4 h-4 text-destructive" />
+        <Card className={cardSurface}>
+          <CardContent className="p-5">
+            <div className="flex items-start justify-between gap-3 mb-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="p-2 rounded-md bg-destructive/10 shrink-0">
+                  <DollarSign className="w-4 h-4 text-destructive" aria-hidden="true" />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <p className="text-xs text-muted-foreground font-medium">Total de Saídas</p>
-                  <p className="text-xl sm:text-2xl font-extrabold font-mono tracking-tight">
-                    R$ {valorSaida.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
-                  </p>
+                  {dashboardLoading ? (
+                    <Skeleton className="mt-1.5 h-7 w-36" aria-label="Carregando total de saídas" />
+                  ) : (
+                    <p className="text-xl sm:text-2xl font-semibold tabular-nums tracking-tight text-foreground">
+                      R$ {valorSaida.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+                    </p>
+                  )}
                 </div>
               </div>
-              <div className="flex items-center gap-1 text-destructive bg-destructive/10 px-2 py-1 rounded-full text-xs font-semibold">
-                <ArrowDownRight className="w-3 h-3" />
+              <div className="inline-flex items-center gap-1 text-destructive bg-destructive/10 px-2.5 py-1 rounded-full text-xs font-medium shrink-0">
+                <ArrowDownRight className="w-3.5 h-3.5" aria-hidden="true" />
                 Saída
               </div>
             </div>
             <Progress value={valorEstoqueAtual > 0 ? Math.min(100, (valorSaida / valorEstoqueAtual) * 100) : 0} className="h-2 [&>div]:bg-destructive" />
-            <p className="text-[10px] text-muted-foreground mt-1.5">Valor total distribuído para unidades e contratos</p>
+            <p className="text-xs text-muted-foreground mt-2">Valor total distribuído para unidades e contratos</p>
           </CardContent>
         </Card>
-      </motion.div>
-
-
-
+      </div>
 
       {/* Cost Evolution Chart — Area chart */}
-      <motion.div variants={fadeUp} custom={6}>
-      <Card className="shadow-md border-border/50">
+      <Card className={cardSurface}>
         <CardHeader className="pb-3">
-          <div className="flex items-center gap-2">
-              <div className="p-2 rounded-lg bg-primary/10">
-                <TrendingUp className="w-4 h-4 text-primary" />
+          <div className="flex items-center gap-2.5">
+              <div className="p-2 rounded-md bg-primary/10">
+                <TrendingUp className="w-4 h-4 text-primary" aria-hidden="true" />
               </div>
               <div>
-                <CardTitle className="text-base font-bold">Evolução de Custos</CardTitle>
+                <CardTitle className="text-base font-semibold">Evolução de Custos</CardTitle>
                 <p className="text-xs text-muted-foreground">Saída mensal vs Valor em estoque</p>
               </div>
           </div>
         </CardHeader>
         <CardContent>
-          {custoMensalData.length === 0 ? (
+          {dashboardLoading ? (
+            <Skeleton className="h-[300px] w-full rounded-md" aria-label="Carregando gráfico de evolução de custos" />
+          ) : custoMensalData.length === 0 ? (
             <EmptyState icon={DollarSign} title="Sem dados de custo" description="Registre entregas com valor para visualizar a evolução mensal." bare />
           ) : (
             <ResponsiveContainer width="100%" height={300}>
               <AreaChart data={custoMensalData}>
                 <defs>
                   <linearGradient id="gradSaida" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="hsl(24, 95%, 53%)" stopOpacity={0.3} />
-                    <stop offset="95%" stopColor="hsl(24, 95%, 53%)" stopOpacity={0} />
+                    <stop offset="5%" stopColor="hsl(var(--brand))" stopOpacity={0.25} />
+                    <stop offset="95%" stopColor="hsl(var(--brand))" stopOpacity={0} />
                   </linearGradient>
                   <linearGradient id="gradEstoque" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="hsl(142, 71%, 45%)" stopOpacity={0.3} />
-                    <stop offset="95%" stopColor="hsl(142, 71%, 45%)" stopOpacity={0} />
+                    <stop offset="5%" stopColor="hsl(var(--success))" stopOpacity={0.25} />
+                    <stop offset="95%" stopColor="hsl(var(--success))" stopOpacity={0} />
                   </linearGradient>
                 </defs>
-                <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
-                <XAxis dataKey="mes" tick={{ fill: 'hsl(220, 10%, 45%)', fontSize: 11 }} />
-                <YAxis tick={{ fill: 'hsl(220, 10%, 45%)', fontSize: 11 }} tickFormatter={v => `R$${v}`} />
+                <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
+                <XAxis dataKey="mes" tick={{ fill: 'hsl(var(--muted-foreground))', fontSize: 11 }} />
+                <YAxis tick={{ fill: 'hsl(var(--muted-foreground))', fontSize: 11 }} tickFormatter={v => `R$${v}`} />
                 <Tooltip
                   formatter={(value: number, name: string) => [
                     `R$ ${value.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}`,
                     name === "saida" ? "Saída Mensal" : "Estoque Atual"
                   ]}
-                  contentStyle={{ background: 'hsl(0, 0%, 100%)', border: '1px solid hsl(220, 15%, 88%)', borderRadius: '12px', boxShadow: '0 4px 20px rgba(0,0,0,0.08)' }}
+                  contentStyle={{ background: 'hsl(var(--card))', border: '1px solid hsl(var(--border))', borderRadius: '8px', boxShadow: 'var(--shadow-card)', fontSize: '12px' }}
                 />
                 <Legend formatter={(value: string) => value === "saida" ? "Saída Mensal" : "Estoque Atual"} wrapperStyle={{ fontSize: '12px' }} />
-                <Area type="monotone" dataKey="saida" stroke="hsl(24, 95%, 53%)" strokeWidth={2.5} fill="url(#gradSaida)" />
-                <Area type="monotone" dataKey="estoque" stroke="hsl(142, 71%, 45%)" strokeWidth={2.5} fill="url(#gradEstoque)" />
+                <Area type="monotone" dataKey="saida" stroke="hsl(var(--brand))" strokeWidth={2} fill="url(#gradSaida)" />
+                <Area type="monotone" dataKey="estoque" stroke="hsl(var(--success))" strokeWidth={2} fill="url(#gradEstoque)" />
               </AreaChart>
             </ResponsiveContainer>
           )}
         </CardContent>
       </Card>
-      </motion.div>
 
       {/* Per-unit entry/exit charts */}
       {perUnitChartData.size > 0 && (
-        <motion.div variants={fadeUp} custom={7} className="space-y-4">
+        <div className="space-y-4">
           {Array.from(perUnitChartData.entries()).map(([uid, unitData]) => (
-            <Card key={uid} className="shadow-md border-border/50">
+            <Card key={uid} className={cardSurface}>
               <CardHeader className="pb-3">
-                <div className="flex items-center gap-2">
-                  <div className="p-2 rounded-lg bg-[hsl(199,89%,48%)]/10">
-                    <Building2 className="w-4 h-4 text-[hsl(199,89%,48%)]" />
+                <div className="flex items-start gap-2.5">
+                  <div className="p-2 rounded-md bg-info/10 shrink-0">
+                    <Building2 className="w-4 h-4 text-info" aria-hidden="true" />
                   </div>
-                  <div>
-                     <CardTitle className="text-base font-bold">Entradas e Saídas — {unitData.nome}</CardTitle>
+                  <div className="min-w-0">
+                     <CardTitle className="text-base font-semibold">Entradas e Saídas — {unitData.nome}</CardTitle>
                      <p className="text-xs text-muted-foreground">
                        Por contrato: {unitData.contratoNomes.join(", ")}
                      </p>
-                     <div className="flex flex-wrap gap-3 mt-1.5">
-                       <span className="text-[10px] px-2 py-0.5 rounded-full bg-[hsl(142,71%,45%)]/10 text-[hsl(142,71%,45%)] font-semibold">
+                     <div className="flex flex-wrap gap-2 mt-2">
+                       <span className="text-xs px-2.5 py-0.5 rounded-full bg-success/10 text-success font-medium">
                          Maior Entrada: {unitData.maiorEntrada}
                        </span>
-                       <span className="text-[10px] px-2 py-0.5 rounded-full bg-destructive/10 text-destructive font-semibold">
+                       <span className="text-xs px-2.5 py-0.5 rounded-full bg-destructive/10 text-destructive font-medium">
                          Maior Saída: {unitData.maiorSaida}
                        </span>
                      </div>
@@ -835,7 +818,7 @@ export default function Dashboard() {
               <CardContent>
                 <ResponsiveContainer width="100%" height={300}>
                   <BarChart data={unitData.data} barGap={2}>
-                    <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
+                    <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
                     <XAxis dataKey="mes" tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 11 }} />
                     <YAxis tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 11 }} tickFormatter={(v: number) => `R$${v}`} />
                     <Tooltip
@@ -843,9 +826,9 @@ export default function Dashboard() {
                         `R$ ${Number(value).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}`,
                         name
                       ]}
-                      contentStyle={{ background: "hsl(var(--card))", border: "1px solid hsl(var(--border))", borderRadius: 12, fontSize: 11 }}
+                      contentStyle={{ background: "hsl(var(--card))", border: "1px solid hsl(var(--border))", borderRadius: 8, fontSize: 12 }}
                     />
-                    <Legend wrapperStyle={{ fontSize: 11 }} />
+                    <Legend wrapperStyle={{ fontSize: 12 }} />
                     {unitData.contratoNomes.map((c, i) => (
                       <Bar
                         key={`${c}-entrada`}
@@ -871,52 +854,58 @@ export default function Dashboard() {
               </CardContent>
             </Card>
           ))}
-        </motion.div>
+        </div>
       )}
 
       {/* Pareto Chart - Consumo por EPI */}
-      <motion.div variants={fadeUp} custom={8}>
-      <Card className="shadow-md border-border/50">
+      <Card className={cardSurface}>
         <CardHeader className="pb-3">
-          <div className="flex items-center gap-2">
-              <div className="p-2 rounded-lg bg-primary/10">
-                <TrendingUp className="w-4 h-4 text-primary" />
+          <div className="flex items-center gap-2.5">
+              <div className="p-2 rounded-md bg-primary/10">
+                <TrendingUp className="w-4 h-4 text-primary" aria-hidden="true" />
               </div>
               <div>
-                <CardTitle className="text-base font-bold">Análise de Gasto por EPI (Pareto)</CardTitle>
+                <CardTitle className="text-base font-semibold">Análise de Gasto por EPI (Pareto)</CardTitle>
                 <p className="text-xs text-muted-foreground">
-                  Total consumido: <span className="font-bold font-mono text-foreground">R$ {totalConsumoValor.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}</span>
-                  <span className="ml-2 text-muted-foreground/70">• Regra 80/20</span>
+                  Total consumido: <span className="font-semibold tabular-nums text-foreground">R$ {totalConsumoValor.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}</span>
+                  <span className="ml-2 text-muted-foreground">• Regra 80/20</span>
+                  {agrupouOutrosPareto && (
+                    <span className="ml-2 text-muted-foreground">
+                      • Top {isMobile ? 6 : 10} de {totalEpisConsumo} EPIs + Outros
+                    </span>
+                  )}
                 </p>
               </div>
           </div>
         </CardHeader>
         <CardContent>
-          {consumoChartData.length === 0 ? (
+          {dashboardLoading ? (
+            <Skeleton className="h-[340px] w-full rounded-md" aria-label="Carregando gráfico de Pareto" />
+          ) : consumoChartData.length === 0 ? (
             <EmptyState icon={Package} title="Sem entregas com valor" description="Registre entregas com custo para visualizar a distribuição por EPI." bare />
           ) : (
-            <ResponsiveContainer width="100%" height={Math.max(320, consumoChartData.length * 44)}>
-              <ComposedChart data={consumoChartData} margin={{ left: isMobile ? 8 : 8, right: 24, top: 20, bottom: 40 }}>
-                <CartesianGrid strokeDasharray="3 3" className="stroke-muted" vertical={false} />
+            <ResponsiveContainer width="100%" height={isMobile ? 320 : 360}>
+              <ComposedChart data={consumoChartData} margin={{ left: isMobile ? 0 : 8, right: isMobile ? 12 : 24, top: 16, bottom: 16 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" vertical={false} />
                 <XAxis
                   dataKey="nome"
-                  tick={{ fill: 'hsl(220, 25%, 10%)', fontSize: isMobile ? 9 : 10 }}
+                  tick={{ fill: 'hsl(var(--foreground))', fontSize: isMobile ? 10 : 11 }}
                   interval={0}
-                  angle={-45}
+                  angle={-35}
                   textAnchor="end"
-                  height={140}
+                  height={isMobile ? 88 : 96}
                 />
                 <YAxis
                   yAxisId="valor"
                   orientation="left"
-                  tick={{ fill: 'hsl(220, 10%, 45%)', fontSize: 11 }}
+                  tick={{ fill: 'hsl(var(--muted-foreground))', fontSize: 11 }}
                   tickFormatter={v => `R$${v >= 1000 ? `${(v / 1000).toFixed(0)}k` : v}`}
                 />
                 <YAxis
                   yAxisId="percent"
                   orientation="right"
                   domain={[0, 100]}
-                  tick={{ fill: 'hsl(24, 95%, 53%)', fontSize: 11 }}
+                  tick={{ fill: 'hsl(var(--brand))', fontSize: 11 }}
                   tickFormatter={v => `${v}%`}
                 />
                 <Tooltip
@@ -924,19 +913,19 @@ export default function Dashboard() {
                     if (!active || !payload?.length) return null;
                     const d = payload[0]?.payload;
                     return (
-                      <div className="bg-background border border-border/50 rounded-xl px-3 py-2 shadow-xl text-xs space-y-1">
+                      <div className="bg-card border border-border rounded-lg px-3 py-2 shadow-sm text-xs space-y-1">
                         <p className="font-semibold text-foreground">{d.nome}</p>
                         <p className="text-muted-foreground">
-                          Qtd consumida: <span className="font-mono font-bold text-foreground">{d.qtd}</span>
+                          Qtd consumida: <span className="tabular-nums font-semibold text-foreground">{d.qtd}</span>
                         </p>
                         <p className="text-muted-foreground">
-                          Gasto: <span className="font-mono font-bold text-foreground">R$ {d.valor.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}</span>
+                          Gasto: <span className="tabular-nums font-semibold text-foreground">R$ {d.valor.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}</span>
                         </p>
                         <p className="text-muted-foreground">
-                          Individual: <span className="font-mono font-bold text-foreground">{d.percentualIndividual}%</span>
+                          Individual: <span className="tabular-nums font-semibold text-foreground">{d.percentualIndividual}%</span>
                         </p>
                         <p className="text-muted-foreground">
-                          Acumulado: <span className="font-mono font-bold" style={{ color: 'hsl(24, 95%, 53%)' }}>{d.percentualAcumulado}%</span>
+                          Acumulado: <span className="tabular-nums font-semibold text-brand">{d.percentualAcumulado}%</span>
                         </p>
                       </div>
                     );
@@ -945,119 +934,164 @@ export default function Dashboard() {
                 <ReferenceLine
                   yAxisId="percent"
                   y={80}
-                  stroke="hsl(0, 72%, 51%)"
+                  stroke="hsl(var(--destructive))"
                   strokeDasharray="6 3"
-                  strokeWidth={2}
-                  label={{ value: "80%", position: "right", fill: "hsl(0, 72%, 51%)", fontSize: 12, fontWeight: 700 }}
+                  strokeWidth={1.5}
+                  label={{ value: "80%", position: "right", fill: "hsl(var(--destructive))", fontSize: 11, fontWeight: 600 }}
                 />
-                <Bar yAxisId="valor" dataKey="valor" radius={[6, 6, 0, 0]} barSize={isMobile ? 20 : 32}>
+                <Bar yAxisId="valor" dataKey="valor" radius={[4, 4, 0, 0]} barSize={isMobile ? 20 : 32}>
                   {consumoChartData.map((_, index) => (
-                    <Cell key={`cell-${index}`} fill={CHART_COLORS[index % CHART_COLORS.length]} />
+                    <Cell key={`cell-${index}`} fill={index < 3 ? "hsl(var(--primary))" : "hsl(var(--primary) / 0.55)"} />
                   ))}
                 </Bar>
                 <Line
                   yAxisId="percent"
                   type="monotone"
                   dataKey="percentualAcumulado"
-                  stroke="hsl(24, 95%, 53%)"
-                  strokeWidth={3}
-                  dot={{ r: 5, fill: "hsl(24, 95%, 53%)", stroke: "hsl(0, 0%, 100%)", strokeWidth: 2 }}
-                  activeDot={{ r: 7, fill: "hsl(24, 95%, 53%)", stroke: "hsl(0, 0%, 100%)", strokeWidth: 2 }}
+                  stroke="hsl(var(--brand))"
+                  strokeWidth={2.5}
+                  dot={{ r: 4, fill: "hsl(var(--brand))", stroke: "hsl(var(--card))", strokeWidth: 2 }}
+                  activeDot={{ r: 6, fill: "hsl(var(--brand))", stroke: "hsl(var(--card))", strokeWidth: 2 }}
                 />
               </ComposedChart>
             </ResponsiveContainer>
           )}
         </CardContent>
       </Card>
-      </motion.div>
 
-      {/* Mobile: Tabs | Desktop: stacked */}
-      <motion.div variants={fadeUp} custom={9}>
-      {isMobile ? (
-        <Tabs defaultValue="consumo" className="w-full">
-          <TabsList className="w-full grid grid-cols-4 h-11">
-            <TabsTrigger value="consumo" className="text-xs font-semibold">
-              <TrendingUp className="w-3.5 h-3.5 mr-1" /> Consumo
-            </TabsTrigger>
-            <TabsTrigger value="alertas" className="text-xs font-semibold">
-              <AlertTriangle className="w-3.5 h-3.5 mr-1" /> Alertas
-              {alertasEstoque.length > 0 && (
-                <span className="ml-1 bg-destructive text-destructive-foreground text-[10px] rounded-full px-1.5 animate-pulse">{alertasEstoque.length}</span>
-              )}
-            </TabsTrigger>
-            <TabsTrigger value="entregas" className="text-xs font-semibold">
-              <ClipboardList className="w-3.5 h-3.5 mr-1" /> Entregas
-            </TabsTrigger>
-            <TabsTrigger value="responsaveis" className="text-xs font-semibold">
-              <Users className="w-3.5 h-3.5 mr-1" /> Resp.
-            </TabsTrigger>
-          </TabsList>
-
-          <TabsContent value="consumo">
-            <Card className="shadow-md border-border/50">
-              <CardHeader className="pb-2">
-                <div className="flex items-center gap-2">
-                  <div className="p-1.5 rounded-lg bg-primary/10">
-                    <TrendingUp className="w-3.5 h-3.5 text-primary" />
+      {/* Média Mensal de Consumo (desktop: tabela preservada; mobile: cards) */}
+      <Card className={cardSurface}>
+        <CardHeader className="pb-3">
+          <div className="flex items-center gap-2.5">
+            <div className="p-2 rounded-md bg-primary/10">
+              <TrendingUp className="w-4 h-4 text-primary" aria-hidden="true" />
+            </div>
+            <div>
+              <CardTitle className="text-base font-semibold">Média Mensal de Consumo por EPI</CardTitle>
+              <p className="text-xs text-muted-foreground">Base para planejamento de compras</p>
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent className="p-0">
+          {mediaMensalEPI.length === 0 ? (
+            <div className="p-6">
+              <EmptyState icon={TrendingUp} title="Sem histórico de consumo" description="Nenhuma entrega registrada para calcular a média mensal." bare />
+            </div>
+          ) : isMobile ? (
+            <div className="space-y-2 p-3">
+              {mediaMensalEPI.map(e => (
+                <div key={e.id} className="rounded-lg border border-border p-3 space-y-2 hover:bg-muted/30 transition-colors">
+                  <div className="flex justify-between items-start gap-2">
+                    <span className="font-semibold text-sm leading-tight">{e.nome}</span>
+                    {e.diasEstoque !== null && (
+                      <span className={`text-xs font-mono font-semibold px-2 py-0.5 rounded-full shrink-0 ${
+                        e.diasEstoque <= 30 ? "bg-destructive/10 text-destructive" :
+                        e.diasEstoque <= 90 ? "bg-warning/10 text-warning" :
+                        "bg-success/10 text-success"
+                      }`}>
+                        {e.diasEstoque}d
+                      </span>
+                    )}
                   </div>
-                  <div>
-                    <CardTitle className="text-sm font-bold">Média Mensal de Consumo</CardTitle>
-                    <p className="text-[10px] text-muted-foreground">Planejamento de compras</p>
+                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground tabular-nums">
+                    <span>Média: <strong className="text-foreground">{e.media}/mês</strong></span>
+                    <span>Estoque: <strong className="text-foreground">{e.estoqueAtual}</strong></span>
+                    <span>Total: <strong className="text-foreground">{e.totalEntregue}</strong></span>
                   </div>
                 </div>
-              </CardHeader>
-              <CardContent className="p-0">
-                {mediaMensalEPI.length === 0 ? (
-                  <p className="text-sm text-muted-foreground py-6 text-center">Nenhuma entrega registrada</p>
-                ) : (
-                  <div className="space-y-2 p-3">
+              ))}
+            </div>
+          ) : (
+            <div className="p-4 pt-0">
+              <DataTable maxHeightClass="max-h-[420px]">
+                <Table>
+                  <TableHeader className="sticky top-0 z-20 bg-card">
+                    <TableRow>
+                      <TableHead className={`${colunaIdentificacao} z-30 font-semibold min-w-[180px]`}>EPI</TableHead>
+                      {mesesOrdenados.map(m => (
+                        <TableHead key={m} className="text-center whitespace-nowrap tabular-nums">
+                          {m.split("-").reverse().join("/")}
+                        </TableHead>
+                      ))}
+                      <TableHead className="text-right font-semibold whitespace-nowrap">Média/Mês</TableHead>
+                      <TableHead className="text-right font-semibold whitespace-nowrap">Estoque</TableHead>
+                      <TableHead className="text-right font-semibold whitespace-nowrap">Duração</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
                     {mediaMensalEPI.map(e => (
-                      <div key={e.id} className="rounded-xl border border-border/60 p-3 space-y-2 hover:bg-muted/30 transition-colors">
-                        <div className="flex justify-between items-start">
-                          <span className="font-semibold text-sm leading-tight">{e.nome}</span>
-                          {e.diasEstoque !== null && (
-                            <span className={`text-xs font-mono font-bold px-2 py-0.5 rounded-full ${
-                              e.diasEstoque <= 30 ? "bg-destructive/10 text-destructive animate-pulse" :
+                      <TableRow key={e.id} className="hover:bg-muted/30">
+                        <TableCell
+                          className={`${colunaIdentificacao} font-medium max-w-[200px] truncate`}
+                          title={e.nome}
+                        >
+                          {e.nome}
+                        </TableCell>
+                        {mesesOrdenados.map(m => (
+                          <TableCell key={m} className="text-center tabular-nums text-sm">
+                            {e.porMes[m] || <span className="text-muted-foreground/40">0</span>}
+                          </TableCell>
+                        ))}
+                        <TableCell className="text-right tabular-nums text-sm font-semibold text-primary">{e.media}</TableCell>
+                        <TableCell className="text-right tabular-nums text-sm">{e.estoqueAtual}</TableCell>
+                        <TableCell className="text-right">
+                          {e.diasEstoque !== null ? (
+                            <span className={`tabular-nums text-xs font-semibold px-2 py-0.5 rounded-full ${
+                              e.diasEstoque <= 30 ? "bg-destructive/10 text-destructive" :
                               e.diasEstoque <= 90 ? "bg-warning/10 text-warning" :
-                              "bg-[hsl(142,71%,45%)]/10 text-[hsl(142,71%,32%)]"
+                              "bg-success/10 text-success"
                             }`}>
                               {e.diasEstoque}d
                             </span>
-                          )}
-                        </div>
-                        <div className="flex gap-4 text-xs text-muted-foreground">
-                          <span>Média: <strong className="text-foreground">{e.media}/mês</strong></span>
-                          <span>Estoque: <strong className="text-foreground">{e.estoqueAtual}</strong></span>
-                          <span>Total: <strong className="text-foreground">{e.totalEntregue}</strong></span>
-                        </div>
-                      </div>
+                          ) : "—"}
+                        </TableCell>
+                      </TableRow>
                     ))}
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-          </TabsContent>
+                  </TableBody>
+                </Table>
+              </DataTable>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+        </TabsContent>
+
+        <TabsContent value="operacional" className="space-y-6 mt-0">
+      {/* Alertas, Últimas Entregas e Entregas por Responsável — sem Card aninhado */}
+      {isMobile ? (
+        <Tabs defaultValue="alertas" className="w-full">
+          <TabsList className="w-full grid grid-cols-3 h-10">
+            <TabsTrigger value="alertas" className="text-xs font-medium">
+              <AlertTriangle className="w-3.5 h-3.5 mr-1" aria-hidden="true" /> Alertas
+              {alertasEstoque.length > 0 && (
+                <span className="ml-1 bg-destructive text-destructive-foreground text-xs rounded-full px-1.5 tabular-nums">{alertasEstoque.length}</span>
+              )}
+            </TabsTrigger>
+            <TabsTrigger value="entregas" className="text-xs font-medium">
+              <ClipboardList className="w-3.5 h-3.5 mr-1" aria-hidden="true" /> Entregas
+            </TabsTrigger>
+            <TabsTrigger value="responsaveis" className="text-xs font-medium">
+              <Users className="w-3.5 h-3.5 mr-1" aria-hidden="true" /> Resp.
+            </TabsTrigger>
+          </TabsList>
 
           <TabsContent value="alertas">
-            <Card className={`shadow-md border-border/50 ${alertasEstoque.length > 0 ? "border-destructive/30" : ""}`}>
+            <Card className={`${cardSurface} ${alertasEstoque.length > 0 ? "border-destructive/30" : ""}`}>
               <CardHeader className="pb-2">
                 <div className="flex items-center gap-2">
-                  <div className={`p-1.5 rounded-lg ${alertasEstoque.length > 0 ? "bg-destructive/10" : "bg-[hsl(142,71%,45%)]/10"}`}>
-                    <AlertTriangle className={`w-3.5 h-3.5 ${alertasEstoque.length > 0 ? "text-destructive" : "text-[hsl(142,71%,45%)]"}`} />
+                  <div className={`p-1.5 rounded-md ${alertasEstoque.length > 0 ? "bg-destructive/10" : "bg-success/10"}`}>
+                    <AlertTriangle className={`w-4 h-4 ${alertasEstoque.length > 0 ? "text-destructive" : "text-success"}`} aria-hidden="true" />
                   </div>
-                  <CardTitle className="text-sm font-bold">Alertas de Estoque</CardTitle>
+                  <CardTitle className="text-sm font-semibold">Alertas de Estoque</CardTitle>
                 </div>
               </CardHeader>
               <CardContent className="space-y-2">
                 {alertasEstoque.length === 0 ? (
-                  <div className="flex flex-col items-center py-6 gap-2">
-                    <ShieldCheck className="w-10 h-10 text-[hsl(142,71%,45%)]" />
-                    <p className="text-sm font-medium text-[hsl(142,71%,32%)]">Todos os estoques estão OK!</p>
-                  </div>
+                  <EmptyState icon={ShieldCheck} title="Estoques em dia" description="Todos os EPIs estão acima do estoque mínimo." bare />
                 ) : alertasEstoque.map(a => (
-                  <div key={a.id} className="flex justify-between items-center text-sm p-3 rounded-xl bg-destructive/5 border border-destructive/10">
-                    <span><span className="font-semibold">{a.nome}</span> — estoque crítico</span>
-                    <span className="text-destructive font-mono text-xs font-bold bg-destructive/10 px-2 py-0.5 rounded-full">{a.estoque} un.</span>
+                  <div key={a.id} className="flex justify-between items-center text-sm p-3 rounded-lg bg-destructive/5 border border-destructive/15">
+                    <span className="min-w-0 truncate mr-2"><span className="font-medium">{a.nome}</span> — estoque crítico</span>
+                    <span className="text-destructive tabular-nums text-xs font-semibold bg-destructive/10 px-2 py-0.5 rounded-full shrink-0">{a.estoque} un.</span>
                   </div>
                 ))}
               </CardContent>
@@ -1065,25 +1099,25 @@ export default function Dashboard() {
           </TabsContent>
 
           <TabsContent value="entregas">
-            <Card className="shadow-md border-border/50">
+            <Card className={cardSurface}>
               <CardHeader className="pb-2">
                 <div className="flex items-center gap-2">
-                  <div className="p-1.5 rounded-lg bg-[hsl(199,89%,48%)]/10">
-                    <ClipboardList className="w-3.5 h-3.5 text-[hsl(199,89%,48%)]" />
+                  <div className="p-1.5 rounded-md bg-info/10">
+                    <ClipboardList className="w-4 h-4 text-info" aria-hidden="true" />
                   </div>
-                  <CardTitle className="text-sm font-bold">Últimas Entregas</CardTitle>
+                  <CardTitle className="text-sm font-semibold">Últimas Entregas</CardTitle>
                 </div>
               </CardHeader>
               <CardContent>
                 {recentEntregas.length === 0 ? (
-                  <p className="text-sm text-muted-foreground py-4 text-center">Nenhuma entrega registrada</p>
+                  <EmptyState icon={ClipboardList} title="Nenhuma entrega registrada" description="As entregas recentes aparecerão aqui." bare />
                 ) : (
                   <div className="space-y-2 max-h-[400px] overflow-y-auto pr-1">
                     {recentEntregas.map(e => (
-                      <div key={e.id} className="rounded-xl bg-muted/40 p-3 space-y-0.5 hover:bg-muted/60 transition-colors">
-                        <div className="flex justify-between items-center">
-                          <span className="font-semibold text-sm">{e.funcionarioNome}</span>
-                          <span className="text-[10px] text-muted-foreground font-mono bg-muted px-2 py-0.5 rounded-full">{e.data}</span>
+                      <div key={e.id} className="rounded-lg bg-muted/40 p-3 space-y-0.5 hover:bg-muted/60 transition-colors">
+                        <div className="flex justify-between items-center gap-2">
+                          <span className="font-medium text-sm truncate">{e.funcionarioNome}</span>
+                          <span className="text-xs text-muted-foreground font-mono bg-muted px-2 py-0.5 rounded-full shrink-0">{e.data}</span>
                         </div>
                         <p className="text-xs text-muted-foreground truncate">{e.epiNome} ({e.quantidade}x)</p>
                       </div>
@@ -1095,29 +1129,29 @@ export default function Dashboard() {
           </TabsContent>
 
           <TabsContent value="responsaveis">
-            <Card className="shadow-md border-border/50">
+            <Card className={cardSurface}>
               <CardHeader className="pb-2">
                 <div className="flex items-center gap-2">
-                  <div className="p-1.5 rounded-lg bg-primary/10">
-                    <Users className="w-3.5 h-3.5 text-primary" />
+                  <div className="p-1.5 rounded-md bg-primary/10">
+                    <Users className="w-4 h-4 text-primary" aria-hidden="true" />
                   </div>
-                  <CardTitle className="text-sm font-bold">Entregas por Responsável</CardTitle>
+                  <CardTitle className="text-sm font-semibold">Entregas por Responsável</CardTitle>
                 </div>
               </CardHeader>
               <CardContent>
                 {entregasPorResponsavel.length === 0 ? (
-                  <p className="text-sm text-muted-foreground py-6 text-center">Nenhuma entrega registrada</p>
+                  <EmptyState icon={Users} title="Nenhuma entrega registrada" description="O ranking por responsável aparecerá após a primeira entrega." bare />
                 ) : (
                   <div className="space-y-2">
                     {entregasPorResponsavel.map((r, idx) => (
-                      <div key={r.nome} className="flex items-center justify-between text-sm p-3 rounded-xl bg-muted/40 hover:bg-muted/60 transition-colors">
+                      <div key={r.nome} className="flex items-center justify-between text-sm p-3 rounded-lg bg-muted/40 hover:bg-muted/60 transition-colors">
                         <div className="flex items-center gap-2 min-w-0">
-                          <span className={`w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-bold text-white shrink-0 ${idx < 3 ? "bg-primary" : "bg-primary/50"}`}>
+                          <span className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-semibold text-primary-foreground shrink-0 ${idx < 3 ? "bg-primary" : "bg-primary/50"}`}>
                             {idx + 1}
                           </span>
-                          <span className="font-semibold truncate">{r.nome}</span>
+                          <span className="font-medium truncate">{r.nome}</span>
                         </div>
-                        <span className="font-mono text-xs font-bold bg-primary/10 text-primary px-2 py-0.5 rounded-full shrink-0">{r.quantidade} un.</span>
+                        <span className="tabular-nums text-xs font-semibold bg-primary/10 text-primary px-2 py-0.5 rounded-full shrink-0">{r.quantidade} un.</span>
                       </div>
                     ))}
                   </div>
@@ -1127,84 +1161,7 @@ export default function Dashboard() {
           </TabsContent>
         </Tabs>
       ) : (
-        <>
-          <Card className="shadow-md border-border/50">
-              <CardHeader className="pb-3">
-                  <div className="flex items-center gap-2">
-                    <div className="p-2 rounded-lg bg-primary/10">
-                      <TrendingUp className="w-4 h-4 text-primary" />
-                    </div>
-                    <div>
-                      <CardTitle className="text-base font-bold">Média Mensal de Consumo por EPI</CardTitle>
-                      <p className="text-xs text-muted-foreground">
-                        Base para planejamento de compras
-                      </p>
-                    </div>
-                  </div>
-              </CardHeader>
-            <CardContent className="p-0">
-              {mediaMensalEPI.length === 0 ? (
-                <p className="text-sm text-muted-foreground py-6 text-center">Nenhuma entrega registrada para calcular média</p>
-              ) : (
-                <div className="overflow-x-auto max-h-[420px] overflow-y-auto">
-                  <Table>
-                    <TableHeader className="sticky top-0 z-20 bg-card">
-                      <TableRow>
-                        <TableHead className="sticky left-0 bg-card z-30 font-bold">EPI</TableHead>
-                        {mesesOrdenados.map(m => (
-                          <TableHead key={m} className="text-center whitespace-nowrap">
-                            {m.split("-").reverse().join("/")}
-                          </TableHead>
-                        ))}
-                        <TableHead className="text-right font-bold">Média/Mês</TableHead>
-                        <TableHead className="text-right font-bold">Estoque</TableHead>
-                        <TableHead className="text-right font-bold">Duração</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {mediaMensalEPI.map(e => (
-                        <TableRow key={e.id} className="hover:bg-muted/30">
-                          <TableCell className="font-semibold sticky left-0 bg-card z-10 max-w-[180px] truncate">{e.nome}</TableCell>
-                          {mesesOrdenados.map(m => (
-                            <TableCell key={m} className="text-center font-mono text-sm">
-                              {e.porMes[m] || <span className="text-muted-foreground/40">0</span>}
-                            </TableCell>
-                          ))}
-                          <TableCell className="text-right font-mono text-sm font-bold text-primary">{e.media}</TableCell>
-                          <TableCell className="text-right font-mono text-sm">{e.estoqueAtual}</TableCell>
-                          <TableCell className="text-right">
-                            {e.diasEstoque !== null ? (
-                              <span className={`font-mono text-sm font-bold px-2 py-0.5 rounded-full ${
-                                e.diasEstoque <= 30 ? "bg-destructive/10 text-destructive" :
-                                e.diasEstoque <= 90 ? "bg-warning/10 text-warning" :
-                                "bg-[hsl(142,71%,45%)]/10 text-[hsl(142,71%,32%)]"
-                              }`}>
-                                {e.diasEstoque}d
-                              </span>
-                            ) : "—"}
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                </div>
-              )}
-            </CardContent>
-          </Card>
-
-          <Card className="shadow-md border-border/50">
-              <CardHeader className="pb-3">
-                  <div className="flex items-center gap-2">
-                    <div className="p-2 rounded-lg bg-muted">
-                      <AlertTriangle className="w-4 h-4 text-muted-foreground" />
-                    </div>
-                    <div>
-                      <CardTitle className="text-base font-bold">Alertas, Entregas e Responsáveis</CardTitle>
-                      <p className="text-xs text-muted-foreground">Detalhamento operacional</p>
-                    </div>
-                  </div>
-              </CardHeader>
-            <CardContent>
+        <div className="space-y-6">
           <div className="grid gap-4 lg:grid-cols-2">
             {/* Alerts */}
             {(() => {
@@ -1212,15 +1169,15 @@ export default function Dashboard() {
                const semEstoque = alertItems.filter(a => a.estoque === 0);
                const baixoEstoque = alertItems.filter(a => a.estoque > 0);
               return (
-                <Card className={`shadow-md border-border/50 ${alertasEstoque.length > 0 ? "border-destructive/30" : ""}`}>
+                <Card className={`${cardSurface} ${alertasEstoque.length > 0 ? "border-destructive/30" : ""}`}>
                   <CardHeader className="pb-3">
-                    <div className="flex items-center gap-2">
-                      <div className={`p-2 rounded-lg ${alertasEstoque.length > 0 ? "bg-destructive/10" : "bg-[hsl(142,71%,45%)]/10"}`}>
-                        <AlertTriangle className={`w-4 h-4 ${alertasEstoque.length > 0 ? "text-destructive" : "text-[hsl(142,71%,45%)]"}`} />
+                    <div className="flex items-center gap-2.5">
+                      <div className={`p-2 rounded-md ${alertasEstoque.length > 0 ? "bg-destructive/10" : "bg-success/10"}`}>
+                        <AlertTriangle className={`w-4 h-4 ${alertasEstoque.length > 0 ? "text-destructive" : "text-success"}`} aria-hidden="true" />
                       </div>
-                      <CardTitle className="text-base font-bold">Alertas de Estoque</CardTitle>
+                      <CardTitle className="text-base font-semibold">Alertas de Estoque</CardTitle>
                       {alertasEstoque.length > 0 && (
-                        <span className="ml-auto bg-destructive text-destructive-foreground text-xs font-bold rounded-full px-2 py-0.5 animate-pulse">
+                        <span className="ml-auto bg-destructive text-destructive-foreground text-xs font-semibold tabular-nums rounded-full px-2 py-0.5">
                           {alertasEstoque.length}
                         </span>
                       )}
@@ -1228,24 +1185,21 @@ export default function Dashboard() {
                   </CardHeader>
                   <CardContent>
                     {alertasEstoque.length === 0 ? (
-                      <div className="flex flex-col items-center py-6 gap-2">
-                        <ShieldCheck className="w-12 h-12 text-[hsl(142,71%,45%)]" />
-                        <p className="text-sm font-medium text-[hsl(142,71%,32%)]">Todos os estoques dentro do limite!</p>
-                      </div>
+                      <EmptyState icon={ShieldCheck} title="Todos os estoques dentro do limite" description="Nenhum EPI está zerado ou abaixo do estoque mínimo." bare />
                     ) : (
                       <div className="space-y-3 max-h-[400px] overflow-y-auto pr-1">
                         {semEstoque.length > 0 && (
                           <div className="space-y-1.5">
                             <div className="flex items-center gap-2 sticky top-0 bg-card py-1 z-10">
-                              <span className="text-[11px] font-bold uppercase tracking-wider text-destructive">Sem Estoque</span>
-                              <span className="text-[10px] bg-destructive text-destructive-foreground font-bold rounded-full px-1.5 py-0.5">{semEstoque.length}</span>
+                              <span className="text-xs font-semibold uppercase tracking-wide text-destructive">Sem Estoque</span>
+                              <span className="text-xs bg-destructive text-destructive-foreground font-semibold tabular-nums rounded-full px-1.5 py-0.2">{semEstoque.length}</span>
                               <div className="flex-1 border-t border-destructive/20" />
                             </div>
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                               {semEstoque.map(a => (
                                 <div key={a.id} className="flex items-center justify-between text-xs p-2.5 rounded-lg bg-destructive/5 border border-destructive/15 hover:bg-destructive/10 transition-colors">
-                                  <span className="font-medium truncate mr-2">{a.nome}</span>
-                                  <span className="text-destructive font-mono text-[11px] font-bold bg-destructive/10 px-2 py-0.5 rounded-full shrink-0">0 un.</span>
+                                  <span className="font-medium truncate mr-2" title={a.nome}>{a.nome}</span>
+                                  <span className="text-destructive tabular-nums text-xs font-semibold bg-destructive/10 px-2 py-0.5 rounded-full shrink-0">0 un.</span>
                                 </div>
                               ))}
                             </div>
@@ -1254,15 +1208,15 @@ export default function Dashboard() {
                         {baixoEstoque.length > 0 && (
                           <div className="space-y-1.5">
                             <div className="flex items-center gap-2 sticky top-0 bg-card py-1 z-10">
-                              <span className="text-[11px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">Estoque Baixo</span>
-                              <span className="text-[10px] bg-amber-500 text-white font-bold rounded-full px-1.5 py-0.5">{baixoEstoque.length}</span>
-                              <div className="flex-1 border-t border-amber-300/40" />
+                              <span className="text-xs font-semibold uppercase tracking-wide text-warning">Estoque Baixo</span>
+                              <span className="text-xs bg-warning text-warning-foreground font-semibold tabular-nums rounded-full px-1.5 py-0.2">{baixoEstoque.length}</span>
+                              <div className="flex-1 border-t border-warning/30" />
                             </div>
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                               {baixoEstoque.map(a => (
-                                <div key={a.id} className="flex items-center justify-between text-xs p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/20 border border-amber-200/50 dark:border-amber-800/30 hover:bg-amber-100 dark:hover:bg-amber-950/30 transition-colors">
-                                  <span className="font-medium truncate mr-2">{a.nome}</span>
-                                  <span className="text-amber-700 dark:text-amber-300 font-mono text-[11px] font-bold bg-amber-100 dark:bg-amber-900/30 px-2 py-0.5 rounded-full shrink-0">{a.estoque} un.</span>
+                                <div key={a.id} className="flex items-center justify-between text-xs p-2.5 rounded-lg bg-warning/5 border border-warning/20 hover:bg-warning/10 transition-colors">
+                                  <span className="font-medium truncate mr-2" title={a.nome}>{a.nome}</span>
+                                  <span className="text-warning tabular-nums text-xs font-semibold bg-warning/10 px-2 py-0.5 rounded-full shrink-0">{a.estoque} un.</span>
                                 </div>
                               ))}
                             </div>
@@ -1276,27 +1230,27 @@ export default function Dashboard() {
             })()}
 
             {/* Recent deliveries */}
-            <Card className="shadow-md border-border/50">
+            <Card className={cardSurface}>
               <CardHeader className="pb-3">
-                <div className="flex items-center gap-2">
-                  <div className="p-2 rounded-lg bg-[hsl(199,89%,48%)]/10">
-                    <ClipboardList className="w-4 h-4 text-[hsl(199,89%,48%)]" />
+                <div className="flex items-center gap-2.5">
+                  <div className="p-2 rounded-md bg-info/10">
+                    <ClipboardList className="w-4 h-4 text-info" aria-hidden="true" />
                   </div>
-                  <CardTitle className="text-base font-bold">Últimas Entregas</CardTitle>
+                  <CardTitle className="text-base font-semibold">Últimas Entregas</CardTitle>
                 </div>
               </CardHeader>
               <CardContent>
                 {recentEntregas.length === 0 ? (
-                  <p className="text-sm text-muted-foreground py-4 text-center">Nenhuma entrega registrada</p>
+                  <EmptyState icon={ClipboardList} title="Nenhuma entrega registrada" description="As 20 entregas mais recentes aparecerão aqui." bare />
                 ) : (
                   <div className="space-y-2 max-h-[350px] overflow-y-auto pr-1">
                     {recentEntregas.map(e => (
-                      <div key={e.id} className="flex justify-between items-center text-sm p-3 rounded-xl bg-muted/40 hover:bg-muted/60 transition-colors">
+                      <div key={e.id} className="flex justify-between items-center text-sm p-3 rounded-lg bg-muted/40 hover:bg-muted/60 transition-colors">
                         <div className="min-w-0 flex-1 mr-2">
-                          <span className="font-semibold">{e.funcionarioNome}</span>
+                          <span className="font-medium">{e.funcionarioNome}</span>
                           <p className="text-xs text-muted-foreground truncate">{e.epiNome} ({e.quantidade}x)</p>
                         </div>
-                        <span className="text-[10px] text-muted-foreground font-mono bg-muted px-2 py-0.5 rounded-full whitespace-nowrap shrink-0">{e.data}</span>
+                        <span className="text-xs text-muted-foreground font-mono bg-muted px-2 py-0.5 rounded-full whitespace-nowrap shrink-0">{e.data}</span>
                       </div>
                     ))}
                   </div>
@@ -1305,22 +1259,24 @@ export default function Dashboard() {
             </Card>
           </div>
 
-          {/* Entregas por Colaborador */}
-          <Card className="shadow-md border-border/50 mt-4">
+          {/* Entregas por Responsável */}
+          <Card className={cardSurface}>
             <CardHeader className="pb-3">
-              <div className="flex items-center gap-2">
-                <div className="p-2 rounded-lg bg-primary/10">
-                  <Users className="w-4 h-4 text-primary" />
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 rounded-md bg-primary/10">
+                  <Users className="w-4 h-4 text-primary" aria-hidden="true" />
                 </div>
-                <CardTitle className="text-base font-bold">Entregas por Responsável</CardTitle>
+                <CardTitle className="text-base font-semibold">Entregas por Responsável</CardTitle>
                 {entregasPorResponsavel.length > 0 && (
-                  <span className="ml-auto text-xs text-muted-foreground font-medium">{entregasPorResponsavel.reduce((s, r) => s + r.quantidade, 0)} entregas</span>
+                  <span className="ml-auto text-xs text-muted-foreground font-medium tabular-nums">
+                    {entregasPorResponsavel.reduce((s, r) => s + r.quantidade, 0)} entregas
+                  </span>
                 )}
               </div>
             </CardHeader>
             <CardContent>
               {entregasPorResponsavel.length === 0 ? (
-                <p className="text-sm text-muted-foreground py-6 text-center">Nenhuma entrega registrada</p>
+                <EmptyState icon={Users} title="Nenhuma entrega registrada" description="Registre entregas para visualizar o volume por responsável." bare />
               ) : (
                 <ResponsiveContainer width="100%" height={Math.max(250, entregasPorResponsavel.length * 40)}>
                   <BarChart data={entregasPorResponsavel} layout="vertical" margin={{ left: 10, right: 40, top: 5, bottom: 5 }}>
@@ -1331,7 +1287,7 @@ export default function Dashboard() {
                       contentStyle={{ background: "hsl(var(--card))", border: "1px solid hsl(var(--border))", borderRadius: 8, fontSize: 12 }}
                       formatter={(value: number) => [`${value} un.`, "Quantidade"]}
                     />
-                    <Bar dataKey="quantidade" radius={[0, 6, 6, 0]} maxBarSize={28}>
+                    <Bar dataKey="quantidade" radius={[0, 4, 4, 0]} maxBarSize={28}>
                       {entregasPorResponsavel.map((_, idx) => (
                         <Cell key={idx} fill={idx < 3 ? "hsl(var(--primary))" : "hsl(var(--primary) / 0.5)"} />
                       ))}
@@ -1341,16 +1297,13 @@ export default function Dashboard() {
               )}
             </CardContent>
           </Card>
-          </CardContent>
-          </Card>
-        </>
+        </div>
       )}
-      </motion.div>
 
       {/* Previsão de estoque, tempo de uso real e quando se entrega mais. */}
-      <motion.div variants={fadeUp} custom={10}>
-        <AnaliseEpi epis={epis} entregas={entregas} funcionarios={funcionarios} />
-      </motion.div>
+      <AnaliseEpi epis={epis} entregas={entregas} funcionarios={funcionarios} />
+        </TabsContent>
+      </Tabs>
     </motion.div>
   );
 }

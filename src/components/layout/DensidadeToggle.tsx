@@ -4,7 +4,7 @@ import { aplicarDensidade, lerDensidade, type DensidadeInterface } from "@/lib/d
 import { cn } from "@/lib/utils";
 
 /** Alterna densidade confortável/compacta. Só apresentação; não muda dado. */
-export function DensidadeToggle({ compacto }: { compacto?: boolean }) {
+export function DensidadeToggle({ compacto, className }: { compacto?: boolean; className?: string }) {
   const [densidade, setDensidade] = useState<DensidadeInterface>("comfortable");
 
   useEffect(() => {
@@ -26,6 +26,7 @@ export function DensidadeToggle({ compacto }: { compacto?: boolean }) {
       className={cn(
         "flex items-center gap-2 rounded-lg text-xs text-sidebar-foreground/70 transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground",
         compacto ? "w-full justify-center p-2.5" : "w-full px-3 py-2",
+        className,
       )}
       aria-pressed={densidade === "compact"}
       aria-label={rotulo}
