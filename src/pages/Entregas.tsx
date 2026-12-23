@@ -60,11 +60,12 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { DataTable, colunaAcoes, colunaIdentificacao } from "@/components/ui/data-table";
 import { Textarea } from "@/components/ui/textarea";
 import { PageHeader } from "@/components/ui/page-header";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Badge } from "@/components/ui/badge";
 import { StatusBadge, type StatusTone } from "@/components/ui/status-badge";
 import { ListSkeleton } from "@/components/ui/list-skeleton";
-import { CloudOff, PackageOpen, Upload, X } from "lucide-react";
+import { CloudOff, PackageOpen, Upload, X, History, FileCheck2 } from "lucide-react";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { useToast } from "@/hooks/use-toast";
 import SignatureCanvas, { type SignatureCanvasRef } from "@/components/SignatureCanvas";
@@ -726,13 +727,32 @@ export default function Entregas() {
     return map;
   }, [entregas]);
 
+  const [abaAtiva, setAbaAtiva] = useState<"entregas" | "fichas" | "historico">("entregas");
+  const [filtroTipo, setFiltroTipo] = useState<string>("todos");
+  const [filtroAssinatura, setFiltroAssinatura] = useState<string>("todas");
+
   const filteredEntregas = useMemo(() => {
-    if (!searchTerm) return entregas;
     return entregas.filter(e => {
-      const func = funcionarios.find(f => f.id === e.funcionario_id);
-      return func && matchFunc(func, searchTerm);
+      if (searchTerm) {
+        const func = funcionarios.find(f => f.id === e.funcionario_id);
+        if (!func || !matchFunc(func, searchTerm)) return false;
+      }
+      if (filtroTipo !== "todos" && e.tipo !== filtroTipo) return false;
+      if (filtroAssinatura === "assinadas" && (!e.assinatura_colaborador || e.tipo === "devolucao")) return false;
+      if (filtroAssinatura === "pendentes" && (!!e.assinatura_colaborador || e.tipo === "devolucao")) return false;
+      return true;
     });
-  }, [entregas, funcionarios, searchTerm]);
+  }, [entregas, funcionarios, searchTerm, filtroTipo, filtroAssinatura]);
+
+  const pendentesPorFunc = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const e of entregas) {
+      if (!e.assinatura_colaborador && e.tipo !== "devolucao") {
+        map.set(e.funcionario_id, (map.get(e.funcionario_id) || 0) + 1);
+      }
+    }
+    return map;
+  }, [entregas]);
 
   const fichaFilteredFuncs = useMemo(() => {
     const base = fichaSearch ? funcionarios.filter(f => matchFunc(f, fichaSearch)) : funcionarios;
@@ -1848,13 +1868,15 @@ export default function Entregas() {
     setFichaOpen(false);
   };
 
+  const temFiltrosAtivos = Boolean(searchTerm) || filtroTipo !== "todos" || filtroAssinatura !== "todas";
+
   return (
     /* pb no celular: o botão flutuante cobriria o rodapé do último card, que
        é justamente onde ficam a observação e os botões de ação. */
-    <div className="space-y-4 sm:space-y-6 pb-16 lg:pb-0">
+    <div className="tela-larga space-y-4 sm:space-y-6 pb-16 lg:pb-0">
       <PageHeader
         title="Entregas e Fichas"
-        subtitle="Entregas, assinaturas e devoluções de EPI."
+        subtitle="Controle de entregas, devoluções, fichas assinadas e histórico de EPIs."
         actions={
           <>
             {/* A tela abre com o retrato guardado no aparelho e só depois
@@ -1864,340 +1886,641 @@ export default function Entregas() {
                 à toa: enquanto a atualização não chega, o botão diz que está
                 conferindo em vez de afirmar quantas faltam. */}
             {canEdit && unsignedEntregas.length > 0 && (
-              <Button variant="outline" onClick={() => openSignExisting()} disabled={!assinaturasConferidas}
-                className="text-xs sm:text-sm border-amber-500 text-amber-600 hover:bg-amber-50">
+              <Button
+                variant="outline"
+                onClick={() => openSignExisting()}
+                disabled={!assinaturasConferidas}
+                className="h-11 lg:h-9 text-xs sm:text-sm border-warning/40 text-warning hover:bg-warning/10"
+              >
                 {!assinaturasConferidas
-                  ? <><Loader2 className="w-4 h-4 mr-1 sm:mr-2 animate-spin" />Conferindo assinaturas…</>
-                  : <><PenLine className="w-4 h-4 mr-1 sm:mr-2" />Assinar ({unsignedEntregas.length})</>}
-              </Button>
-            )}
-            {podeFicha && (
-              <Button variant="outline" onClick={() => openFicha()} className="text-xs sm:text-sm">
-                <FileText className="w-4 h-4 mr-1 sm:mr-2" />Ficha
-              </Button>
-            )}
-            {canEdit && (
-              <Button variant="outline" onClick={() => setAssinarHistoricoAberto(true)} className="text-xs sm:text-sm" title="Colher ciência das entregas do histórico que vieram sem assinatura">
-                <PenLine className="w-4 h-4 mr-1 sm:mr-2" />Assinar histórico
-              </Button>
-            )}
-            {(isSuperAdmin || isPrincipal) && (
-              <Button variant="outline" onClick={() => setHistoricoAberto(true)} className="text-xs sm:text-sm" title="Trazer entregas e assinaturas do sistema anterior">
-                <Upload className="w-4 h-4 mr-1 sm:mr-2" />Importar histórico
-              </Button>
-            )}
-            {(isSuperAdmin || isPrincipal) && (
-              <Button variant="outline" onClick={() => setFichasPdfAberto(true)} className="text-xs sm:text-sm" title="Assinaturas das Fichas de EPI em PDF do sistema anterior">
-                <PenLine className="w-4 h-4 mr-1 sm:mr-2" />Fichas assinadas (PDF)
+                  ? <><Loader2 className="w-4 h-4 mr-1.5 animate-spin" />Conferindo assinaturas…</>
+                  : <><PenLine className="w-4 h-4 mr-1.5" />Assinar pendentes ({unsignedEntregas.length})</>}
               </Button>
             )}
             {/* No celular esta ação vira o botão flutuante lá embaixo — perto
                 do polegar e sem ocupar altura no topo, que é onde a lista
-                precisa de espaço. No desktop não há barra inferior nem
-                problema de alcance, então segue como botão comum. */}
+                precisa de espaço. No desktop segue como único CTA primário. */}
             {canCreate && (
-              <Button onClick={() => { refetchEpis(); setOpen(true); }} className="hidden lg:inline-flex text-xs sm:text-sm">
-                <Plus className="w-4 h-4 mr-1 sm:mr-2" />Nova entrega
+              <Button onClick={() => { refetchEpis(); setOpen(true); }} className="hidden lg:inline-flex text-sm">
+                <Plus className="w-4 h-4 mr-1.5" />Nova entrega
               </Button>
             )}
           </>
         }
       />
 
-      <div className="relative max-w-md">
-        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-        <Input className="pl-9" placeholder="Buscar por CPF, matrícula ou nome..." value={searchTerm} onChange={e => setSearchTerm(e.target.value)} />
-      </div>
+      <Tabs
+        value={abaAtiva}
+        onValueChange={(v) => setAbaAtiva(v as "entregas" | "fichas" | "historico")}
+        className="space-y-4"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <TabsList className="w-full sm:w-auto grid grid-cols-3 sm:inline-flex h-11 lg:h-10">
+            <TabsTrigger value="entregas" className="text-xs sm:text-sm font-medium gap-1.5">
+              <PackageOpen className="w-4 h-4 hidden sm:inline" aria-hidden="true" />
+              Entregas
+              <span className="hidden sm:inline text-xs text-muted-foreground tabular-nums">({entregas.length})</span>
+            </TabsTrigger>
+            <TabsTrigger value="fichas" className="text-xs sm:text-sm font-medium gap-1.5">
+              <FileText className="w-4 h-4 hidden sm:inline" aria-hidden="true" />
+              Fichas de EPI
+            </TabsTrigger>
+            <TabsTrigger value="historico" className="text-xs sm:text-sm font-medium gap-1.5">
+              <History className="w-4 h-4 hidden sm:inline" aria-hidden="true" />
+              Histórico
+            </TabsTrigger>
+          </TabsList>
 
-      {loading ? (
-        <ListSkeleton rows={5} />
-      ) : (
-        <>
-          {/* Mobile card layout */}
-          <div className="space-y-3 lg:hidden">
-            {filteredEntregas.length === 0 ? (
-              searchTerm ? (
-                <EmptyState icon={Search} title="Nenhum resultado encontrado" description="Tente ajustar o termo de busca." />
-              ) : (
-                <EmptyState
-                  icon={semCopiaOffline ? CloudOff : PackageOpen}
-                  title={semCopiaOffline ? TEXTO_SEM_COPIA.titulo : "Nenhuma entrega registrada"}
-                  description={semCopiaOffline ? TEXTO_SEM_COPIA.descricao : "Registre a primeira entrega de EPI para iniciar o controle do colaborador."}
-                  action={canCreate ? (
-                    <Button onClick={() => { refetchEpis(); setOpen(true); }}>
-                      <Plus className="w-4 h-4 mr-2" />Nova Entrega
-                    </Button>
-                  ) : undefined}
-                />
-              )
-            ) : filteredEntregas.map(e => (
-              <Card key={e.id} className="overflow-hidden">
-                <CardContent className="p-4">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5 mb-1.5 flex-wrap">
-                        {offlinePendingIds.has(e.id) && (
-                          <StatusBadge tone="info" size="sm"><WifiOff className="w-3 h-3 mr-0.5" />Offline</StatusBadge>
-                        )}
-                        {/* Nem tipo nem situação viram selo aqui: os dois
-                            aparecem logo abaixo, em campos rotulados. Lado a
-                            lado no topo, "Substituição" (motivo) e
-                            "Substituído" (situação) liam como a mesma palavra
-                            repetida — o rótulo é o que distingue as duas.
-                            Na tabela do desktop não há campos rotulados, então
-                            lá as colunas Tipo e Status seguem como estão. */}
+          {abaAtiva === "entregas" && (
+            <p className="text-xs text-muted-foreground tabular-nums">
+              {filteredEntregas.length} de {entregas.length} movimentações
+            </p>
+          )}
+        </div>
 
-                        {/* Devolução não é assinada — antes saía um "—" solto
-                            entre os selos, que só polui: ausência de selo já
-                            diz que não há assinatura a mostrar. */}
-                        {e.tipo === "devolucao" ? null : e.assinatura_colaborador ? (
-                          e.assinatura_colaborador === "BIOMETRIA_DIGITAL" || e.assinatura_colaborador === "RECONHECIMENTO_FACIAL" ? (
-                            <span className="inline-flex items-center gap-0.5 text-[10px] text-success font-medium">
-                              <ScanFace className="w-3 h-3" />Rec. Facial
-                              {(e as any).foto_reconhecimento && <Camera className="w-3 h-3 ml-0.5" />}
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-0.5 text-[10px] text-success font-medium"><CheckCircle2 className="w-3 h-3" />Assinado</span>
-                          )
-                        ) : (
-                          /* Enquanto o servidor não confirmou nesta abertura, a
-                             ausência de assinatura no retrato local não prova
-                             nada — pode ser só campo que não veio. Marcar
-                             "Pendente" aqui alarma com entrega já assinada. */
-                          !assinaturasConferidas ? (
-                            <span className="inline-flex items-center gap-0.5 text-[10px] text-muted-foreground"><Loader2 className="w-3 h-3 animate-spin" />Conferindo</span>
-                          ) : (
-                            <span className="inline-flex items-center gap-0.5 text-[10px] text-amber-500 font-medium"><AlertCircle className="w-3 h-3" />Pendente</span>
-                          )
-                        )}
-                      </div>
-                      {/* Identificação em grade de duas colunas: código à
-                          esquerda, descrição à direita. É o que alinha a
-                          segunda linha de um nome longo com a primeira palavra
-                          — e não embaixo do número, que é o que acontece
-                          quando código e nome ficam no mesmo parágrafo. */}
-                      {(() => {
-                        const func = funcionarioPorId.get(e.funcionario_id);
-                        const epi = epiPorId.get(e.epi_id);
-                        return (
-                          <div className="flex flex-col gap-2">
-                            <div className="flex flex-col">
-                              <span className="font-semibold text-sm leading-snug">{func?.nome || "—"}</span>
-                              {func?.matricula && (
-                                <span className="font-mono text-xs text-muted-foreground">
-                                  Matrícula: {func.matricula}
-                                </span>
-                              )}
-                            </div>
-                            <div className="flex flex-col">
-                              <span className="text-[13px] font-medium leading-snug">
-                                {epi?.nome || <span className="text-muted-foreground italic">EPI não localizado no cadastro</span>}
-                              </span>
-                              {epi?.ca && (
-                                <span className="font-mono text-xs text-muted-foreground">
-                                  CA: {epi.ca}
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })()}
-                    </div>
-                  </div>
-                  {/*
-                   * Campos rotulados em grade: rótulo na coluna 1, valor na
-                   * coluna 2. Todos os valores começam no mesmo X, o que deixa
-                   * as datas alinhadas para leitura em varredura vertical —
-                   * com `justify-between` cada valor parava numa posição
-                   * diferente, conforme o tamanho do próprio texto.
-                   */}
-                  <dl className="mt-2.5 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs">
-                    <dt className="text-muted-foreground">Motivo</dt>
-                    <dd>{tipoLabels[e.tipo] || e.tipo}</dd>
+        {/* ==================== ABA 1: ENTREGAS ==================== */}
+        <TabsContent value="entregas" className="space-y-4 mt-0">
+          <div className="flex flex-col md:flex-row md:items-center gap-2.5">
+            <div className="relative flex-1 max-w-md">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+              <Input
+                className="pl-9"
+                placeholder="Buscar por CPF, matrícula ou nome..."
+                value={searchTerm}
+                onChange={e => setSearchTerm(e.target.value)}
+              />
+            </div>
 
-                    {/* Situação é o estado atual do EPI (ainda com o
-                        colaborador, já trocado, devolvido) — informação
-                        diferente do motivo, que diz por que a movimentação
-                        aconteceu. Uma entrega do tipo "Substituição" pode
-                        estar "Ativo" ou "Substituído" conforme já tenha sido
-                        trocada de novo. */}
-                    <dt className="text-muted-foreground">Situação</dt>
-                    <dd className={e.status === "ativo" ? "text-success font-medium" : ""}>
-                      {statusLabel(e.status)}
-                    </dd>
+            <div className="flex flex-wrap items-center gap-2">
+              <Select value={filtroTipo} onValueChange={setFiltroTipo}>
+                <SelectTrigger className="flex-1 sm:flex-none sm:w-[150px] h-11 lg:h-9 text-xs sm:text-sm" aria-label="Filtrar por tipo">
+                  <SelectValue placeholder="Tipo" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="todos">Todos os tipos</SelectItem>
+                  <SelectItem value="entrega">Entrega</SelectItem>
+                  <SelectItem value="substituicao">Substituição</SelectItem>
+                  <SelectItem value="devolucao">Devolução</SelectItem>
+                  <SelectItem value="perda">Perda</SelectItem>
+                  <SelectItem value="dano">Dano</SelectItem>
+                </SelectContent>
+              </Select>
 
-                    <dt className="text-muted-foreground">Quantidade</dt>
-                    <dd className="tabular-nums">{e.quantidade}</dd>
+              <Select value={filtroAssinatura} onValueChange={setFiltroAssinatura}>
+                <SelectTrigger className="flex-1 sm:flex-none sm:w-[165px] h-11 lg:h-9 text-xs sm:text-sm" aria-label="Filtrar por assinatura">
+                  <SelectValue placeholder="Assinatura" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="todas">Todas assinaturas</SelectItem>
+                  <SelectItem value="assinadas">Assinadas</SelectItem>
+                  <SelectItem value="pendentes">Pendentes</SelectItem>
+                </SelectContent>
+              </Select>
 
-                    <dt className="text-muted-foreground">Data de entrega</dt>
-                    <dd className="font-mono tabular-nums">{fmtData(e.data)}</dd>
-
-                    {e.previsao_substituicao && e.tipo !== "devolucao" && (() => {
-                      // Vencida (ou vence hoje) e o EPI ainda está com o colaborador: destaca.
-                      const atrasada = e.status === "ativo" && e.previsao_substituicao <= new Date().toLocaleDateString("en-CA");
-                      return (
-                        <>
-                          <dt className={atrasada ? "text-amber-600 font-medium" : "text-muted-foreground"}>Previsão de substituição</dt>
-                          <dd className={`font-mono tabular-nums ${atrasada ? "text-amber-600 font-semibold" : ""}`}>{fmtData(e.previsao_substituicao)}</dd>
-                        </>
-                      );
-                    })()}
-                  </dl>
-                  {observacaoLegivel(e.observacao) && (
-                    <p className="text-xs text-muted-foreground mt-2 line-clamp-2">{observacaoLegivel(e.observacao)}</p>
-                  )}
-
-                  {/* Ações em linha própria no rodapé. Ao lado do texto elas
-                      comiam a largura útil: num card com três botões o nome do
-                      colaborador quebrava em três linhas, e cards com um botão
-                      só ficavam com aparência diferente dos demais. */}
-                  {/* O rodapé só existe quando há botão para pôr nele. Uma
-                      entrega assinada não tem nenhum dos três — antes sobrava
-                      a linha divisória com espaço vazio embaixo. */}
-                  {(() => {
-                    const podeEstornar = e.tipo === "devolucao" && e.status === "devolvido" && podeDesfazerDevolucao;
-                    const podeAssinar = !e.assinatura_colaborador && e.tipo !== "devolucao" && canEdit;
-                    if (!podeEstornar && !podeAssinar && !podeExcluir(e)) return null;
-                    return (
-                    <div className="flex justify-end gap-2 mt-3 pt-3 border-t">
-                      {podeEstornar && (
-                        <Button size="icon" variant="outline" className="h-10 w-10" title="Desfazer devolução" aria-label="Desfazer devolução" onClick={() => handleOpenEstorno(e)}>
-                          <RotateCcw className="w-4 h-4 text-primary" />
-                        </Button>
-                      )}
-                      {podeAssinar && (
-                        <Button size="icon" variant="outline" className="h-11 w-11" title="Assinar" aria-label="Assinar" onClick={() => openSignExisting(e.funcionario_id)}>
-                          <PenLine className="w-4 h-4 text-amber-500" />
-                        </Button>
-                      )}
-                      {podeExcluir(e) && (
-                        <Button size="icon" variant="outline" className="h-10 w-10" title="Excluir" aria-label="Excluir" onClick={() => setConfirmDelete(e)}>
-                          <Trash2 className="w-4 h-4 text-destructive" />
-                        </Button>
-                      )}
-                    </div>
-                    );
-                  })()}
-                </CardContent>
-              </Card>
-            ))}
+              {temFiltrosAtivos && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-11 lg:h-9 text-xs text-muted-foreground"
+                  onClick={() => { setSearchTerm(""); setFiltroTipo("todos"); setFiltroAssinatura("todas"); }}
+                >
+                  <X className="w-3.5 h-3.5 mr-1" />Limpar filtros
+                </Button>
+              )}
+            </div>
           </div>
 
-          {/* Desktop table */}
-          <Card className="hidden lg:block">
-            <CardContent className="p-0">
-              <DataTable className="rounded-none border-0">
-              <Table>
-                <TableHeader>
-                   <TableRow>
-                    <TableHead className={colunaIdentificacao}>Data</TableHead>
-                    <TableHead>Tipo</TableHead>
-                    <TableHead>Funcionário</TableHead>
-                    <TableHead>EPI</TableHead>
-                    <TableHead className="text-right">Qtd</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Assinatura</TableHead>
-                    <TableHead className={`w-24 ${colunaAcoes}`}></TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {filteredEntregas.length === 0 ? (
-                    <TableRow><TableCell colSpan={8} className="p-0">
-                      <EmptyState
-                        bare
-                        icon={searchTerm ? Search : semCopiaOffline ? CloudOff : PackageOpen}
-                        title={searchTerm ? "Nenhum resultado encontrado" : semCopiaOffline ? TEXTO_SEM_COPIA.titulo : "Nenhuma entrega registrada"}
-                        description={searchTerm ? "Tente ajustar o termo de busca." : semCopiaOffline ? TEXTO_SEM_COPIA.descricao : "Registre a primeira entrega de EPI para iniciar o controle do colaborador."}
-                      />
-                    </TableCell></TableRow>
-                  ) : filteredEntregas.map(e => (
-                    /* Sem coluna Obs: poluía a tabela. A observação aparece ao
-                       parar o mouse sobre a linha (e no cartão do celular). */
-                    <TableRow key={e.id} title={observacaoLegivel(e.observacao) || undefined}>
-                      <TableCell className={`font-mono text-[11.5px] whitespace-nowrap ${colunaIdentificacao}`}>{fmtData(e.data)}</TableCell>
-                      <TableCell>
-                        <div className="flex items-center gap-1.5">
-                          <StatusBadge tone={tipoTone[e.tipo] || "neutral"} size="sm">{tipoLabels[e.tipo] || e.tipo}</StatusBadge>
-                          {offlinePendingIds.has(e.id) && (
-                            <StatusBadge tone="info" size="sm"><WifiOff className="w-3 h-3 mr-0.5" />Offline</StatusBadge>
-                          )}
+          {loading ? (
+            <ListSkeleton rows={5} />
+          ) : (
+            <>
+              {/* Mobile card layout */}
+              <div className="space-y-3 lg:hidden">
+                {filteredEntregas.length === 0 ? (
+                  temFiltrosAtivos ? (
+                    <EmptyState icon={Search} title="Nenhum resultado encontrado" description="Tente ajustar a busca ou os filtros aplicados." />
+                  ) : (
+                    <EmptyState
+                      icon={semCopiaOffline ? CloudOff : PackageOpen}
+                      title={semCopiaOffline ? TEXTO_SEM_COPIA.titulo : "Nenhuma entrega registrada"}
+                      description={semCopiaOffline ? TEXTO_SEM_COPIA.descricao : "Registre a primeira entrega de EPI para iniciar o controle do colaborador."}
+                      action={canCreate ? (
+                        <Button onClick={() => { refetchEpis(); setOpen(true); }}>
+                          <Plus className="w-4 h-4 mr-2" />Nova Entrega
+                        </Button>
+                      ) : undefined}
+                    />
+                  )
+                ) : filteredEntregas.map(e => (
+                  <Card key={e.id} className="overflow-hidden border-border shadow-[var(--shadow-card)]">
+                    <CardContent className="p-4">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5 mb-1.5 flex-wrap">
+                            {offlinePendingIds.has(e.id) && (
+                              <StatusBadge tone="info" size="sm"><WifiOff className="w-3 h-3 mr-0.5" />Offline</StatusBadge>
+                            )}
+                            {e.tipo === "devolucao" ? null : e.assinatura_colaborador ? (
+                              e.assinatura_colaborador === "BIOMETRIA_DIGITAL" || e.assinatura_colaborador === "RECONHECIMENTO_FACIAL" ? (
+                                <span className="inline-flex items-center gap-1 text-xs text-success font-medium">
+                                  <ScanFace className="w-3.5 h-3.5" />Rec. Facial
+                                  {(e as any).foto_reconhecimento && <Camera className="w-3 h-3 ml-0.5" />}
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 text-xs text-success font-medium"><CheckCircle2 className="w-3.5 h-3.5" />Assinado</span>
+                              )
+                            ) : (
+                              !assinaturasConferidas ? (
+                                <span className="inline-flex items-center gap-1 text-xs text-muted-foreground"><Loader2 className="w-3.5 h-3.5 animate-spin" />Conferindo</span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 text-xs text-warning font-medium"><AlertCircle className="w-3.5 h-3.5" />Pendente</span>
+                              )
+                            )}
+                          </div>
+                          {(() => {
+                            const func = funcionarioPorId.get(e.funcionario_id);
+                            const epi = epiPorId.get(e.epi_id);
+                            return (
+                              <div className="flex flex-col gap-2">
+                                <div className="flex flex-col">
+                                  <span className="font-semibold text-sm leading-snug">{func?.nome || "—"}</span>
+                                  {func?.matricula && (
+                                    <span className="font-mono text-xs text-muted-foreground">
+                                      Matrícula: {func.matricula}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="flex flex-col">
+                                  <span className="text-[13px] font-medium leading-snug">
+                                    {epi?.nome || <span className="text-muted-foreground italic">EPI não localizado no cadastro</span>}
+                                  </span>
+                                  {epi?.ca && (
+                                    <span className="font-mono text-xs text-muted-foreground">
+                                      CA: {epi.ca}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })()}
                         </div>
-                      </TableCell>
-                      <TableCell className="leading-tight py-2.5">
-                        <div className="flex flex-col">
-                          <span className="font-semibold text-sm">{funcionarioPorId.get(e.funcionario_id)?.nome || "—"}</span>
-                          {funcionarioPorId.get(e.funcionario_id)?.matricula && (
-                            <span className="font-mono text-[11px] text-muted-foreground mt-0.5">
-                              Matrícula: {funcionarioPorId.get(e.funcionario_id)?.matricula}
-                            </span>
-                          )}
-                        </div>
-                      </TableCell>
-                      <TableCell className="leading-tight py-2.5">
-                        <div className="flex flex-col">
-                          <span className="font-medium text-[13px]">{epiPorId.get(e.epi_id)?.nome || (
-                            <span className="text-muted-foreground italic text-[11px]">EPI não localizado</span>
-                          )}</span>
-                          {epiPorId.get(e.epi_id)?.ca && (
-                            <span className="font-mono text-[11px] text-muted-foreground mt-0.5">
-                              CA: {epiPorId.get(e.epi_id)?.ca}
-                            </span>
-                          )}
-                        </div>
-                      </TableCell>
-                      <TableCell className="text-right">{e.quantidade}</TableCell>
-                      <TableCell>
-                        <StatusBadge tone={statusTone(e.status)} size="sm">{statusLabel(e.status)}</StatusBadge>
-                      </TableCell>
+                      </div>
+                      <dl className="mt-2.5 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs">
+                        <dt className="text-muted-foreground">Motivo</dt>
+                        <dd>{tipoLabels[e.tipo] || e.tipo}</dd>
 
-                      <TableCell>
-                        {e.tipo === "devolucao" ? (
-                          <span className="text-xs text-muted-foreground">—</span>
-                        ) : e.assinatura_colaborador ? (
-                          e.assinatura_colaborador === "BIOMETRIA_DIGITAL" || e.assinatura_colaborador === "RECONHECIMENTO_FACIAL" ? (
-                            <span className="inline-flex items-center gap-1 text-xs text-success font-medium">
-                              <ScanFace className="w-3.5 h-3.5" />Rec. Facial
-                              {(e as any).foto_reconhecimento && <Camera className="w-3 h-3 ml-0.5" />}
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 text-xs text-success font-medium"><CheckCircle2 className="w-3.5 h-3.5" />Assinado</span>
-                          )
-                        ) : !assinaturasConferidas ? (
-                          /* Ver comentário no cartão do celular: sem confirmação
-                             do servidor nesta abertura, campo ausente no retrato
-                             local não é prova de assinatura faltando. */
-                          <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-                            <Loader2 className="w-3.5 h-3.5 animate-spin" />Conferindo
-                          </span>
-                        ) : (
-                          <Button size="sm" variant="ghost" className="text-xs text-amber-500 hover:text-amber-600 p-0 h-auto font-medium" onClick={() => openSignExisting(e.funcionario_id)}>
-                            <AlertCircle className="w-3.5 h-3.5 mr-1" />Pendente
-                          </Button>
-                        )}
-                      </TableCell>
-                      <TableCell className={colunaAcoes}>
-                        <div className="flex gap-1 justify-end">
-                          {e.tipo === "devolucao" && e.status === "devolvido" && podeDesfazerDevolucao && (
-                            <Button size="icon" variant="ghost" title="Desfazer devolução" onClick={() => handleOpenEstorno(e)}>
-                              <RotateCcw className="w-3.5 h-3.5 text-primary" />
+                        <dt className="text-muted-foreground">Situação</dt>
+                        <dd className={e.status === "ativo" ? "text-success font-medium" : ""}>
+                          {statusLabel(e.status)}
+                        </dd>
+
+                        <dt className="text-muted-foreground">Quantidade</dt>
+                        <dd className="tabular-nums">{e.quantidade}</dd>
+
+                        <dt className="text-muted-foreground">Data de entrega</dt>
+                        <dd className="font-mono tabular-nums">{fmtData(e.data)}</dd>
+
+                        {e.previsao_substituicao && e.tipo !== "devolucao" && (() => {
+                          const atrasada = e.status === "ativo" && e.previsao_substituicao <= new Date().toLocaleDateString("en-CA");
+                          return (
+                            <>
+                              <dt className={atrasada ? "text-warning font-medium" : "text-muted-foreground"}>Previsão de substituição</dt>
+                              <dd className={`font-mono tabular-nums ${atrasada ? "text-warning font-semibold" : ""}`}>{fmtData(e.previsao_substituicao)}</dd>
+                            </>
+                          );
+                        })()}
+                      </dl>
+                      {observacaoLegivel(e.observacao) && (
+                        <p className="text-xs text-muted-foreground mt-2 line-clamp-2">{observacaoLegivel(e.observacao)}</p>
+                      )}
+
+                      {(() => {
+                        const podeEstornar = e.tipo === "devolucao" && e.status === "devolvido" && podeDesfazerDevolucao;
+                        const podeAssinar = !e.assinatura_colaborador && e.tipo !== "devolucao" && canEdit;
+                        if (!podeEstornar && !podeAssinar && !podeExcluir(e)) return null;
+                        return (
+                        <div className="flex justify-end gap-2 mt-3 pt-3 border-t">
+                          {podeEstornar && (
+                            <Button size="icon" variant="outline" className="h-11 w-11" title="Desfazer devolução" aria-label="Desfazer devolução" onClick={() => handleOpenEstorno(e)}>
+                              <RotateCcw className="w-4 h-4 text-primary" />
+                            </Button>
+                          )}
+                          {podeAssinar && (
+                            <Button size="icon" variant="outline" className="h-11 w-11" title="Assinar" aria-label="Assinar" onClick={() => openSignExisting(e.funcionario_id)}>
+                              <PenLine className="w-4 h-4 text-warning" />
                             </Button>
                           )}
                           {podeExcluir(e) && (
-                            <Button size="icon" variant="ghost" title="Excluir" aria-label="Excluir" onClick={() => setConfirmDelete(e)}>
-                              <Trash2 className="w-3.5 h-3.5 text-destructive" />
+                            <Button size="icon" variant="outline" className="h-11 w-11" title="Excluir" aria-label="Excluir" onClick={() => setConfirmDelete(e)}>
+                              <Trash2 className="w-4 h-4 text-destructive" />
                             </Button>
                           )}
                         </div>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-              </DataTable>
+                        );
+                      })()}
+                    </CardContent>
+                  </Card>
+                ))}
+              </div>
+
+              {/* Desktop table */}
+              <Card className="hidden lg:block border-border shadow-[var(--shadow-card)]">
+                <CardContent className="p-0">
+                  <DataTable className="rounded-none border-0">
+                  <Table>
+                    <TableHeader>
+                       <TableRow>
+                        <TableHead className={colunaIdentificacao}>Data</TableHead>
+                        <TableHead>Tipo</TableHead>
+                        <TableHead>Funcionário</TableHead>
+                        <TableHead>EPI</TableHead>
+                        <TableHead className="text-right">Qtd</TableHead>
+                        <TableHead>Status</TableHead>
+                        <TableHead>Assinatura</TableHead>
+                        <TableHead className={`w-24 ${colunaAcoes}`}></TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {filteredEntregas.length === 0 ? (
+                        <TableRow><TableCell colSpan={8} className="p-0">
+                          <EmptyState
+                            bare
+                            icon={temFiltrosAtivos ? Search : semCopiaOffline ? CloudOff : PackageOpen}
+                            title={temFiltrosAtivos ? "Nenhum resultado encontrado" : semCopiaOffline ? TEXTO_SEM_COPIA.titulo : "Nenhuma entrega registrada"}
+                            description={temFiltrosAtivos ? "Tente ajustar a busca ou os filtros aplicados." : semCopiaOffline ? TEXTO_SEM_COPIA.descricao : "Registre a primeira entrega de EPI para iniciar o controle do colaborador."}
+                          />
+                        </TableCell></TableRow>
+                      ) : filteredEntregas.map(e => (
+                        <TableRow key={e.id} title={observacaoLegivel(e.observacao) || undefined}>
+                          <TableCell className={`font-mono text-xs whitespace-nowrap tabular-nums ${colunaIdentificacao}`}>{fmtData(e.data)}</TableCell>
+                          <TableCell>
+                            <div className="flex items-center gap-1.5">
+                              <StatusBadge tone={tipoTone[e.tipo] || "neutral"} size="sm">{tipoLabels[e.tipo] || e.tipo}</StatusBadge>
+                              {offlinePendingIds.has(e.id) && (
+                                <StatusBadge tone="info" size="sm"><WifiOff className="w-3 h-3 mr-0.5" />Offline</StatusBadge>
+                              )}
+                            </div>
+                          </TableCell>
+                          <TableCell className="leading-tight py-2.5">
+                            <div className="flex flex-col">
+                              <span className="font-semibold text-sm">{funcionarioPorId.get(e.funcionario_id)?.nome || "—"}</span>
+                              {funcionarioPorId.get(e.funcionario_id)?.matricula && (
+                                <span className="font-mono text-xs text-muted-foreground mt-0.5">
+                                  Matrícula: {funcionarioPorId.get(e.funcionario_id)?.matricula}
+                                </span>
+                              )}
+                            </div>
+                          </TableCell>
+                          <TableCell className="leading-tight py-2.5">
+                            <div className="flex flex-col">
+                              <span className="font-medium text-[13px]">{epiPorId.get(e.epi_id)?.nome || (
+                                <span className="text-muted-foreground italic text-xs">EPI não localizado</span>
+                              )}</span>
+                              {epiPorId.get(e.epi_id)?.ca && (
+                                <span className="font-mono text-xs text-muted-foreground mt-0.5">
+                                  CA: {epiPorId.get(e.epi_id)?.ca}
+                                </span>
+                              )}
+                            </div>
+                          </TableCell>
+                          <TableCell className="text-right tabular-nums font-medium">{e.quantidade}</TableCell>
+                          <TableCell>
+                            <StatusBadge tone={statusTone(e.status)} size="sm">{statusLabel(e.status)}</StatusBadge>
+                          </TableCell>
+
+                          <TableCell>
+                            {e.tipo === "devolucao" ? (
+                              <span className="text-xs text-muted-foreground">—</span>
+                            ) : e.assinatura_colaborador ? (
+                              e.assinatura_colaborador === "BIOMETRIA_DIGITAL" || e.assinatura_colaborador === "RECONHECIMENTO_FACIAL" ? (
+                                <span className="inline-flex items-center gap-1 text-xs text-success font-medium">
+                                  <ScanFace className="w-3.5 h-3.5" />Rec. Facial
+                                  {(e as any).foto_reconhecimento && <Camera className="w-3 h-3 ml-0.5" />}
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 text-xs text-success font-medium"><CheckCircle2 className="w-3.5 h-3.5" />Assinado</span>
+                              )
+                            ) : !assinaturasConferidas ? (
+                              <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />Conferindo
+                              </span>
+                            ) : (
+                              <Button size="sm" variant="ghost" className="text-xs text-warning hover:text-warning p-0 h-auto font-medium" onClick={() => openSignExisting(e.funcionario_id)}>
+                                <AlertCircle className="w-3.5 h-3.5 mr-1" />Pendente
+                              </Button>
+                            )}
+                          </TableCell>
+                          <TableCell className={colunaAcoes}>
+                            <div className="flex gap-1 justify-end">
+                              {e.tipo === "devolucao" && e.status === "devolvido" && podeDesfazerDevolucao && (
+                                <Button size="icon" variant="ghost" title="Desfazer devolução" aria-label="Desfazer devolução" onClick={() => handleOpenEstorno(e)}>
+                                  <RotateCcw className="w-3.5 h-3.5 text-primary" />
+                                </Button>
+                              )}
+                              {podeExcluir(e) && (
+                                <Button size="icon" variant="ghost" title="Excluir" aria-label="Excluir" onClick={() => setConfirmDelete(e)}>
+                                  <Trash2 className="w-3.5 h-3.5 text-destructive" />
+                                </Button>
+                              )}
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                  </DataTable>
+                </CardContent>
+              </Card>
+            </>
+          )}
+        </TabsContent>
+
+        {/* ==================== ABA 2: FICHAS DE EPI ==================== */}
+        <TabsContent value="fichas" className="space-y-4 mt-0">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="relative flex-1 max-w-md">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+              <Input
+                className="pl-9"
+                placeholder="Buscar colaborador por nome, CPF ou matrícula..."
+                value={fichaSearch}
+                onChange={(e) => setFichaSearch(e.target.value)}
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {(isSuperAdmin || isPrincipal) && (
+                <Button
+                  variant="outline"
+                  onClick={() => setFichasPdfAberto(true)}
+                  className="text-xs sm:text-sm h-11 lg:h-9"
+                  title="Assinaturas das Fichas de EPI em PDF do sistema anterior"
+                >
+                  <FileCheck2 className="w-4 h-4 mr-1.5" />Fichas assinadas (PDF)
+                </Button>
+              )}
+              {podeFicha && (
+                <Button
+                  variant="outline"
+                  onClick={() => openFicha()}
+                  className="text-xs sm:text-sm h-11 lg:h-9"
+                >
+                  <FileText className="w-4 h-4 mr-1.5" />Emitir ficha
+                </Button>
+              )}
+            </div>
+          </div>
+
+          {loading ? (
+            <ListSkeleton rows={5} />
+          ) : fichaFilteredFuncs.length === 0 ? (
+            <EmptyState
+              icon={Search}
+              title="Nenhum colaborador encontrado"
+              description="Ajuste o termo de busca para consultar a ficha de EPI."
+            />
+          ) : (
+            <>
+              {/* Mobile cards — Fichas por colaborador */}
+              <div className="space-y-3 lg:hidden">
+                {fichaFilteredFuncs.map((f) => {
+                  const totalMovs = entregaCountByFunc.get(f.id) || 0;
+                  const pendentes = pendentesPorFunc.get(f.id) || 0;
+                  return (
+                    <Card key={f.id} className="border-border shadow-[var(--shadow-card)]">
+                      <CardContent className="p-4 space-y-3">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="font-semibold text-sm leading-snug truncate">{f.nome}</p>
+                            <p className="text-xs text-muted-foreground font-mono mt-0.5">
+                              {f.matricula ? `Matrícula: ${f.matricula}` : f.cargo || "Colaborador"}
+                            </p>
+                          </div>
+                          <StatusBadge tone={pendentes > 0 ? "warning" : totalMovs > 0 ? "success" : "neutral"} size="sm">
+                            {pendentes > 0 ? `${pendentes} pendente${pendentes > 1 ? "s" : ""}` : totalMovs > 0 ? "Em dia" : "Sem entregas"}
+                          </StatusBadge>
+                        </div>
+                        <div className="flex items-center justify-between gap-2 pt-2 border-t border-border">
+                          <span className="text-xs text-muted-foreground tabular-nums">
+                            {totalMovs} movimentaç{totalMovs === 1 ? "ão" : "ões"}
+                          </span>
+                          <div className="flex items-center gap-2">
+                            {canEdit && pendentes > 0 && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="h-11 text-xs border-warning/40 text-warning hover:bg-warning/10"
+                                onClick={() => openSignExisting(f.id)}
+                              >
+                                <PenLine className="w-3.5 h-3.5 mr-1" />Assinar
+                              </Button>
+                            )}
+                            {podeFicha && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="h-11 text-xs"
+                                onClick={() => openFicha(f.id)}
+                              >
+                                <FileText className="w-3.5 h-3.5 mr-1" />Ficha PDF
+                              </Button>
+                            )}
+                          </div>
+                        </div>
+                      </CardContent>
+                    </Card>
+                  );
+                })}
+              </div>
+
+              {/* Desktop table — Fichas por colaborador */}
+              <Card className="hidden lg:block border-border shadow-[var(--shadow-card)]">
+                <CardContent className="p-0">
+                  <DataTable className="rounded-none border-0">
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead className={colunaIdentificacao}>Colaborador</TableHead>
+                          <TableHead>Cargo / Setor</TableHead>
+                          <TableHead className="text-right">Movimentações</TableHead>
+                          <TableHead>Assinaturas</TableHead>
+                          <TableHead className={`text-right ${colunaAcoes}`}>Ações</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {fichaFilteredFuncs.map((f) => {
+                          const totalMovs = entregaCountByFunc.get(f.id) || 0;
+                          const pendentes = pendentesPorFunc.get(f.id) || 0;
+                          return (
+                            <TableRow key={f.id}>
+                              <TableCell className={`leading-tight py-2.5 ${colunaIdentificacao}`}>
+                                <div className="flex flex-col">
+                                  <span className="font-semibold text-sm">{f.nome}</span>
+                                  {f.matricula && (
+                                    <span className="font-mono text-xs text-muted-foreground mt-0.5">
+                                      Matrícula: {f.matricula}
+                                    </span>
+                                  )}
+                                </div>
+                              </TableCell>
+                              <TableCell className="text-sm text-muted-foreground">
+                                {[f.cargo, f.setor].filter(Boolean).join(" · ") || "—"}
+                              </TableCell>
+                              <TableCell className="text-right tabular-nums font-medium">{totalMovs}</TableCell>
+                              <TableCell>
+                                {!assinaturasConferidas && pendentes > 0 ? (
+                                  <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />Conferindo
+                                  </span>
+                                ) : pendentes > 0 ? (
+                                  <StatusBadge tone="warning" size="sm">
+                                    {pendentes} pendente{pendentes > 1 ? "s" : ""}
+                                  </StatusBadge>
+                                ) : totalMovs > 0 ? (
+                                  <StatusBadge tone="success" size="sm">Assinado</StatusBadge>
+                                ) : (
+                                  <span className="text-xs text-muted-foreground">—</span>
+                                )}
+                              </TableCell>
+                              <TableCell className={colunaAcoes}>
+                                <div className="flex items-center justify-end gap-1.5">
+                                  {canEdit && pendentes > 0 && (
+                                    <Button
+                                      size="sm"
+                                      variant="ghost"
+                                      className="h-8 text-xs text-warning hover:text-warning hover:bg-warning/10"
+                                      onClick={() => openSignExisting(f.id)}
+                                    >
+                                      <PenLine className="w-3.5 h-3.5 mr-1" />Assinar
+                                    </Button>
+                                  )}
+                                  {podeFicha && (
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      className="h-8 text-xs"
+                                      onClick={() => openFicha(f.id)}
+                                    >
+                                      <FileText className="w-3.5 h-3.5 mr-1" />Ficha PDF
+                                    </Button>
+                                  )}
+                                </div>
+                              </TableCell>
+                            </TableRow>
+                          );
+                        })}
+                      </TableBody>
+                    </Table>
+                  </DataTable>
+                </CardContent>
+              </Card>
+            </>
+          )}
+        </TabsContent>
+
+        {/* ==================== ABA 3: HISTÓRICO ==================== */}
+        <TabsContent value="historico" className="space-y-4 mt-0">
+          {!canEdit && !(isSuperAdmin || isPrincipal) ? (
+            <EmptyState
+              icon={History}
+              title="Acesso restrito ao histórico"
+              description="Operações de importação e assinatura de registros históricos estão disponíveis para perfis com permissão de edição ou administração."
+            />
+          ) : (
+            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+              {canEdit && (
+                <Card className="border-border shadow-[var(--shadow-card)] flex flex-col">
+                  <CardContent className="p-5 flex-1 flex flex-col justify-between gap-4">
+                    <div className="space-y-2">
+                      <div className="inline-flex p-2 rounded-md bg-primary/10 text-primary">
+                        <PenLine className="w-4 h-4" aria-hidden="true" />
+                      </div>
+                      <h2 className="text-base font-semibold text-foreground">Assinatura de histórico</h2>
+                      <p className="text-xs text-muted-foreground leading-relaxed">
+                        Colha ciência complementar dos colaboradores para entregas importadas do sistema anterior que chegaram sem assinatura.
+                      </p>
+                    </div>
+                    {canEdit && (
+                      <Button variant="outline" onClick={() => setAssinarHistoricoAberto(true)} className="w-full h-11 lg:h-9 text-xs sm:text-sm" title="Colher ciência das entregas do histórico que vieram sem assinatura">
+                        <PenLine className="w-4 h-4 mr-1.5" />Assinar histórico
+                      </Button>
+                    )}
+                  </CardContent>
+                </Card>
+              )}
+
+              {(isSuperAdmin || isPrincipal) && (
+                <Card className="border-border shadow-[var(--shadow-card)] flex flex-col">
+                  <CardContent className="p-5 flex-1 flex flex-col justify-between gap-4">
+                    <div className="space-y-2">
+                      <div className="inline-flex p-2 rounded-md bg-info/10 text-info">
+                        <Upload className="w-4 h-4" aria-hidden="true" />
+                      </div>
+                      <h2 className="text-base font-semibold text-foreground">Importar histórico de entregas</h2>
+                      <p className="text-xs text-muted-foreground leading-relaxed">
+                        Traga registros anteriores de entregas e assinaturas do sistema legado de forma segura e idempotente.
+                      </p>
+                    </div>
+                    <Button
+                      variant="outline"
+                      onClick={() => setHistoricoAberto(true)}
+                      className="w-full h-11 lg:h-9 text-xs sm:text-sm"
+                      title="Trazer entregas e assinaturas do sistema anterior"
+                    >
+                      <Upload className="w-4 h-4 mr-1.5" />Importar histórico
+                    </Button>
+                  </CardContent>
+                </Card>
+              )}
+
+              {(isSuperAdmin || isPrincipal) && (
+                <Card className="border-border shadow-[var(--shadow-card)] flex flex-col">
+                  <CardContent className="p-5 flex-1 flex flex-col justify-between gap-4">
+                    <div className="space-y-2">
+                      <div className="inline-flex p-2 rounded-md bg-success/10 text-success">
+                        <FileCheck2 className="w-4 h-4" aria-hidden="true" />
+                      </div>
+                      <h2 className="text-base font-semibold text-foreground">Fichas assinadas (PDF)</h2>
+                      <p className="text-xs text-muted-foreground leading-relaxed">
+                        Importe e vincule assinaturas extraídas das Fichas de EPI em PDF emitidas no sistema anterior.
+                      </p>
+                    </div>
+                    <Button
+                      variant="outline"
+                      onClick={() => setFichasPdfAberto(true)}
+                      className="w-full h-11 lg:h-9 text-xs sm:text-sm"
+                      title="Assinaturas das Fichas de EPI em PDF do sistema anterior"
+                    >
+                      <FileCheck2 className="w-4 h-4 mr-1.5" />Fichas assinadas (PDF)
+                    </Button>
+                  </CardContent>
+                </Card>
+              )}
+            </div>
+          )}
+
+          {/* Acompanhamento rápido */}
+          <Card className="border-border shadow-[var(--shadow-card)]">
+            <CardContent className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+              <div className="space-y-0.5">
+                <p className="text-sm font-semibold text-foreground">Acompanhamento das movimentações</p>
+                <p className="text-xs text-muted-foreground tabular-nums">
+                  {entregas.length} movimentações registradas para {entregaCountByFunc.size} colaboradores nesta empresa.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Button variant="outline" size="sm" className="h-11 lg:h-8 text-xs" onClick={() => setAbaAtiva("entregas")}>
+                  Ver entregas
+                </Button>
+                <Button variant="outline" size="sm" className="h-11 lg:h-8 text-xs" onClick={() => setAbaAtiva("fichas")}>
+                  Consultar fichas
+                </Button>
+              </div>
             </CardContent>
           </Card>
-        </>
-      )}
+        </TabsContent>
+      </Tabs>
 
       {/*
        * Botão flutuante de nova entrega (só no celular).
