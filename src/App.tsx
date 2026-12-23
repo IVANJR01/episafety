@@ -101,7 +101,6 @@ const LaudoPericulosidade = carregarPagina(() => import("@/pages/programas/Laudo
 const DocumentacaoSst = carregarPagina(() => import("@/pages/DocumentacaoSst"));
 const EstruturaOcupacionalPage = carregarPagina(() => import("@/pages/cadastro/EstruturaOcupacionalPage"));
 const ArquivoDigitalModule = carregarPagina(() => import("@/pages/arquivo-digital/ArquivoDigitalModule"));
-const SstExpressDashboard = carregarPagina(() => import("@/pages/sst-express/SstExpressDashboard"));
 const ExtintoresDashboard = carregarPagina(() => import("@/pages/extintores/ExtintoresDashboard"));
 const ExtintorQrView = carregarPagina(() => import("@/pages/extintores/ExtintorQrView"));
 const NotFound = carregarPagina(() => import("./pages/NotFound"));
@@ -308,7 +307,6 @@ function ProtectedRoute() {
       <Suspense fallback={<EsqueletoDePagina />}>
       <Routes>
         <Route path="/" element={<NetworkErrorBoundary><DashboardGuard /></NetworkErrorBoundary>} />
-        <Route path="/sst-express" element={<NetworkErrorBoundary><SstExpressDashboard /></NetworkErrorBoundary>} />
         <Route path="/documentacao-sst" element={<NetworkErrorBoundary><DocumentacaoSst /></NetworkErrorBoundary>} />
         <Route path="/epis" element={<NetworkErrorBoundary><EPIs /></NetworkErrorBoundary>} />
         <Route path="/epis/controle-contrato" element={<NetworkErrorBoundary><ControleEstoqueContrato /></NetworkErrorBoundary>} />

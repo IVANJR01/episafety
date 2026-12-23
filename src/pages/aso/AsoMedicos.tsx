@@ -11,7 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
 import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/components/ui/table";
-import { Pencil, Trash2, ClipboardList, ArrowUpRight } from "lucide-react";
+import { Pencil, Plus, Trash2, ClipboardList, ArrowUpRight } from "lucide-react";
 import { toast } from "sonner";
 import { buscarProfissionalPorCrm } from "@/lib/consultaCrm";
 

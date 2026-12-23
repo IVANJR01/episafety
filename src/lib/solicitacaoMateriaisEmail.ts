@@ -81,10 +81,11 @@ export async function obterEmailsCompras(empresaId: string): Promise<string[]> {
     if (daEmpresa.length) return daEmpresa;
 
     const { data: users } = await supabase
-      .from("user_profiles")
+      .from("usuarios_liberados")
       .select("email")
       .eq("empresa_id", empresaId)
-      .eq("role", "principal")
+      .eq("is_principal", true)
+      .eq("ativo", true)
       .limit(1);
 
     return separarEmails(users?.[0]?.email).validos;

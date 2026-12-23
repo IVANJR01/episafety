@@ -218,7 +218,7 @@ export function gerarModeloInventarioXlsx() {
   ];
 
   const ws = XLSX.utils.aoa_to_sheet(colunasExemplo);
-  ws["!cols"] = colunasExemplo[0].map((c) => ({ wch: Math.max(c.length + 3, 14) }));
+  ws["!cols"] = colunasExemplo[0].map((c) => ({ wch: Math.max(String(c).length + 3, 14) }));
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, "Modelo Inventário");
   XLSX.writeFile(wb, "Modelo_Inventario_de_Riscos.xlsx");

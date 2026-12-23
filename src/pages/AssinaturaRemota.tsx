@@ -283,7 +283,7 @@ export default function AssinaturaRemota() {
                 <div className="p-1">
                   <SignatureCanvas
                     ref={sigRef}
-                    onClear={() => {}}
+                    label="Assinatura do colaborador"
                   />
                   <p className="text-[10px] text-center text-muted-foreground mt-2 mb-1 uppercase tracking-widest">
                     Assine acima

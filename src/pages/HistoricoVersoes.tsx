@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { DataTable, colunaAcoes, colunaIdentificacao } from "@/components/ui/data-table";
-import { Info, Search, ExternalLink, History, FileCheck2 } from "lucide-react";
+import { Info, Search, ExternalLink, History, FileCheck2, FolderOpen } from "lucide-react";
 import SituacaoBadge from "@/components/arquivo-digital/SituacaoBadge";
 import { urlTemporaria, registrarAcesso, prepararAbertura } from "@/lib/arquivoDigital";
 import { toast } from "@/hooks/use-toast";

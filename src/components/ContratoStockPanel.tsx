@@ -503,7 +503,7 @@ export default function ContratoStockPanel() {
           tipo: updateTipo,
           quantidade: updateQtd,
           motivo: updateMotivo || null,
-          responsavel_nome: profile?.nome || profile?.email || "Gestor de SST",
+          responsavel_nome: profile?.nome || "Gestor de SST",
           created_by: (await supabase.auth.getUser()).data.user?.id || null,
         });
 

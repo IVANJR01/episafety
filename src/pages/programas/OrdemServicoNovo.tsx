@@ -377,10 +377,10 @@ export default function OrdemServicoNovo() {
           if (tipoId) {
             // Verifica se o requisito já existe para não dar erro de constraint
             const { data: reqs } = await (supabase as any).from("internal_document_requirements")
-              .select("id").eq("empresa_id", form.empresa_id).eq("tipo_documento_id", tipoId).eq("cargo", fn.nome);
+              .select("id").eq("empresa_id", form.empresa_id).eq("tipo_documento_id", tipoId).eq("cargo", fn.nome_funcao);
             if (!reqs || reqs.length === 0) {
               await (supabase as any).from("internal_document_requirements").insert({
-                empresa_id: form.empresa_id, tipo_documento_id: tipoId, cargo: fn.nome, obrigatorio: true, created_by: user?.id
+                empresa_id: form.empresa_id, tipo_documento_id: tipoId, cargo: fn.nome_funcao, obrigatorio: true, created_by: user?.id
               });
             }
           }

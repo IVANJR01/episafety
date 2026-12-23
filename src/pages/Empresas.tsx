@@ -58,7 +58,7 @@ export default function Empresas() {
       const e = data[0];
       setExistingId(e.id);
       setLogoUrl(e.logo_url || null);
-      setForm({ nome: e.nome || "", cnpj: e.cnpj || "", endereco: e.endereco || "", telefone: e.telefone || "", email: e.email || "", email_compras: e.email_compras || "" });
+      setForm({ nome: e.nome || "", cnpj: e.cnpj || "", endereco: e.endereco || "", telefone: e.telefone || "", email: e.email || "", email_compras: e.email_compras || "", email_sst: e.email_sst || "" });
       setCachedData("empresa_config", data);
     }
   };

@@ -42,6 +42,11 @@ interface Props {
 }
 
 interface DadosPgrExtraidos {
+  empresa?: {
+    nome?: string;
+    cnpj?: string;
+  };
+  unidades?: UnidadeDoWord[];
   documento?: {
     empresa_nome?: string;
     cnpj?: string;
@@ -77,6 +82,15 @@ interface DadosPgrExtraidos {
     epi?: string;
     probabilidade?: number;
     severidade?: number;
+    classificacao?: string;
+    descricao_ambiente?: string;
+    processo?: string;
+    funcoes_snapshot?: string;
+    limite_tolerancia?: string;
+    intensidade?: string;
+    tipo_exposicao?: string;
+    tecnica_utilizada?: string;
+    atenuacao?: string;
     plano_acao_sugerido?: string;
   }>;
   acoes?: Array<{

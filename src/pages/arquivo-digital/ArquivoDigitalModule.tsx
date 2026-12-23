@@ -1,6 +1,6 @@
 import { Link, Outlet, useLocation } from "react-router-dom";
 import { PageHeader } from "@/components/ui/page-header";
-import { FolderOpen, Users, Clock, History, Settings, HardDriveDownload } from "lucide-react";
+import { Users, Clock, History, Settings, HardDriveDownload } from "lucide-react";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 export default function ArquivoDigitalModule() {
@@ -14,8 +14,7 @@ export default function ArquivoDigitalModule() {
     <div className="tela-larga w-full space-y-6">
       <PageHeader 
         title="Dossiês" 
-        description="Documentos de cada colaborador, vencimentos e histórico."
-        icon={FolderOpen}
+        subtitle="Documentos de cada colaborador, vencimentos e histórico."
       />
 
       <Tabs value={currentTab} className="w-full">

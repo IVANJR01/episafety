@@ -264,7 +264,7 @@ describe("coluna GES do inventário", () => {
   it("inventário e plano de ação imprimem só o número do GES (01), numa linha", async () => {
     const acoes = (CTX.acoes as any[]).map((a) => ({ ...a, inventario_item_id: "i1" }));
     const pdf = await render({ ...CTX, acoes, ghesCodigos: { g1: "GES-01" } } as never,
-      { qrUrl: "https://exemplo/validar", pdfVersao: 1 });
+      { qrUrl: "https://exemplo/validar", pdfVersao: 1, comMarca: false });
     const bruto = Buffer.from(pdf.output("arraybuffer")).toString("latin1");
     // O prefixo não aparece mais em célula nenhuma; nem partido em "-01".
     expect(bruto).not.toContain("(GES-01) Tj");
@@ -285,7 +285,7 @@ describe("coluna GES do inventário", () => {
 describe("identificação da empresa", () => {
   it("CNAE e grau de risco digitados no PGR saem no PDF, mesmo sem CNAE no cadastro", async () => {
     const doc = { ...(CTX.doc as object), cnae_principal: "1412603", grau_risco: 3, cnpj_snapshot: null };
-    const pdf = await render({ ...CTX, doc } as never, { qrUrl: "https://exemplo/validar", pdfVersao: 1 });
+    const pdf = await render({ ...CTX, doc } as never, { qrUrl: "https://exemplo/validar", pdfVersao: 1, comMarca: false });
     const bruto = Buffer.from(pdf.output("arraybuffer")).toString("latin1");
     expect(bruto).toContain("(1412-6/03) Tj");
     expect(bruto).toContain("(11.222.333/0001-44) Tj");
@@ -307,7 +307,7 @@ describe("descrição do ambiente no inventário", () => {
     const inventario = setores.map((st, k) => ({
       ...(CTX.inventario as any[])[k], ghe_id: `g${k}`, setor: st, descricao_ambiente: amb, setor_id: null,
     }));
-    const pdf = await render({ ...CTX, inventario } as never, { qrUrl: "https://x", pdfVersao: 1 });
+    const pdf = await render({ ...CTX, inventario } as never, { qrUrl: "https://x", pdfVersao: 1, comMarca: false });
     const bruto = Buffer.from(pdf.output("arraybuffer")).toString("latin1");
     expect(bruto.split("(Ambiente ficticio unico").length - 1).toBe(1);
     // Os quatro setores continuam, cada um na sua linha.
@@ -318,7 +318,7 @@ describe("descrição do ambiente no inventário", () => {
     const inventario = ["SETOR A", "SETOR B"].map((st, k) => ({
       ...(CTX.inventario as any[])[k], ghe_id: `g${k}`, setor: st, descricao_ambiente: `Ambiente distinto ${k}`, setor_id: null,
     }));
-    const pdf = await render({ ...CTX, inventario } as never, { qrUrl: "https://x", pdfVersao: 1 });
+    const pdf = await render({ ...CTX, inventario } as never, { qrUrl: "https://x", pdfVersao: 1, comMarca: false });
     const bruto = Buffer.from(pdf.output("arraybuffer")).toString("latin1");
     expect(bruto).toContain("(Ambiente distinto 0) Tj");
     expect(bruto).toContain("(Ambiente distinto 1) Tj");
@@ -331,7 +331,7 @@ describe("ambiente centralizado na altura", () => {
     const inventario = ["A", "B", "C", "D"].map((st, k) => ({
       ...(CTX.inventario as any[])[k], ghe_id: `g${k}`, setor: `SETOR ${st}`, descricao_ambiente: amb, setor_id: null,
     }));
-    const pdf = await render({ ...CTX, inventario } as never, { qrUrl: "https://x", pdfVersao: 1 });
+    const pdf = await render({ ...CTX, inventario } as never, { qrUrl: "https://x", pdfVersao: 1, comMarca: false });
     const bruto = Buffer.from(pdf.output("arraybuffer")).toString("latin1");
     // jsPDF escreve "BT ... x y Td (texto) Tj ET": y em pontos, origem embaixo.
     const yDe = (t: string) => {

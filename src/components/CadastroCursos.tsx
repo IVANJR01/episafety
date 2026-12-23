@@ -165,7 +165,7 @@ export default function CadastroCursos({ onUpdate }: CadastroCursosProps) {
 
         toast({ title: "Atualizado offline", description: "Será sincronizado quando houver conexão." });
       } else {
-        const newItem: CursoDocumento = { id: crypto.randomUUID(), ...payload };
+        const newItem: CursoDocumento = { id: crypto.randomUUID(), ativo: true, ...payload };
         addToSyncQueue({ table: "cursos_documentos", type: "insert", payload: newItem });
 
         const nextItems = [newItem, ...cachedItems];

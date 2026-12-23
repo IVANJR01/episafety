@@ -2268,51 +2268,90 @@ export type Database = {
       }
       empresa_config: {
         Row: {
+          bairro: string | null
+          cep: string | null
+          cidade: string | null
+          cnae_principal: string | null
+          cnae_secundario: string[] | null
           cnpj: string | null
+          complemento: string | null
           cpf_representante_legal: string | null
           created_at: string
           email: string | null
+          email_compras: string | null
+          email_sst: string | null
           empresa_pai_id: string | null
           endereco: string | null
+          grau_risco: number | null
           id: string
           logo_url: string | null
+          logradouro: string | null
           nome: string
+          nome_fantasia: string | null
           nome_representante_legal: string | null
+          numero: string | null
           storage_provider: string
           telefone: string | null
           tipo: string
+          uf: string | null
           updated_at: string
         }
         Insert: {
+          bairro?: string | null
+          cep?: string | null
+          cidade?: string | null
+          cnae_principal?: string | null
+          cnae_secundario?: string[] | null
           cnpj?: string | null
+          complemento?: string | null
           cpf_representante_legal?: string | null
           created_at?: string
           email?: string | null
+          email_compras?: string | null
+          email_sst?: string | null
           empresa_pai_id?: string | null
           endereco?: string | null
+          grau_risco?: number | null
           id?: string
           logo_url?: string | null
+          logradouro?: string | null
           nome?: string
+          nome_fantasia?: string | null
           nome_representante_legal?: string | null
+          numero?: string | null
           storage_provider?: string
           telefone?: string | null
           tipo?: string
+          uf?: string | null
           updated_at?: string
         }
         Update: {
+          bairro?: string | null
+          cep?: string | null
+          cidade?: string | null
+          cnae_principal?: string | null
+          cnae_secundario?: string[] | null
           cnpj?: string | null
+          complemento?: string | null
           cpf_representante_legal?: string | null
           created_at?: string
           email?: string | null
+          email_compras?: string | null
+          email_sst?: string | null
           empresa_pai_id?: string | null
           endereco?: string | null
+          grau_risco?: number | null
           id?: string
           logo_url?: string | null
+          logradouro?: string | null
           nome?: string
+          nome_fantasia?: string | null
           nome_representante_legal?: string | null
+          numero?: string | null
           storage_provider?: string
           telefone?: string | null
           tipo?: string
+          uf?: string | null
           updated_at?: string
         }
         Relationships: [
@@ -8873,6 +8912,866 @@ export type Database = {
             columns: ["video_id"]
             isOneToOne: false
             referencedRelation: "videos_treinamento"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      pcmso_cronograma_acoes: {
+        Row: {
+          acao: string
+          created_at: string
+          data_planejada: string | null
+          empresa_id: string
+          id: string
+          observacoes: string | null
+          pcmso_id: string
+          responsavel: string | null
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          acao: string
+          created_at?: string
+          data_planejada?: string | null
+          empresa_id: string
+          id?: string
+          observacoes?: string | null
+          pcmso_id: string
+          responsavel?: string | null
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          acao?: string
+          created_at?: string
+          data_planejada?: string | null
+          empresa_id?: string
+          id?: string
+          observacoes?: string | null
+          pcmso_id?: string
+          responsavel?: string | null
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "pcmso_cronograma_acoes_pcmso_id_fkey"
+            columns: ["pcmso_id"]
+            isOneToOne: false
+            referencedRelation: "pcmso_documentos"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      pcmso_documentos: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          data_emissao: string | null
+          data_vigencia_fim: string | null
+          data_vigencia_inicio: string | null
+          documento_origem_id: string | null
+          empresa_id: string
+          id: string
+          medico_coordenador_id: string | null
+          medico_crm: string | null
+          medico_nome: string | null
+          medico_uf: string | null
+          observacoes: string | null
+          pdf_drive_file_id: string | null
+          pdf_drive_view_link: string | null
+          pdf_gerado_em: string | null
+          pdf_hash: string | null
+          pgr_base_id: string | null
+          relatorio_analitico: string | null
+          status: Database["public"]["Enums"]["pgr_status"]
+          unidade_id: string | null
+          updated_at: string
+          updated_by: string | null
+          versao: number
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          data_emissao?: string | null
+          data_vigencia_fim?: string | null
+          data_vigencia_inicio?: string | null
+          documento_origem_id?: string | null
+          empresa_id: string
+          id?: string
+          medico_coordenador_id?: string | null
+          medico_crm?: string | null
+          medico_nome?: string | null
+          medico_uf?: string | null
+          observacoes?: string | null
+          pdf_drive_file_id?: string | null
+          pdf_drive_view_link?: string | null
+          pdf_gerado_em?: string | null
+          pdf_hash?: string | null
+          pgr_base_id?: string | null
+          relatorio_analitico?: string | null
+          status?: Database["public"]["Enums"]["pgr_status"]
+          unidade_id?: string | null
+          updated_at?: string
+          updated_by?: string | null
+          versao?: number
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          data_emissao?: string | null
+          data_vigencia_fim?: string | null
+          data_vigencia_inicio?: string | null
+          documento_origem_id?: string | null
+          empresa_id?: string
+          id?: string
+          medico_coordenador_id?: string | null
+          medico_crm?: string | null
+          medico_nome?: string | null
+          medico_uf?: string | null
+          observacoes?: string | null
+          pdf_drive_file_id?: string | null
+          pdf_drive_view_link?: string | null
+          pdf_gerado_em?: string | null
+          pdf_hash?: string | null
+          pgr_base_id?: string | null
+          relatorio_analitico?: string | null
+          status?: Database["public"]["Enums"]["pgr_status"]
+          unidade_id?: string | null
+          updated_at?: string
+          updated_by?: string | null
+          versao?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "pcmso_documentos_empresa_id_fkey"
+            columns: ["empresa_id"]
+            isOneToOne: false
+            referencedRelation: "empresa_config"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "pcmso_documentos_pgr_base_id_fkey"
+            columns: ["pgr_base_id"]
+            isOneToOne: false
+            referencedRelation: "pgr_documentos"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "pcmso_documentos_medico_coordenador_id_fkey"
+            columns: ["medico_coordenador_id"]
+            isOneToOne: false
+            referencedRelation: "aso_medicos"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      sst_ambientes: {
+        Row: {
+          area_m2: number | null
+          climatizacao: string | null
+          cobertura: string | null
+          codigo: string | null
+          created_at: string | null
+          descricao: string | null
+          empresa_id: string
+          estabelecimento_id: string | null
+          fotos_urls: Json | null
+          id: string
+          iluminacao: string | null
+          localizacao: string | null
+          maquinas_instalacoes: string | null
+          nome: string
+          observacoes: string | null
+          paredes: string | null
+          pe_direito: string | null
+          piso: string | null
+          qtd_trabalhadores: number | null
+          tipo_ambiente: string | null
+          updated_at: string | null
+          ventilacao: string | null
+        }
+        Insert: {
+          area_m2?: number | null
+          climatizacao?: string | null
+          cobertura?: string | null
+          codigo?: string | null
+          created_at?: string | null
+          descricao?: string | null
+          empresa_id: string
+          estabelecimento_id?: string | null
+          fotos_urls?: Json | null
+          id?: string
+          iluminacao?: string | null
+          localizacao?: string | null
+          maquinas_instalacoes?: string | null
+          nome: string
+          observacoes?: string | null
+          paredes?: string | null
+          pe_direito?: string | null
+          piso?: string | null
+          qtd_trabalhadores?: number | null
+          tipo_ambiente?: string | null
+          updated_at?: string | null
+          ventilacao?: string | null
+        }
+        Update: {
+          area_m2?: number | null
+          climatizacao?: string | null
+          cobertura?: string | null
+          codigo?: string | null
+          created_at?: string | null
+          descricao?: string | null
+          empresa_id?: string
+          estabelecimento_id?: string | null
+          fotos_urls?: Json | null
+          id?: string
+          iluminacao?: string | null
+          localizacao?: string | null
+          maquinas_instalacoes?: string | null
+          nome?: string
+          observacoes?: string | null
+          paredes?: string | null
+          pe_direito?: string | null
+          piso?: string | null
+          qtd_trabalhadores?: number | null
+          tipo_ambiente?: string | null
+          updated_at?: string | null
+          ventilacao?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sst_ambientes_empresa_id_fkey"
+            columns: ["empresa_id"]
+            isOneToOne: false
+            referencedRelation: "empresa_config"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sst_ambientes_estabelecimento_id_fkey"
+            columns: ["estabelecimento_id"]
+            isOneToOne: false
+            referencedRelation: "sst_estabelecimentos"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      sst_atividades: {
+        Row: {
+          ambiente_id: string | null
+          caracteristica: string
+          codigo: string | null
+          created_at: string
+          created_by: string | null
+          descricao: string | null
+          duracao: string | null
+          empresa_id: string
+          equipamentos: string | null
+          ferramentas: string | null
+          frequencia: string | null
+          funcao_id: string | null
+          ges_id: string | null
+          habitualidade: string | null
+          id: string
+          local_execucao: string | null
+          maquinas: string | null
+          nome: string
+          observacoes: string | null
+          postura_esforco: string | null
+          processo_id: string | null
+          produtos_utilizados: string | null
+          setor_id: string | null
+          trabalhadores_envolvidos: number | null
+          updated_at: string
+        }
+        Insert: {
+          ambiente_id?: string | null
+          caracteristica?: string
+          codigo?: string | null
+          created_at?: string
+          created_by?: string | null
+          descricao?: string | null
+          duracao?: string | null
+          empresa_id: string
+          equipamentos?: string | null
+          ferramentas?: string | null
+          frequencia?: string | null
+          funcao_id?: string | null
+          ges_id?: string | null
+          habitualidade?: string | null
+          id?: string
+          local_execucao?: string | null
+          maquinas?: string | null
+          nome: string
+          observacoes?: string | null
+          postura_esforco?: string | null
+          processo_id?: string | null
+          produtos_utilizados?: string | null
+          setor_id?: string | null
+          trabalhadores_envolvidos?: number | null
+          updated_at?: string
+        }
+        Update: {
+          ambiente_id?: string | null
+          caracteristica?: string
+          codigo?: string | null
+          created_at?: string
+          created_by?: string | null
+          descricao?: string | null
+          duracao?: string | null
+          empresa_id?: string
+          equipamentos?: string | null
+          ferramentas?: string | null
+          frequencia?: string | null
+          funcao_id?: string | null
+          ges_id?: string | null
+          habitualidade?: string | null
+          id?: string
+          local_execucao?: string | null
+          maquinas?: string | null
+          nome?: string
+          observacoes?: string | null
+          postura_esforco?: string | null
+          processo_id?: string | null
+          produtos_utilizados?: string | null
+          setor_id?: string | null
+          trabalhadores_envolvidos?: number | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sst_atividades_empresa_id_fkey"
+            columns: ["empresa_id"]
+            isOneToOne: false
+            referencedRelation: "empresa_config"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      sst_estabelecimentos: {
+        Row: {
+          cnae_principal: string | null
+          cnae_secundario: string[] | null
+          cno: string | null
+          cnpj: string | null
+          created_at: string | null
+          email: string | null
+          empresa_id: string
+          endereco: Json | null
+          grau_risco: number | null
+          id: string
+          nome: string
+          nome_fantasia: string | null
+          qtd_trabalhadores: number | null
+          responsavel_legal: Json | null
+          telefone: string | null
+          tipo: string
+          updated_at: string | null
+        }
+        Insert: {
+          cnae_principal?: string | null
+          cnae_secundario?: string[] | null
+          cno?: string | null
+          cnpj?: string | null
+          created_at?: string | null
+          email?: string | null
+          empresa_id: string
+          endereco?: Json | null
+          grau_risco?: number | null
+          id?: string
+          nome: string
+          nome_fantasia?: string | null
+          qtd_trabalhadores?: number | null
+          responsavel_legal?: Json | null
+          telefone?: string | null
+          tipo?: string
+          updated_at?: string | null
+        }
+        Update: {
+          cnae_principal?: string | null
+          cnae_secundario?: string[] | null
+          cno?: string | null
+          cnpj?: string | null
+          created_at?: string | null
+          email?: string | null
+          empresa_id?: string
+          endereco?: Json | null
+          grau_risco?: number | null
+          id?: string
+          nome?: string
+          nome_fantasia?: string | null
+          qtd_trabalhadores?: number | null
+          responsavel_legal?: Json | null
+          telefone?: string | null
+          tipo?: string
+          updated_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sst_estabelecimentos_empresa_id_fkey"
+            columns: ["empresa_id"]
+            isOneToOne: false
+            referencedRelation: "empresa_config"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      sst_exposicoes: {
+        Row: {
+          ambiente_id: string | null
+          classificacao_risco: string | null
+          created_at: string | null
+          empresa_id: string
+          epc_eficaz: boolean | null
+          epc_existente: string | null
+          epi_ca_list: Json | null
+          epi_eficacia_conclusao: string | null
+          fonte_geradora: string
+          funcao_id: string | null
+          funcionario_id: string | null
+          ges_id: string | null
+          id: string
+          jornada_exposicao_minutos: number | null
+          justificativa_eficacia: string | null
+          medidas_existentes: string | null
+          nivel_origem: string
+          perigo_id: string | null
+          probabilidade: number | null
+          processo_id: string | null
+          setor_id: string | null
+          severidade: number | null
+          tipo_exposicao: string | null
+          updated_at: string | null
+        }
+        Insert: {
+          ambiente_id?: string | null
+          classificacao_risco?: string | null
+          created_at?: string | null
+          empresa_id: string
+          epc_eficaz?: boolean | null
+          epc_existente?: string | null
+          epi_ca_list?: Json | null
+          epi_eficacia_conclusao?: string | null
+          fonte_geradora: string
+          funcao_id?: string | null
+          funcionario_id?: string | null
+          ges_id?: string | null
+          id?: string
+          jornada_exposicao_minutos?: number | null
+          justificativa_eficacia?: string | null
+          medidas_existentes?: string | null
+          nivel_origem: string
+          perigo_id?: string | null
+          probabilidade?: number | null
+          processo_id?: string | null
+          setor_id?: string | null
+          severidade?: number | null
+          tipo_exposicao?: string | null
+          updated_at?: string | null
+        }
+        Update: {
+          ambiente_id?: string | null
+          classificacao_risco?: string | null
+          created_at?: string | null
+          empresa_id?: string
+          epc_eficaz?: boolean | null
+          epc_existente?: string | null
+          epi_ca_list?: Json | null
+          epi_eficacia_conclusao?: string | null
+          fonte_geradora?: string
+          funcao_id?: string | null
+          funcionario_id?: string | null
+          ges_id?: string | null
+          id?: string
+          jornada_exposicao_minutos?: number | null
+          justificativa_eficacia?: string | null
+          medidas_existentes?: string | null
+          nivel_origem?: string
+          perigo_id?: string | null
+          probabilidade?: number | null
+          processo_id?: string | null
+          setor_id?: string | null
+          severidade?: number | null
+          tipo_exposicao?: string | null
+          updated_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sst_exposicoes_empresa_id_fkey"
+            columns: ["empresa_id"]
+            isOneToOne: false
+            referencedRelation: "empresa_config"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      sst_funcoes: {
+        Row: {
+          atividades_criticas: string | null
+          cbo: string | null
+          codigo: string | null
+          created_at: string | null
+          descricao_atividades: string | null
+          empresa_id: string
+          exige_nr10: boolean | null
+          exige_nr33: boolean | null
+          exige_nr35: boolean | null
+          id: string
+          jornada: string | null
+          nome: string
+          observacoes: string | null
+          processo_id: string | null
+          qtd_trabalhadores: number | null
+          requisitos_capacitacao: string | null
+          setor_id: string | null
+          turnos: string | null
+          updated_at: string | null
+        }
+        Insert: {
+          atividades_criticas?: string | null
+          cbo?: string | null
+          codigo?: string | null
+          created_at?: string | null
+          descricao_atividades?: string | null
+          empresa_id: string
+          exige_nr10?: boolean | null
+          exige_nr33?: boolean | null
+          exige_nr35?: boolean | null
+          id?: string
+          jornada?: string | null
+          nome: string
+          observacoes?: string | null
+          processo_id?: string | null
+          qtd_trabalhadores?: number | null
+          requisitos_capacitacao?: string | null
+          setor_id?: string | null
+          turnos?: string | null
+          updated_at?: string | null
+        }
+        Update: {
+          atividades_criticas?: string | null
+          cbo?: string | null
+          codigo?: string | null
+          created_at?: string | null
+          descricao_atividades?: string | null
+          empresa_id?: string
+          exige_nr10?: boolean | null
+          exige_nr33?: boolean | null
+          exige_nr35?: boolean | null
+          id?: string
+          jornada?: string | null
+          nome?: string
+          observacoes?: string | null
+          processo_id?: string | null
+          qtd_trabalhadores?: number | null
+          requisitos_capacitacao?: string | null
+          setor_id?: string | null
+          turnos?: string | null
+          updated_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sst_funcoes_empresa_id_fkey"
+            columns: ["empresa_id"]
+            isOneToOne: false
+            referencedRelation: "empresa_config"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      sst_ges: {
+        Row: {
+          codigo: string
+          created_at: string | null
+          criterio_agrupamento: string | null
+          data_inspecao: string | null
+          descricao: string | null
+          empresa_id: string
+          frequencia_exposicao: string | null
+          id: string
+          jornada: string | null
+          justificativa_similaridade: string | null
+          nome: string
+          observacoes: string | null
+          qtd_trabalhadores: number | null
+          responsavel_inspecao: string | null
+          trabalhadores: number | null
+          updated_at: string | null
+          validade_fim: string | null
+          validade_inicio: string | null
+        }
+        Insert: {
+          codigo: string
+          created_at?: string | null
+          criterio_agrupamento?: string | null
+          data_inspecao?: string | null
+          descricao?: string | null
+          empresa_id: string
+          frequencia_exposicao?: string | null
+          id?: string
+          jornada?: string | null
+          justificativa_similaridade?: string | null
+          nome: string
+          observacoes?: string | null
+          qtd_trabalhadores?: number | null
+          responsavel_inspecao?: string | null
+          trabalhadores?: number | null
+          updated_at?: string | null
+          validade_fim?: string | null
+          validade_inicio?: string | null
+        }
+        Update: {
+          codigo?: string
+          created_at?: string | null
+          criterio_agrupamento?: string | null
+          data_inspecao?: string | null
+          descricao?: string | null
+          empresa_id?: string
+          frequencia_exposicao?: string | null
+          id?: string
+          jornada?: string | null
+          justificativa_similaridade?: string | null
+          nome?: string
+          observacoes?: string | null
+          qtd_trabalhadores?: number | null
+          responsavel_inspecao?: string | null
+          trabalhadores?: number | null
+          updated_at?: string | null
+          validade_fim?: string | null
+          validade_inicio?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sst_ges_empresa_id_fkey"
+            columns: ["empresa_id"]
+            isOneToOne: false
+            referencedRelation: "empresa_config"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      sst_ges_vinculos: {
+        Row: {
+          ambiente_id: string | null
+          created_at: string | null
+          empresa_id: string
+          funcao_id: string | null
+          funcionario_id: string | null
+          ges_id: string
+          id: string
+          processo_id: string | null
+          setor_id: string | null
+        }
+        Insert: {
+          ambiente_id?: string | null
+          created_at?: string | null
+          empresa_id: string
+          funcao_id?: string | null
+          funcionario_id?: string | null
+          ges_id: string
+          id?: string
+          processo_id?: string | null
+          setor_id?: string | null
+        }
+        Update: {
+          ambiente_id?: string | null
+          created_at?: string | null
+          empresa_id?: string
+          funcao_id?: string | null
+          funcionario_id?: string | null
+          ges_id?: string
+          id?: string
+          processo_id?: string | null
+          setor_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sst_ges_vinculos_ges_id_fkey"
+            columns: ["ges_id"]
+            isOneToOne: false
+            referencedRelation: "sst_ges"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      sst_perigos_catalogo: {
+        Row: {
+          aplica_ltcat: boolean | null
+          aplica_nr15: boolean | null
+          aplica_nr16: boolean | null
+          aplica_pcmso: boolean | null
+          aplica_pgr: boolean | null
+          aplica_ppp: boolean | null
+          cas_number: string | null
+          categoria: string
+          codigo_esocial_tabela24: string | null
+          created_at: string | null
+          id: string
+          meio_propagacao: string | null
+          nome_agente: string
+          possiveis_lesoes: string | null
+        }
+        Insert: {
+          aplica_ltcat?: boolean | null
+          aplica_nr15?: boolean | null
+          aplica_nr16?: boolean | null
+          aplica_pcmso?: boolean | null
+          aplica_pgr?: boolean | null
+          aplica_ppp?: boolean | null
+          cas_number?: string | null
+          categoria: string
+          codigo_esocial_tabela24?: string | null
+          created_at?: string | null
+          id?: string
+          meio_propagacao?: string | null
+          nome_agente: string
+          possiveis_lesoes?: string | null
+        }
+        Update: {
+          aplica_ltcat?: boolean | null
+          aplica_nr15?: boolean | null
+          aplica_nr16?: boolean | null
+          aplica_pcmso?: boolean | null
+          aplica_pgr?: boolean | null
+          aplica_ppp?: boolean | null
+          cas_number?: string | null
+          categoria?: string
+          codigo_esocial_tabela24?: string | null
+          created_at?: string | null
+          id?: string
+          meio_propagacao?: string | null
+          nome_agente?: string
+          possiveis_lesoes?: string | null
+        }
+        Relationships: []
+      }
+      sst_processos: {
+        Row: {
+          ambiente_id: string | null
+          caracteristica_atividade: string | null
+          codigo: string | null
+          created_at: string | null
+          descricao_etapas: string | null
+          empresa_id: string
+          entradas: string | null
+          frequencia: string | null
+          id: string
+          maquinas_equipamentos: string | null
+          nome: string
+          observacoes: string | null
+          produtos_quimicos: string | null
+          saida: string | null
+          setor_id: string
+          updated_at: string | null
+        }
+        Insert: {
+          ambiente_id?: string | null
+          caracteristica_atividade?: string | null
+          codigo?: string | null
+          created_at?: string | null
+          descricao_etapas?: string | null
+          empresa_id: string
+          entradas?: string | null
+          frequencia?: string | null
+          id?: string
+          maquinas_equipamentos?: string | null
+          nome: string
+          observacoes?: string | null
+          produtos_quimicos?: string | null
+          saida?: string | null
+          setor_id: string
+          updated_at?: string | null
+        }
+        Update: {
+          ambiente_id?: string | null
+          caracteristica_atividade?: string | null
+          codigo?: string | null
+          created_at?: string | null
+          descricao_etapas?: string | null
+          empresa_id?: string
+          entradas?: string | null
+          frequencia?: string | null
+          id?: string
+          maquinas_equipamentos?: string | null
+          nome?: string
+          observacoes?: string | null
+          produtos_quimicos?: string | null
+          saida?: string | null
+          setor_id?: string
+          updated_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sst_processos_empresa_id_fkey"
+            columns: ["empresa_id"]
+            isOneToOne: false
+            referencedRelation: "empresa_config"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sst_processos_setor_id_fkey"
+            columns: ["setor_id"]
+            isOneToOne: false
+            referencedRelation: "sst_setores"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      sst_setores: {
+        Row: {
+          ambiente_id: string | null
+          codigo: string | null
+          created_at: string | null
+          descricao: string | null
+          empresa_id: string
+          id: string
+          jornada_turnos: string | null
+          nome: string
+          observacoes: string | null
+          processo_id: string | null
+          qtd_trabalhadores: number | null
+          responsavel_setor: string | null
+          turnos: string | null
+          updated_at: string | null
+        }
+        Insert: {
+          ambiente_id?: string | null
+          codigo?: string | null
+          created_at?: string | null
+          descricao?: string | null
+          empresa_id: string
+          id?: string
+          jornada_turnos?: string | null
+          nome: string
+          observacoes?: string | null
+          processo_id?: string | null
+          qtd_trabalhadores?: number | null
+          responsavel_setor?: string | null
+          turnos?: string | null
+          updated_at?: string | null
+        }
+        Update: {
+          ambiente_id?: string | null
+          codigo?: string | null
+          created_at?: string | null
+          descricao?: string | null
+          empresa_id?: string
+          id?: string
+          jornada_turnos?: string | null
+          nome?: string
+          observacoes?: string | null
+          processo_id?: string | null
+          qtd_trabalhadores?: number | null
+          responsavel_setor?: string | null
+          turnos?: string | null
+          updated_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sst_setores_empresa_id_fkey"
+            columns: ["empresa_id"]
+            isOneToOne: false
+            referencedRelation: "empresa_config"
             referencedColumns: ["id"]
           },
         ]

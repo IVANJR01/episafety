@@ -110,9 +110,12 @@ export function FormExposicaoDialog({
                     >
                       <SelectTrigger className="bg-white"><SelectValue placeholder="Selecione o Estabelecimento" /></SelectTrigger>
                       <SelectContent>
-                        {estabelecimentos.map(e => (
-                          <SelectItem key={e.id} value={e.id}>{e.nome} {e.numero_inscricao ? `(${e.numero_inscricao})` : ''}</SelectItem>
-                        ))}
+                        {estabelecimentos.map(e => {
+                          const doc = e.cnpj || e.cno;
+                          return (
+                            <SelectItem key={e.id} value={e.id}>{e.nome} {doc ? `(${doc})` : ''}</SelectItem>
+                          );
+                        })}
                       </SelectContent>
                     </Select>
                   </div>

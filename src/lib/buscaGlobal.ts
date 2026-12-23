@@ -147,7 +147,12 @@ function aplicarEscopo(consulta: any, ctx: ContextoBusca) {
   return consulta;
 }
 
-async function comPrazo<T>(promessa: Promise<T>, signal?: AbortSignal): Promise<T> {
+interface RespostaConsulta {
+  data: unknown;
+  error: unknown;
+}
+
+async function comPrazo(promessa: PromiseLike<RespostaConsulta>, signal?: AbortSignal): Promise<RespostaConsulta> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const prazo = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(new Error("prazo")), BUSCA_TIMEOUT_MS);
@@ -218,8 +223,8 @@ async function buscarAsos(cliente: ClienteBusca, termo: string, ctx: ContextoBus
   const [numero, pessoa] = await Promise.all([comPrazo(porNumero, signal), comPrazo(porPessoa, signal)]);
   if (numero.error) throw numero.error;
   if (pessoa.error) throw pessoa.error;
-  guardar(numero.data || []);
-  guardar(pessoa.data || []);
+  guardar((numero.data || []) as { id?: string; numero_aso: string | null; funcionarios: { nome: string | null; cpf: string | null } | { nome: string | null; cpf: string | null }[] | null }[]);
+  guardar((pessoa.data || []) as { id?: string; numero_aso: string | null; funcionarios: { nome: string | null; cpf: string | null } | { nome: string | null; cpf: string | null }[] | null }[]);
 
   const linhas = [...vistos.values()];
   return ordenarELimitar(linhas, (l) => `${l.numero_aso || ""} ${l.funcionarios?.nome || ""}`, termo).map((l) => ({
