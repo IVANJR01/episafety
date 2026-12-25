@@ -18,7 +18,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
-import { AlertTriangle, CheckCircle2, Cloud, Download, Loader2, PlayCircle, RefreshCw, ShieldAlert } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Cloud, Download, KeyRound, Loader2, PlayCircle, RefreshCw, ShieldAlert } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { situacaoDoBackup, type Execucao } from "@/lib/situacaoDoBackup";
@@ -29,6 +29,85 @@ interface ExecucaoCompleta extends Execucao {
   linhas: number | null;
   arquivos_copiados: number | null;
   arquivos_pendentes: number | null;
+}
+
+interface DriveStatusData {
+  tem_credenciais?: boolean;
+  tem_client_id?: boolean;
+  tem_client_secret?: boolean;
+  conectado?: boolean;
+  diagnostico_oauth?: string | null;
+  conectado_em?: string | null;
+  conta_email?: string | null;
+  ultimo_envio_em?: string | null;
+  ultimo_erro?: string | null;
+  ultima_recuperacao_ok_em?: string | null;
+  dias_no_drive?: number;
+  dias_validados_no_drive?: number;
+  arquivos_no_drive?: number;
+  arquivos_validados_no_drive?: number;
+  arquivos_recuperacao_verificada?: number;
+  bytes_no_drive?: number;
+}
+
+interface BackupDiaLinksResposta {
+  dias?: string[];
+  arquivos?: Array<{ nome: string; url: string }>;
+}
+
+interface DriveEnvioResposta {
+  ok?: boolean;
+  conectado?: boolean;
+  dias?: number;
+  arquivos?: number;
+  pendentes?: number;
+  erro?: string;
+}
+
+interface VerificacaoRecuperacaoResposta {
+  ok?: boolean;
+  dia?: string;
+  itens_validados?: number;
+  arquivos_validados?: number;
+  erro?: string;
+}
+
+interface BackupCompletoResposta {
+  ok?: boolean;
+  tabelas?: number;
+  linhas?: number;
+  erro?: string;
+}
+
+interface GoogleDriveOAuthResposta {
+  url?: string;
+  error?: string;
+}
+
+interface QueryResponse<T> {
+  data: T | null;
+  error: { message: string } | null;
+}
+
+interface SupabaseBackupClient {
+  from: (table: string) => {
+    select: (cols: string) => {
+      order: (col: string, opts: { ascending: boolean }) => {
+        limit: (n: number) => Promise<QueryResponse<ExecucaoCompleta[]>>;
+      };
+    };
+  };
+  rpc: (fn: string, params?: Record<string, unknown>) => Promise<QueryResponse<unknown>>;
+}
+
+const sb = supabase as unknown as SupabaseBackupClient;
+
+function extrairMensagemErro(err: unknown, fallback: string): string {
+  if (err instanceof Error && err.message) return err.message;
+  if (typeof err === "object" && err !== null && "message" in err && typeof (err as { message?: unknown }).message === "string") {
+    return (err as { message: string }).message;
+  }
+  return fallback;
 }
 
 const COR = {
@@ -48,9 +127,10 @@ export default function Backups() {
   const [carregando, setCarregando] = useState(true);
   const [rodando, setRodando] = useState(false);
   const [baixando, setBaixando] = useState<string | null>(null);
-  const [drive, setDrive] = useState<any>(null);
+  const [drive, setDrive] = useState<DriveStatusData | null>(null);
   const [clientId, setClientId] = useState("");
   const [clientSecret, setClientSecret] = useState("");
+  const [alterandoCredenciais, setAlterandoCredenciais] = useState(false);
   const [ligando, setLigando] = useState(false);
   const [verificandoRec, setVerificandoRec] = useState(false);
 
@@ -58,13 +138,13 @@ export default function Backups() {
     setCarregando(true);
     try {
       const [ex, lk, dv] = await Promise.all([
-        (supabase.from as any)("backup_execucoes").select("*").order("iniciado_em", { ascending: false }).limit(30),
-        supabase.functions.invoke("backup-diario", { body: { modo: "links" } }),
-        (supabase.rpc as any)("drive_status"),
+        sb.from("backup_execucoes").select("*").order("iniciado_em", { ascending: false }).limit(30),
+        supabase.functions.invoke<BackupDiaLinksResposta>("backup-diario", { body: { modo: "links" } }),
+        sb.rpc("drive_status"),
       ]);
-      setExecucoes((ex.data as ExecucaoCompleta[]) || []);
-      setDias((lk.data as any)?.dias || []);
-      setDrive(dv.data || null);
+      setExecucoes(ex.data || []);
+      setDias(lk.data?.dias || []);
+      setDrive((dv.data as DriveStatusData | null) || null);
     } finally {
       setCarregando(false);
     }
@@ -86,17 +166,19 @@ export default function Backups() {
   const conectarDrive = async (trocarConta = false) => {
     setLigando(true);
     try {
-      if (clientId.trim() && clientSecret.trim()) {
-        const { error } = await (supabase.rpc as any)("drive_salvar_credenciais", { client_id: clientId, client_secret: clientSecret });
-        if (error) throw error;
+      const idTrim = clientId.trim();
+      const secretTrim = clientSecret.trim();
+      if (idTrim && secretTrim) {
+        const { error } = await sb.rpc("drive_salvar_credenciais", { client_id: idTrim, client_secret: secretTrim });
+        if (error) throw new Error(error.message);
       }
-      const { data, error } = await supabase.functions.invoke("google-drive", {
+      const { data, error } = await supabase.functions.invoke<GoogleDriveOAuthResposta>("google-drive", {
         body: { acao: trocarConta ? "trocar_conta" : "iniciar", trocar_conta: trocarConta },
       });
-      if (error || !(data as any)?.url) throw new Error((data as any)?.error || error?.message || "falhou");
-      window.location.href = (data as any).url;
-    } catch (e: any) {
-      toast({ title: "Não foi possível conectar", description: e.message, variant: "destructive" });
+      if (error || !data?.url) throw new Error(data?.error || error?.message || "falhou");
+      window.location.href = data.url;
+    } catch (e: unknown) {
+      toast({ title: "Não foi possível conectar", description: extrairMensagemErro(e, "Falha ao iniciar conexão OAuth"), variant: "destructive" });
       setLigando(false);
     }
   };
@@ -104,17 +186,16 @@ export default function Backups() {
   const enviarAoDriveAgora = async () => {
     setLigando(true);
     try {
-      const { data, error } = await supabase.functions.invoke("backup-diario", { body: { modo: "drive" } });
-      const d = data as any;
-      if (error || !d?.ok || d?.conectado === false) {
-        throw new Error(d?.erro || error?.message || "Google Drive não conectado ou falhou no envio.");
+      const { data, error } = await supabase.functions.invoke<DriveEnvioResposta>("backup-diario", { body: { modo: "drive" } });
+      if (error || !data?.ok || data?.conectado === false) {
+        throw new Error(data?.erro || error?.message || "Google Drive não conectado ou falhou no envio.");
       }
       toast({
         title: "Enviado ao Google Drive",
-        description: `${d.dias} dia(s) e ${d.arquivos} arquivo(s) validados com SHA-256.${d.pendentes ? ` Faltam ${d.pendentes}, seguem na próxima execução.` : ""}`,
+        description: `${data.dias ?? 0} dia(s) e ${data.arquivos ?? 0} arquivo(s) validados com SHA-256.${data.pendentes ? ` Faltam ${data.pendentes}, seguem na próxima execução.` : ""}`,
       });
-    } catch (e: any) {
-      toast({ title: "Falhou o envio ao Drive", description: e.message, variant: "destructive" });
+    } catch (e: unknown) {
+      toast({ title: "Falhou o envio ao Drive", description: extrairMensagemErro(e, "Falha ao enviar ao Google Drive"), variant: "destructive" });
     } finally {
       setLigando(false);
       void carregar();
@@ -124,17 +205,16 @@ export default function Backups() {
   const verificarRecuperacaoDrive = async () => {
     setVerificandoRec(true);
     try {
-      const { data, error } = await supabase.functions.invoke("backup-diario", { body: { modo: "verificar_recuperacao" } });
-      const d = data as any;
-      if (error || !d?.ok) {
-        throw new Error(d?.erro || error?.message || "Falha ao verificar recuperação no Drive.");
+      const { data, error } = await supabase.functions.invoke<VerificacaoRecuperacaoResposta>("backup-diario", { body: { modo: "verificar_recuperacao" } });
+      if (error || !data?.ok || !data?.dia) {
+        throw new Error(data?.erro || error?.message || "Falha ao verificar recuperação no Drive.");
       }
       toast({
         title: "Recuperação validada com SHA-256",
-        description: `Dia ${diaBr(d.dia)}: ${d.itens_validados ?? 0} item(ns) do manifesto e ${d.arquivos_validados ?? 0} arquivo(s) conferidos.`,
+        description: `Dia ${diaBr(data.dia)}: ${data.itens_validados ?? 0} item(ns) do manifesto e ${data.arquivos_validados ?? 0} arquivo(s) conferidos.`,
       });
-    } catch (e: any) {
-      toast({ title: "Falhou a verificação de recuperação", description: e.message, variant: "destructive" });
+    } catch (e: unknown) {
+      toast({ title: "Falhou a verificação de recuperação", description: extrairMensagemErro(e, "Falha na verificação"), variant: "destructive" });
     } finally {
       setVerificandoRec(false);
       void carregar();
@@ -144,11 +224,11 @@ export default function Backups() {
   const rodarAgora = async () => {
     setRodando(true);
     try {
-      const { data, error } = await supabase.functions.invoke("backup-diario", { body: { modo: "completo" } });
-      if (error || !(data as any)?.ok) throw new Error((data as any)?.erro || error?.message || "falhou");
-      toast({ title: "Backup feito", description: `${(data as any).tabelas} tabelas, ${(data as any).linhas} registros.` });
-    } catch (e: any) {
-      toast({ title: "O backup falhou", description: e.message, variant: "destructive" });
+      const { data, error } = await supabase.functions.invoke<BackupCompletoResposta>("backup-diario", { body: { modo: "completo" } });
+      if (error || !data?.ok) throw new Error(data?.erro || error?.message || "falhou");
+      toast({ title: "Backup feito", description: `${data.tabelas ?? 0} tabelas, ${data.linhas ?? 0} registros.` });
+    } catch (e: unknown) {
+      toast({ title: "O backup falhou", description: extrairMensagemErro(e, "Erro inesperado no backup"), variant: "destructive" });
     } finally {
       setRodando(false);
       void carregar();
@@ -159,9 +239,9 @@ export default function Backups() {
   const baixar = async (dia: string) => {
     setBaixando(dia);
     try {
-      const { data, error } = await supabase.functions.invoke("backup-diario", { body: { modo: "links", dia } });
+      const { data, error } = await supabase.functions.invoke<BackupDiaLinksResposta>("backup-diario", { body: { modo: "links", dia } });
       if (error) throw error;
-      const arquivos: { nome: string; url: string }[] = (data as any)?.arquivos || [];
+      const arquivos = data?.arquivos || [];
       if (!arquivos.length) throw new Error("Nenhum arquivo neste dia.");
       const zip = new JSZip();
       for (const a of arquivos) {
@@ -175,8 +255,8 @@ export default function Backups() {
       link.download = `backup-safetysolucoes-${dia}.zip`;
       link.click();
       setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
-    } catch (e: any) {
-      toast({ title: "Não foi possível baixar", description: e.message, variant: "destructive" });
+    } catch (e: unknown) {
+      toast({ title: "Não foi possível baixar", description: extrairMensagemErro(e, "Falha ao baixar backup"), variant: "destructive" });
     } finally {
       setBaixando(null);
     }
@@ -316,16 +396,23 @@ export default function Backups() {
                 </p>
               )}
               {drive?.ultimo_erro && <p className="text-xs text-red-600">Último erro OAuth/Drive: {drive.ultimo_erro}</p>}
-              {!drive?.tem_credenciais && (
+              {(!drive?.tem_credenciais || alterandoCredenciais) && (
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div><Label htmlFor="gcid">Client ID</Label><Input id="gcid" value={clientId} onChange={(e) => setClientId(e.target.value)} placeholder="….apps.googleusercontent.com" /></div>
                   <div><Label htmlFor="gcs">Client Secret</Label><Input id="gcs" type="password" value={clientSecret} onChange={(e) => setClientSecret(e.target.value)} placeholder="GOCSPX-…" /></div>
                 </div>
               )}
-              <Button size="sm" onClick={() => void conectarDrive(false)}
-                disabled={ligando || (!drive?.tem_credenciais && (!clientId.trim() || !clientSecret.trim()))}>
-                {ligando ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Cloud className="mr-1.5 h-4 w-4" />} Conectar ao Google Drive
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                <Button size="sm" onClick={() => void conectarDrive(false)}
+                  disabled={ligando || ((!drive?.tem_credenciais || alterandoCredenciais) && (!clientId.trim() || !clientSecret.trim()))}>
+                  {ligando ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Cloud className="mr-1.5 h-4 w-4" />} Conectar ao Google Drive
+                </Button>
+                {drive?.tem_credenciais && !alterandoCredenciais && (
+                  <Button size="sm" variant="outline" onClick={() => setAlterandoCredenciais(true)} disabled={ligando}>
+                    <KeyRound className="mr-1.5 h-4 w-4" /> Atualizar Client ID / Secret
+                  </Button>
+                )}
+              </div>
             </>
           )}
         </CardContent>

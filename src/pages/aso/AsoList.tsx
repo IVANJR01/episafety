@@ -124,10 +124,6 @@ export default function AsoList({ onEdit }: { onEdit?: (id: string) => void }) {
     });
   }, [asos, filter, tipo, valid, empresaId]);
 
-  if (!empresaId) {
-    return <Card><CardContent className="p-6 text-sm text-muted-foreground">Selecione uma empresa no cabeçalho para listar os ASOs.</CardContent></Card>;
-  }
-
   const { data: examesPendentes = [], isFetching: buscandoExamesPendentes } = useQuery({
     queryKey: ["exames-para-sincronizar", empresaId, asos.length],
     enabled: !!empresaId && !isLoading,
@@ -144,6 +140,10 @@ export default function AsoList({ onEdit }: { onEdit?: (id: string) => void }) {
   });
 
   const [sincronizando, setSincronizando] = useState(false);
+
+  if (!empresaId) {
+    return <Card><CardContent className="p-6 text-sm text-muted-foreground">Selecione uma empresa no cabeçalho para listar os ASOs.</CardContent></Card>;
+  }
 
   const sincronizarDaMatriz = async () => {
     if (!empresaId || examesPendentes.length === 0) return;

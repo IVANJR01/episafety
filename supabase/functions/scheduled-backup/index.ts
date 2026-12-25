@@ -191,9 +191,6 @@ Deno.serve(async (req) => {
             // These don't have empresa_id filter easily, get all
             if (table === "profiles") {
               query = query.in("empresa_id", allIds);
-            } else {
-              // user_roles: get all (small table)
-              query = query;
             }
           } else {
             query = query.in("empresa_id", allIds);

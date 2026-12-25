@@ -19,8 +19,10 @@ import AsoList from "./AsoList";
 const CONSULTAS: { tabela: string; nomeProcurado: string | null }[] = [];
 const ID_GENERICO = "tipo-aso-generico";
 
+let empresaAtiva: string | null = "e1";
+
 vi.mock("@/contexts/AuthContext", () => ({
-  useAuth: () => ({ empresaId: "e1", user: { id: "u1" } }),
+  useAuth: () => ({ empresaId: empresaAtiva, user: { id: "u1" } }),
 }));
 vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: () => ({ canEdit: true, canDelete: true }),
@@ -67,7 +69,10 @@ vi.mock("@/integrations/supabase/client", () => {
   return { supabase: { from: (t: string) => consulta(t) } };
 });
 
-beforeEach(() => { CONSULTAS.length = 0; });
+beforeEach(() => {
+  CONSULTAS.length = 0;
+  empresaAtiva = "e1";
+});
 
 function montar() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -96,5 +101,17 @@ describe("tipo de documento do ASO no dossiê", () => {
     for (const el of evidencias) {
       expect(el.getAttribute("data-tipo")).toBe(ID_GENERICO);
     }
+  });
+
+  it("não quebra ordem de hooks ao iniciar sem empresa selecionada e selecionar depois", async () => {
+    empresaAtiva = null;
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const view = render(<QueryClientProvider client={qc}><AsoList /></QueryClientProvider>);
+    expect(screen.getByText(/Selecione uma empresa no cabeçalho/i)).toBeTruthy();
+
+    empresaAtiva = "e1";
+    view.rerender(<QueryClientProvider client={qc}><AsoList /></QueryClientProvider>);
+    const evidencias = await screen.findAllByTestId("evidencia");
+    expect(evidencias.length).toBe(ASOS.length * 2);
   });
 });

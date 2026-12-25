@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useCallback } from "react";
-import { Plus, Pencil, Trash2, Search, GraduationCap, AlertTriangle, CheckCircle, Clock, Download, TrendingUp, FileWarning, Check, ChevronsUpDown, X, LayoutGrid, List, BookOpen, Upload, Infinity, Briefcase, Ban, Settings2, Maximize2, Minimize2, Building2, FilterX } from "lucide-react";
+import { Plus, Pencil, Trash2, Search, GraduationCap, AlertTriangle, CheckCircle, Clock, Download, TrendingUp, FileWarning, Check, ChevronsUpDown, X, LayoutGrid, List, BookOpen, Upload, Infinity as InfinityIcon, Briefcase, Ban, Settings2, Maximize2, Minimize2, Building2, FilterX } from "lucide-react";
 import { Textarea } from "@/components/ui/textarea";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
@@ -1723,7 +1723,7 @@ export default function Treinamentos() {
                             }}
                           />
                           <Label htmlFor={`sem-venc-${idx}`} className="text-xs cursor-pointer flex items-center gap-1">
-                            <Infinity className="w-3.5 h-3.5 text-blue-500" />
+                            <InfinityIcon className="w-3.5 h-3.5 text-blue-500" />
                             Sem Vencimento
                           </Label>
                         </div>
@@ -1741,7 +1741,7 @@ export default function Treinamentos() {
                             <Label className="text-xs">Data Renovação</Label>
                             {isPermanentDate(curso.data_renovacao) ? (
                               <div className="flex items-center gap-1.5 h-9 px-3 rounded-md border bg-muted/50 text-xs text-blue-600 font-medium">
-                                <Infinity className="w-3.5 h-3.5" /> Vitalício
+                                <InfinityIcon className="w-3.5 h-3.5" /> Vitalício
                               </div>
                             ) : (
                               <>
@@ -1914,7 +1914,7 @@ export default function Treinamentos() {
                   }}
                 />
                 <Label htmlFor="sem-vencimento" className="text-sm cursor-pointer flex items-center gap-1.5">
-                  <Infinity className="w-4 h-4 text-blue-500" />
+                  <InfinityIcon className="w-4 h-4 text-blue-500" />
                   Documento Sem Vencimento (Carga Única / Permanente)
                 </Label>
               </div>
@@ -1931,7 +1931,7 @@ export default function Treinamentos() {
                   <Label>Data de Renovação/Reciclagem</Label>
                   {form.sem_vencimento ? (
                     <div className="flex items-center gap-2 h-10 px-3 rounded-md border bg-muted/50 text-sm text-blue-600 font-medium">
-                      <Infinity className="w-4 h-4" /> Vitalício / Permanente
+                      <InfinityIcon className="w-4 h-4" /> Vitalício / Permanente
                     </div>
                   ) : (
                     <Input type="date" value={form.data_renovacao} onChange={e => setForm({ ...form, data_renovacao: e.target.value })} />

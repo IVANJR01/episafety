@@ -42,8 +42,8 @@ export function sanitizeStorageFileName(name: string, maxLen = 180): string {
     s
       .normalize("NFD")
       .replace(/[\u0300-\u036f]/g, "")
-      .replace(/[\[\]\(\)\{\}]/g, "")
-      .replace(/[\/\\]/g, "_")
+      .replace(/[[\](){}]/g, "")
+      .replace(/[/\\]/g, "_")
       .replace(/\s+/g, "_")
       .replace(/[^A-Za-z0-9_.-]/g, "")
       .replace(/_+/g, "_")
@@ -168,67 +168,63 @@ export async function uploadDocumentoSeguro(
   }
 
   // ---------------------- Supabase Storage (fallback/legado) --------------
-  if (true) {
-    const versaoSeg =
-      typeof p.versao === "number" && p.versao > 0 ? `v${p.versao}/` : "";
-    const safeName = sanitizeStorageFileName(p.fileName);
-    const path = `${p.empresa_id}/${p.kind}/${p.modulo}/${p.documento_id}/${versaoSeg}${safeName}`;
+  const versaoSeg =
+    typeof p.versao === "number" && p.versao > 0 ? `v${p.versao}/` : "";
+  const safeName = sanitizeStorageFileName(p.fileName);
+  const path = `${p.empresa_id}/${p.kind}/${p.modulo}/${p.documento_id}/${versaoSeg}${safeName}`;
 
-    if (!path.startsWith(`${p.empresa_id}/`)) {
-      throw new Error("Path fora do tenant — abortado");
-    }
-
-    let uploadResult = await supabase.storage
-      .from(SST_BUCKET)
-      .upload(path, p.blob, {
-        upsert: true,
-        contentType:
-          p.kind === "pdf" ? "application/pdf" : "application/xml",
-      });
-
-    if (uploadResult.error && /bucket not found/i.test(uploadResult.error.message)) {
-      // Tenta criar o bucket automaticamente caso o usuário atual tenha permissão
-      try {
-        const { error: cErr } = await supabase.storage.createBucket(SST_BUCKET, {
-          public: false,
-          fileSizeLimit: 52428800,
-          allowedMimeTypes: ["application/pdf", "application/xml", "text/xml"],
-        });
-        if (!cErr) {
-          uploadResult = await supabase.storage
-            .from(SST_BUCKET)
-            .upload(path, p.blob, {
-              upsert: true,
-              contentType:
-                p.kind === "pdf" ? "application/pdf" : "application/xml",
-            });
-        }
-      } catch {
-        // Falha silenciosa na auto-criação; mensagem amigável abaixo
-      }
-    }
-
-    if (uploadResult.error) {
-      const msg = uploadResult.error.message;
-      if (/bucket not found/i.test(msg)) {
-        throw new Error(
-          `O bucket de armazenamento seguro (${SST_BUCKET}) ainda não foi criado no Supabase. Execute o script APLICAR_BUCKET_SST_DOCUMENTOS.sql no SQL Editor do Supabase.`
-        );
-      }
-      throw new Error(`Falha no upload Supabase Storage: ${msg}`);
-    }
-    return {
-      provider: "supabase_storage",
-      bucket: SST_BUCKET,
-      path,
-      ref: `sb://${SST_BUCKET}/${path}`,
-      viewLink: null,
-      hash,
-      size,
-    };
+  if (!path.startsWith(`${p.empresa_id}/`)) {
+    throw new Error("Path fora do tenant — abortado");
   }
 
-  throw new Error("Nenhum provedor de armazenamento disponível");
+  let uploadResult = await supabase.storage
+    .from(SST_BUCKET)
+    .upload(path, p.blob, {
+      upsert: true,
+      contentType:
+        p.kind === "pdf" ? "application/pdf" : "application/xml",
+    });
+
+  if (uploadResult.error && /bucket not found/i.test(uploadResult.error.message)) {
+    // Tenta criar o bucket automaticamente caso o usuário atual tenha permissão
+    try {
+      const { error: cErr } = await supabase.storage.createBucket(SST_BUCKET, {
+        public: false,
+        fileSizeLimit: 52428800,
+        allowedMimeTypes: ["application/pdf", "application/xml", "text/xml"],
+      });
+      if (!cErr) {
+        uploadResult = await supabase.storage
+          .from(SST_BUCKET)
+          .upload(path, p.blob, {
+            upsert: true,
+            contentType:
+              p.kind === "pdf" ? "application/pdf" : "application/xml",
+          });
+      }
+    } catch {
+      // Falha silenciosa na auto-criação; mensagem amigável abaixo
+    }
+  }
+
+  if (uploadResult.error) {
+    const msg = uploadResult.error.message;
+    if (/bucket not found/i.test(msg)) {
+      throw new Error(
+        `O bucket de armazenamento seguro (${SST_BUCKET}) ainda não foi criado no Supabase. Execute o script APLICAR_BUCKET_SST_DOCUMENTOS.sql no SQL Editor do Supabase.`
+      );
+    }
+    throw new Error(`Falha no upload Supabase Storage: ${msg}`);
+  }
+  return {
+    provider: "supabase_storage",
+    bucket: SST_BUCKET,
+    path,
+    ref: `sb://${SST_BUCKET}/${path}`,
+    viewLink: null,
+    hash,
+    size,
+  };
 }
 
 /** Gera signed URL temporária para Supabase Storage (TTL curto, validado server-side). */

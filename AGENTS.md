@@ -4,6 +4,7 @@ Regras permanentes para qualquer agente que trabalhe neste repositório.
 Detalhes de domínio e armadilhas do banco: `.claude/skills/episafety/SKILL.md`
 (leia antes de mexer em schema, documentos ou regras de norma).
 UI/UX, design system e auditoria visual: `.agents/skills/design-master-premium-max/SKILL.md`.
+Operação, segurança de produção, MFA/AAL2, backup e Drive: `docs/PROCEDIMENTO_OPERACIONAL_PRODUCAO.md` e `docs/POLITICA_RETENCAO_BACKUP.md`.
 
 ## Continuidade
 

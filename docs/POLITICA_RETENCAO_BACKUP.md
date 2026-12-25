@@ -22,6 +22,18 @@
 
 ## Recuperação e Auditoria
 
-- **Recuperação de um dia:** via `recuperarBackupDiaDrive` (lê `manifesto-AAAA-MM-DD.json` e baixa cada item validando tamanho e `sha256` item por item) ou pela tela **Admin → Backups**.
+- **Recuperação de um dia:** via `recuperarBackupDiaDrive` (lê `manifesto-AAAA-MM-DD.json` e baixa cada item validando tamanho e `sha256` item por item) ou pela tela **Admin → Backups** (botão **Testar recuperação**, acionando `modo: "verificar_recuperacao"` em `backup-diario`).
 - **Concorrência e zumbis:** apenas uma execução por trava lógica via `public.backup_adquirir_trava`; execuções travadas >15 minutos são encerradas via `public.backup_encerrar_zumbis`.
 - **Idempotência:** reexecuções após falha ou timeout consultam `public.backup_drive_enviados` (`caminho`, `sha256`, `tamanho_bytes`, `validado_em`) e retomam somente o que faltou.
+
+## Evidências de Auditoria e Restauração Isolada (25/12/2026)
+
+- **Estado real no Supabase Storage (`backups-sistema`):**
+  - `2026-12-24 (06:00Z)`: snapshot parcial com `13` objetos (`analises_ia` até `asos`); a execução `eda890a7-4d71-4d8f-ac84-9e804599056c` foi interrompida antes da versão v9 ao tentar exportar `audit_log` (`~28,9 MB`) em lote único e encerrada como zumbi em `2026-12-25T11:48:05Z`. As `180` tabelas restantes às `06:00Z` nunca foram gravadas no Storage.
+  - `2026-12-24 (22:28:17Z, local pre_deploy_backup_20261224/)`: snapshot completo da mesma data (`193` tabelas, `30.997` registros, `audit_log` com `6.566` linhas e `0` eventos inseridos no dia `24/12` conforme verificado no banco ao vivo), consolidado com proveniência em `manifesto-auditoria-2026-12-24.json` sem misturar datas ou fabricar registros de `06:00Z`.
+  - `2026-12-25 (06:00Z)`: snapshot completo com `195` objetos (`193` tabelas + `resumo.json` + `usuarios.json`, `31.002` linhas); as únicas `2` tabelas criadas posteriormente em `25/12` são `arquivos_drive_metadados` e `backup_locks` (perfazendo `195` tabelas em `public`). O envio ao Google Drive segue em `0` enquanto OAuth não for conectado.
+- **Teste de restauração isolada em disco (`pre_deploy_backup_20261224/`, sem alteração de produção):**
+  - `193/193` checksums SHA-256 conferidos sem divergência (`0` falhas).
+  - `193/193` arquivos `.json.gz` descompactados e validados (`30.997` registros totais, `0` IDs primários duplicados, `20.555.041` bytes compactados / `63.366.874` bytes brutos).
+  - `audit_log` validado com `6.566` linhas (`28.936.194` bytes JSON / `11.508.372` bytes `.json.gz`, SHA-256 `c88f495c83f4023af5402591b5bab55225449a11950bc019ce6b147b23e9b8a9`).
+  - Metadados estruturais íntegros: `287` migrações registradas, `179` funções, `710` políticas RLS e `235` triggers (SHA-256 de `schema_and_metadata.json.gz`: `f469eeeb810b036c0210eec740c8575d160012c28ec80a97a3dd1e3e2d068ac7`).

@@ -12,7 +12,7 @@ import {
   deveExigirAal2Admin,
   deveReterNoChallengeLogin,
 } from "../lib/aal2";
-import { exigirAal2Obrigatorio, exigirAal2SeMfaAtivo } from "../../supabase/functions/_shared/aal2";
+import { exigirAal2Obrigatorio, exigirAal2SeMfaAtivo, type AdminUserLookupClient } from "../../supabase/functions/_shared/aal2";
 
 const mocks = vi.hoisted(() => ({
   signInWithPassword: vi.fn(),
@@ -217,7 +217,7 @@ describe("Segurança de Autenticação, Recuperação de Senha e MFA TOTP", () =
       const payload = Buffer.from(JSON.stringify({ sub: "u1", aal })).toString("base64url");
       return `h.${payload}.s`;
     };
-    const adminMock = {
+    const adminMock: AdminUserLookupClient = {
       auth: {
         admin: {
           getUserById: vi.fn(async () => ({
@@ -226,7 +226,7 @@ describe("Segurança de Autenticação, Recuperação de Senha e MFA TOTP", () =
           })),
         },
       },
-    } as any;
+    };
 
     const r1 = await exigirAal2SeMfaAtivo(adminMock, "u1", mkToken("aal1"));
     expect(r1.ok).toBe(false);
@@ -253,7 +253,7 @@ describe("Segurança de Autenticação, Recuperação de Senha e MFA TOTP", () =
       return `h.${payload}.s`;
     };
 
-    const semFatorMock = {
+    const semFatorMock: AdminUserLookupClient = {
       auth: {
         admin: {
           getUserById: vi.fn(async () => ({
@@ -262,12 +262,12 @@ describe("Segurança de Autenticação, Recuperação de Senha e MFA TOTP", () =
           })),
         },
       },
-    } as any;
+    };
     const resSem = await exigirAal2Obrigatorio(semFatorMock, "u1", mkToken("aal1"));
     expect(resSem.ok).toBe(false);
     if (resSem.ok === false) expect(resSem.status).toBe(403);
 
-    const pendenteMock = {
+    const pendenteMock: AdminUserLookupClient = {
       auth: {
         admin: {
           getUserById: vi.fn(async () => ({
@@ -276,12 +276,12 @@ describe("Segurança de Autenticação, Recuperação de Senha e MFA TOTP", () =
           })),
         },
       },
-    } as any;
+    };
     const resPend = await exigirAal2Obrigatorio(pendenteMock, "u1", mkToken("aal1"));
     expect(resPend.ok).toBe(false);
     if (resPend.ok === false) expect(resPend.status).toBe(403);
 
-    const verificadoMock = {
+    const verificadoMock: AdminUserLookupClient = {
       auth: {
         admin: {
           getUserById: vi.fn(async () => ({
@@ -290,7 +290,7 @@ describe("Segurança de Autenticação, Recuperação de Senha e MFA TOTP", () =
           })),
         },
       },
-    } as any;
+    };
     const resAal1 = await exigirAal2Obrigatorio(verificadoMock, "u1", mkToken("aal1"));
     expect(resAal1.ok).toBe(false);
     if (resAal1.ok === false) expect(resAal1.status).toBe(403);

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ComponentType, type ReactNode } from "react";
 import { Link, useLocation, Navigate } from "react-router-dom";
 import {
   LayoutDashboard,
@@ -23,7 +23,7 @@ import EmpresaQuerySync from "@/components/EmpresaQuerySync";
 interface NavItem {
   path: string;
   label: string;
-  icon: any;
+  icon: ComponentType<{ className?: string }>;
   description?: string;
 }
 
@@ -37,7 +37,7 @@ const adminNav: NavItem[] = [
   { path: "/admin/cloud", label: "Infraestrutura", icon: Database, description: "Banco, edge functions, storage" },
 ];
 
-export default function AdminLayout({ children }: { children: React.ReactNode }) {
+export default function AdminLayout({ children }: { children: ReactNode }) {
   const location = useLocation();
   const { isSuperAdmin, loading, user, signOut } = useAuth();
   const mfa = useMfaStatus();

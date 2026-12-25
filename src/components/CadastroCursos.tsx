@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { Plus, Pencil, Archive, RotateCcw, Search, BookOpen, GraduationCap, FileText, Infinity } from "lucide-react";
+import { Plus, Pencil, Archive, RotateCcw, Search, BookOpen, GraduationCap, FileText, Infinity as InfinityIcon } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { Card, CardContent } from "@/components/ui/card";
@@ -278,7 +278,7 @@ export default function CadastroCursos({ onUpdate }: CadastroCursosProps) {
                       <Badge variant="outline" className="text-xs">{item.validade_meses} meses</Badge>
                     ) : (
                       <Badge variant="outline" className="text-xs bg-blue-500/10 text-blue-600 border-blue-300">
-                        <Infinity className="w-3 h-3 mr-1" />Permanente
+                        <InfinityIcon className="w-3 h-3 mr-1" />Permanente
                       </Badge>
                     )}
                   </TableCell>

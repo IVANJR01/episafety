@@ -9,6 +9,19 @@ import { useToast } from "@/hooks/use-toast";
 import { useMfaStatus } from "@/hooks/useMfaStatus";
 import { ShieldCheck } from "lucide-react";
 
+interface MfaFactorRow {
+  id: string;
+  status?: string | null;
+}
+
+function getMfaErrorMessage(err: unknown, fallback: string): string {
+  if (err instanceof Error && err.message) return err.message;
+  if (typeof err === "object" && err !== null && "message" in err && typeof (err as { message?: unknown }).message === "string") {
+    return (err as { message: string }).message;
+  }
+  return fallback;
+}
+
 export default function SetupMfa() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -28,7 +41,7 @@ export default function SetupMfa() {
     let cancelled = false;
     supabase.auth.mfa.listFactors().then(({ data }) => {
       if (cancelled) return;
-      const verified = (data?.totp ?? []).find((f: any) => f.status === "verified");
+      const verified = ((data?.totp ?? []) as MfaFactorRow[]).find((f) => f.status === "verified");
       setActiveFactorId(verified?.id ?? null);
     }).catch(() => {});
     return () => { cancelled = true; };
@@ -50,8 +63,8 @@ export default function SetupMfa() {
       setCode("");
       toast({ title: "Sessão elevada para 2FA (AAL2)!" });
       setTimeout(() => navigate(destinoPosMfa, { replace: true }), 600);
-    } catch (e: any) {
-      toast({ title: "Código inválido", description: e?.message || "Verifique o código TOTP.", variant: "destructive" });
+    } catch (e: unknown) {
+      toast({ title: "Código inválido", description: getMfaErrorMessage(e, "Verifique o código TOTP."), variant: "destructive" });
     } finally {
       setVerifying(false);
     }
@@ -65,8 +78,8 @@ export default function SetupMfa() {
       if (error) throw error;
       setActiveFactorId(null);
       toast({ title: "Autenticador removido", description: "Você já pode cadastrar um novo dispositivo TOTP." });
-    } catch (e: any) {
-      toast({ title: "Não foi possível remover", description: e?.message || "Faça login com 2FA antes de remover.", variant: "destructive" });
+    } catch (e: unknown) {
+      toast({ title: "Não foi possível remover", description: getMfaErrorMessage(e, "Faça login com 2FA antes de remover."), variant: "destructive" });
     } finally {
       setRemoving(false);
     }
@@ -90,8 +103,8 @@ export default function SetupMfa() {
       setFactorId(data.id);
       setQrSvg(data.totp.qr_code);
       setSecret(data.totp.secret);
-    } catch (e: any) {
-      toast({ title: "Erro ao iniciar 2FA", description: e.message, variant: "destructive" });
+    } catch (e: unknown) {
+      toast({ title: "Erro ao iniciar 2FA", description: getMfaErrorMessage(e, "Falha ao gerar QR Code."), variant: "destructive" });
     } finally {
       setEnrolling(false);
     }
@@ -112,8 +125,8 @@ export default function SetupMfa() {
       await supabase.auth.refreshSession?.().catch(() => {});
       toast({ title: "2FA ativado com sucesso!" });
       setTimeout(() => navigate(destinoPosMfa, { replace: true }), 800);
-    } catch (e: any) {
-      toast({ title: "Código inválido", description: e.message, variant: "destructive" });
+    } catch (e: unknown) {
+      toast({ title: "Código inválido", description: getMfaErrorMessage(e, "Verifique o código TOTP."), variant: "destructive" });
     } finally {
       setVerifying(false);
     }

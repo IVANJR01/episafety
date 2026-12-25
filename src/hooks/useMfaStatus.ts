@@ -23,6 +23,13 @@ const DEFAULT: MfaStatus = {
   graceUntil: null,
 };
 
+interface MfaRequiredRpcResponse {
+  required?: boolean;
+  enforced?: boolean;
+  grace_until?: string | null;
+  grace_days_remaining?: number | null;
+}
+
 /**
  * Server-truth MFA status for the current user.
  * - `required` comes from server-side role check (super_admin / principal / admin).
@@ -30,11 +37,13 @@ const DEFAULT: MfaStatus = {
  */
 export function useMfaStatus(): MfaStatus {
   const { user, session } = useAuth();
+  const userId = user?.id ?? null;
+  const accessToken = session?.access_token ?? null;
   const [state, setState] = useState<MfaStatus>(DEFAULT);
 
   useEffect(() => {
     let cancelled = false;
-    if (!user || !session) {
+    if (!userId || !accessToken) {
       setState({ ...DEFAULT, loading: false });
       return;
     }
@@ -64,10 +73,11 @@ export function useMfaStatus(): MfaStatus {
         ]);
 
         if (cancelled) return;
-        const required = enforcementEnabled && !!(rpc as any)?.required;
-        const enforced = enforcementEnabled && !!(rpc as any)?.enforced;
-        const graceUntil = (rpc as any)?.grace_until ?? null;
-        const graceDaysRemaining = (rpc as any)?.grace_days_remaining ?? 0;
+        const rpcData = (rpc ?? null) as MfaRequiredRpcResponse | null;
+        const required = enforcementEnabled && Boolean(rpcData?.required);
+        const enforced = enforcementEnabled && Boolean(rpcData?.enforced);
+        const graceUntil = rpcData?.grace_until ?? null;
+        const graceDaysRemaining = rpcData?.grace_days_remaining ?? 0;
         const hasMfa = hasVerifiedMfaFactor(factors);
         const isAal2 = isCurrentLevelAal2(aal);
 
@@ -86,7 +96,7 @@ export function useMfaStatus(): MfaStatus {
     })();
 
     return () => { cancelled = true; };
-  }, [user?.id, session?.access_token]);
+  }, [userId, accessToken]);
 
   return state;
 }

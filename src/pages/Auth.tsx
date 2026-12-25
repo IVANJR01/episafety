@@ -25,6 +25,25 @@ import { pedirInstalacao } from "@/lib/instalarPwa";
  */
 type AuthMode = "login" | "forgot" | "mfa";
 
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
+}
+
+interface NavigatorStandalone extends Navigator {
+  standalone?: boolean;
+}
+
+interface TotpFactorItem {
+  id: string;
+  status?: string | null;
+}
+
+interface MfaAssuranceInfo {
+  currentLevel?: string | null;
+  nextLevel?: string | null;
+}
+
 export default function Auth() {
   const [mode, setMode] = useState<AuthMode>("login");
   const [email, setEmail] = useState("");
@@ -33,7 +52,7 @@ export default function Auth() {
   const [mfaFactorId, setMfaFactorId] = useState<string | null>(null);
   const [forgotCooldownUntil, setForgotCooldownUntil] = useState(0);
   const [loading, setLoading] = useState(false);
-  const [installPrompt, setInstallPrompt] = useState<any>(null);
+  const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [showInstallButton, setShowInstallButton] = useState(false);
   const { toast } = useToast();
 
@@ -41,13 +60,13 @@ export default function Auth() {
   useEffect(() => {
     const handler = (e: Event) => {
       e.preventDefault();
-      setInstallPrompt(e);
+      setInstallPrompt(e as BeforeInstallPromptEvent);
       setShowInstallButton(true);
     };
     window.addEventListener("beforeinstallprompt", handler);
 
     const isStandalone = window.matchMedia("(display-mode: standalone)").matches
-      || (navigator as any).standalone === true;
+      || (navigator as NavigatorStandalone).standalone === true;
     if (isStandalone) {
       setShowInstallButton(false);
     }
@@ -66,8 +85,8 @@ export default function Auth() {
           supabase.auth.mfa.listFactors(),
         ]);
         if (!alive) return;
-        const verifiedTotp = (factors?.totp ?? []).find((f: any) => f.status === "verified");
-        if (verifiedTotp && (aal as any)?.currentLevel !== "aal2") {
+        const verifiedTotp = ((factors?.totp ?? []) as TotpFactorItem[]).find((f) => f.status === "verified");
+        if (verifiedTotp && (aal as MfaAssuranceInfo | null)?.currentLevel !== "aal2") {
           setMfaFactorId(verifiedTotp.id);
           setMode("mfa");
         }
@@ -137,8 +156,9 @@ export default function Auth() {
           supabase.auth.mfa.getAuthenticatorAssuranceLevel(),
           supabase.auth.mfa.listFactors(),
         ]);
-        const verifiedTotp = (factors?.totp ?? []).find((f: any) => f.status === "verified");
-        if (verifiedTotp && (aal as any)?.nextLevel === "aal2" && (aal as any)?.currentLevel !== "aal2") {
+        const verifiedTotp = ((factors?.totp ?? []) as TotpFactorItem[]).find((f) => f.status === "verified");
+        const aalInfo = aal as MfaAssuranceInfo | null;
+        if (verifiedTotp && aalInfo?.nextLevel === "aal2" && aalInfo?.currentLevel !== "aal2") {
           setMfaFactorId(verifiedTotp.id);
           setTotpCode("");
           setMode("mfa");
@@ -151,14 +171,15 @@ export default function Auth() {
         }
       }
 
-    } catch (error: any) {
+    } catch (error: unknown) {
+      const errName = error instanceof Error ? error.name : undefined;
       const rawMessage = error instanceof Error ? error.message : String(error ?? "");
       const description = /failed to fetch|networkerror|load failed/i.test(rawMessage)
         ? "Não foi possível conectar ao Supabase. Verifique as variáveis VITE_SUPABASE_URL e VITE_SUPABASE_PUBLISHABLE_KEY no ambiente Preview da Vercel."
         : /invalid login credentials/i.test(rawMessage)
         ? "E-mail ou senha inválidos."
         : rawMessage || "Não foi possível concluir a autenticação.";
-      console.error("[AUTH_LOGIN_ERROR]", { name: error?.name });
+      console.error("[AUTH_LOGIN_ERROR]", { name: errName });
       toast({ title: "Falha na autenticação", description, variant: "destructive" });
     } finally {
       setLoading(false);

@@ -83,7 +83,14 @@ Deno.serve(async (req) => {
     const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
     const client = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false } });
 
-    const { data: candidatos, error } = await (client.from as any)("internal_documents_situacao")
+    const { data: candidatos, error } = await (client as unknown as {
+      from: (table: string) => {
+        select: (cols: string) => {
+          in: (col: string, vals: string[]) => Promise<{ data: DocumentoSituacaoAlerta[] | null; error: unknown }>;
+        };
+      };
+    })
+      .from("internal_documents_situacao")
       .select("empresa_id, colaborador_id, tipo_nome, dias_aviso, data_validade, situacao, dias_para_vencer")
       .in("situacao", ["vencido", "vence_em_breve"]);
     if (error) throw error;
@@ -164,8 +171,8 @@ Deno.serve(async (req) => {
       const colaboradorIds = [...new Set(lista.map((d) => d.colaborador_id).filter(Boolean))] as string[];
       const { data: funcionarios } = colaboradorIds.length
         ? await client.from("funcionarios").select("id, nome").in("id", colaboradorIds)
-        : { data: [] as any[] };
-      const nomePorColaborador = new Map((funcionarios || []).map((f: any) => [f.id, f.nome]));
+        : { data: [] as Array<{ id: string; nome: string }> };
+      const nomePorColaborador = new Map((funcionarios || []).map((f: { id: string; nome: string }) => [f.id, f.nome]));
 
       const html = gerarHtmlAlertaSst(empresaNome, vencidos, vencendo, nomePorColaborador);
       const subject = `[${empresaNome}] ${vencidos.length ? `${vencidos.length} vencido(s)` : ""}${vencidos.length && vencendo.length ? " · " : ""}${vencendo.length ? `${vencendo.length} vencendo` : ""} — Arquivo Digital SST`;
