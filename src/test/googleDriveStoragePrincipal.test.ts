@@ -200,7 +200,7 @@ describe("Arquitetura Google Drive como Storage Principal", () => {
       "utf8",
     );
     expect(migrateFn).toContain("CONFIRMAR_EXCLUSAO_POS_VALIDACAO");
-    expect(migrateFn).toContain("exigirAal2SeMfaAtivo");
+    expect(migrateFn).toContain("exigirAal2Obrigatorio");
     expect(migrateFn).not.toContain('type: "anyone"');
 
     // Regressão Falha A (audit_trigger + prefixo gdrive://) e Falha B (internal_document_versions tipado)

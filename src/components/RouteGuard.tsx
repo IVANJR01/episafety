@@ -1,7 +1,9 @@
 import type { ReactNode } from "react";
-import { Link } from "react-router-dom";
+import { Link, Navigate, useLocation } from "react-router-dom";
 import { ShieldAlert, ArrowLeft } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
+import { useMfaStatus } from "@/hooks/useMfaStatus";
+import { deveExigirAal2Admin } from "@/lib/aal2";
 import { podeAcessarMenu } from "@/lib/acessoMenu";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -27,8 +29,10 @@ export function RouteGuard({
   children,
 }: RouteGuardProps) {
   const { loading, isSuperAdmin, isPrincipal, modulosPermitidos } = useAuth();
+  const mfa = useMfaStatus();
+  const location = useLocation();
 
-  if (loading) {
+  if (loading || (requireSuperAdmin && isSuperAdmin && mfa.loading)) {
     return (
       <div className="flex items-center justify-center py-16">
         <div className="h-7 w-7 animate-spin rounded-full border-2 border-primary border-t-transparent" />
@@ -47,6 +51,13 @@ export function RouteGuard({
       isPrincipal,
       modulosPermitidos,
     });
+  }
+
+  if (permitido && requireSuperAdmin && isSuperAdmin && deveExigirAal2Admin(mfa)) {
+    if (!location.pathname.startsWith("/setup-mfa")) {
+      return <Navigate to="/setup-mfa" state={{ from: location.pathname }} replace />;
+    }
+    return null;
   }
 
   if (!permitido) {

@@ -12,7 +12,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 
 import { resolveCors } from "../_shared/cors.ts";
 import { checkRateLimitStrict, clientKey } from "../_shared/rateLimit.ts";
-import { exigirAal2SeMfaAtivo } from "../_shared/aal2.ts";
+import { exigirAal2Obrigatorio } from "../_shared/aal2.ts";
 import {
   alterarLixeiraDrive,
   apagar,
@@ -437,7 +437,7 @@ Deno.serve(async (req) => {
       if (permanent) {
         const { data: isSa } = await admin.rpc("is_super_admin", { _user_id: userId });
         if (isSa !== true) return json(403, { error: "Exclusão permanente restrita ao Super Administrador" });
-        const aal = await exigirAal2SeMfaAtivo(admin, userId, token);
+        const aal = await exigirAal2Obrigatorio(admin, userId, token);
         if (!aal.ok) return json(aal.status, { error: aal.error });
 
         await apagar(driveToken, meta.drive_file_id);

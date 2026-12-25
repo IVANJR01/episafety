@@ -51,3 +51,39 @@ export async function exigirAal2SeMfaAtivo(
 
   return { ok: true };
 }
+
+/**
+ * Exige obrigatoriamente fator MFA verificado e sessão em AAL2.
+ * Usuários sem MFA ou apenas com fator pendente (unverified) são bloqueados com 403.
+ */
+export async function exigirAal2Obrigatorio(
+  admin: AdminUserLookupClient,
+  userId: string,
+  token: string,
+): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
+  const { data, error } = await admin.auth.admin.getUserById(userId);
+  if (error || !data?.user) {
+    return { ok: false, status: 401, error: "Sessão administrativa inválida" };
+  }
+
+  const factors = Array.isArray(data.user.factors) ? data.user.factors : [];
+  const temMfaVerificado = factors.some((f) => f?.status === "verified");
+  if (!temMfaVerificado) {
+    return {
+      ok: false,
+      status: 403,
+      error: "Ative a autenticação em duas etapas (MFA/TOTP) em /setup-mfa antes de executar esta operação administrativa",
+    };
+  }
+
+  const payload = decodeJwtPayload(token);
+  if (payload?.aal !== "aal2") {
+    return {
+      ok: false,
+      status: 403,
+      error: "Confirme a autenticação em duas etapas (MFA/AAL2) antes de executar esta operação administrativa",
+    };
+  }
+
+  return { ok: true };
+}

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
+import { hasVerifiedMfaFactor, isCurrentLevelAal2 } from "@/lib/aal2";
 
 export interface MfaStatus {
   loading: boolean;
@@ -67,9 +68,8 @@ export function useMfaStatus(): MfaStatus {
         const enforced = enforcementEnabled && !!(rpc as any)?.enforced;
         const graceUntil = (rpc as any)?.grace_until ?? null;
         const graceDaysRemaining = (rpc as any)?.grace_days_remaining ?? 0;
-        const verifiedTotps = (factors?.totp ?? []).filter((f: any) => f.status === "verified");
-        const hasMfa = verifiedTotps.length > 0;
-        const isAal2 = (aal as any)?.currentLevel === "aal2";
+        const hasMfa = hasVerifiedMfaFactor(factors);
+        const isAal2 = isCurrentLevelAal2(aal);
 
         setState({
           loading: false,

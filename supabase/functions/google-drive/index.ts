@@ -14,7 +14,7 @@
  */
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import { resolveCors } from "../_shared/cors.ts";
-import { exigirAal2SeMfaAtivo } from "../_shared/aal2.ts";
+import { exigirAal2Obrigatorio } from "../_shared/aal2.ts";
 import { ESCOPO, lerSegredos } from "../_shared/googleDrive.ts";
 import { avaliarReconexaoOAuth } from "../_shared/backupDriveCore.ts";
 
@@ -184,7 +184,7 @@ Deno.serve(async (req) => {
     });
   }
 
-  const aalCheck = await exigirAal2SeMfaAtivo(admin, u.user.id, token);
+  const aalCheck = await exigirAal2Obrigatorio(admin, u.user.id, token);
   if (!aalCheck.ok) {
     return new Response(JSON.stringify({ error: aalCheck.error }), {
       status: aalCheck.status,

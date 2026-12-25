@@ -52,6 +52,7 @@ export default function Backups() {
   const [clientId, setClientId] = useState("");
   const [clientSecret, setClientSecret] = useState("");
   const [ligando, setLigando] = useState(false);
+  const [verificandoRec, setVerificandoRec] = useState(false);
 
   const carregar = useCallback(async () => {
     setCarregando(true);
@@ -116,6 +117,26 @@ export default function Backups() {
       toast({ title: "Falhou o envio ao Drive", description: e.message, variant: "destructive" });
     } finally {
       setLigando(false);
+      void carregar();
+    }
+  };
+
+  const verificarRecuperacaoDrive = async () => {
+    setVerificandoRec(true);
+    try {
+      const { data, error } = await supabase.functions.invoke("backup-diario", { body: { modo: "verificar_recuperacao" } });
+      const d = data as any;
+      if (error || !d?.ok) {
+        throw new Error(d?.erro || error?.message || "Falha ao verificar recuperação no Drive.");
+      }
+      toast({
+        title: "Recuperação validada com SHA-256",
+        description: `Dia ${diaBr(d.dia)}: ${d.itens_validados ?? 0} item(ns) do manifesto e ${d.arquivos_validados ?? 0} arquivo(s) conferidos.`,
+      });
+    } catch (e: any) {
+      toast({ title: "Falhou a verificação de recuperação", description: e.message, variant: "destructive" });
+    } finally {
+      setVerificandoRec(false);
       void carregar();
     }
   };
@@ -270,11 +291,14 @@ export default function Backups() {
               </p>
               {drive.ultimo_erro && <p className="text-red-600">Último problema: {drive.ultimo_erro}</p>}
               <div className="flex flex-wrap gap-2">
-                <Button size="sm" onClick={() => void enviarAoDriveAgora()} disabled={ligando}>
+                <Button size="sm" onClick={() => void enviarAoDriveAgora()} disabled={ligando || verificandoRec}>
                   {ligando ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Cloud className="mr-1.5 h-4 w-4" />} Enviar agora
                 </Button>
-                <Button size="sm" variant="outline" onClick={() => void conectarDrive(false)} disabled={ligando}>Renovar conexão</Button>
-                <Button size="sm" variant="outline" onClick={() => void conectarDrive(true)} disabled={ligando}>Conectar outra conta</Button>
+                <Button size="sm" variant="outline" onClick={() => void verificarRecuperacaoDrive()} disabled={ligando || verificandoRec}>
+                  {verificandoRec ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <CheckCircle2 className="mr-1.5 h-4 w-4" />} Testar recuperação
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => void conectarDrive(false)} disabled={ligando || verificandoRec}>Renovar conexão</Button>
+                <Button size="sm" variant="outline" onClick={() => void conectarDrive(true)} disabled={ligando || verificandoRec}>Conectar outra conta</Button>
               </div>
             </>
           ) : (

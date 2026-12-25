@@ -20,7 +20,7 @@
  */
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import { resolveCors } from "../_shared/cors.ts";
-import { exigirAal2SeMfaAtivo } from "../_shared/aal2.ts";
+import { exigirAal2Obrigatorio } from "../_shared/aal2.ts";
 import {
   NOME_DA_PASTA,
   garantirPasta,
@@ -92,7 +92,7 @@ async function autorizado(
   }
 
   const token = auth.replace(/^Bearer\s+/i, "");
-  const aalCheck = await exigirAal2SeMfaAtivo(admin, u.user.id, token);
+  const aalCheck = await exigirAal2Obrigatorio(admin, u.user.id, token);
   return {
     ok: aalCheck.ok,
     viaCron: false,
@@ -888,7 +888,15 @@ Deno.serve(async (req) => {
       }
       let token = await tokenDeAcesso(segredos);
       const enviados = await carregarMapaEnviados(admin);
-      const diaAlvo = diaPedido || hojeBrasilia();
+      const diaAlvo = diaPedido || (
+        enviados.has(`dia:${hojeBrasilia()}`)
+          ? hojeBrasilia()
+          : Array.from(enviados.keys())
+              .filter((k) => /^dia:\d{4}-\d{2}-\d{2}$/.test(k))
+              .map((k) => k.slice(4))
+              .sort()
+              .reverse()[0] || hojeBrasilia()
+      );
       const regDia = enviados.get(`dia:${diaAlvo}`);
       if (!regDia?.drive_id) {
         const msg = `Dia ${diaAlvo} ainda não possui manifesto registrado no Google Drive.`;

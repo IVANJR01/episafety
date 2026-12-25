@@ -110,6 +110,8 @@ import AdminLayout from "@/components/AdminLayout";
 const AdminDashboard = carregarPagina(() => import("@/pages/admin/AdminDashboard"));
 const AdminCloud = carregarPagina(() => import("@/pages/admin/AdminCloud"));
 import EmpresaQuerySync from "@/components/EmpresaQuerySync";
+import { useMfaStatus } from "@/hooks/useMfaStatus";
+import { deveReterNoChallengeLogin } from "@/lib/aal2";
 const SetupMfa = carregarPagina(() => import("@/pages/SetupMfa"));
 import MfaBanner from "@/components/MfaBanner";
 import MfaGate from "@/components/MfaGate";
@@ -420,11 +422,13 @@ function ProtectedRoute() {
 
 function AuthPage() {
   const { user, loading } = useAuth();
+  const mfa = useMfaStatus();
   const location = useLocation();
   const redirect = new URLSearchParams(location.search).get("redirect");
   const safeRedirect = redirect?.startsWith("/") && !redirect.startsWith("//") ? redirect : "/";
 
-  if (!loading && user) return <Navigate to={safeRedirect} replace />;
+  if (loading || (user && mfa.loading)) return <EsqueletoTelaCheia />;
+  if (user && !deveReterNoChallengeLogin(mfa)) return <Navigate to={safeRedirect} replace />;
   return <Auth />;
 }
 

@@ -16,6 +16,8 @@ import {
   Stamp,
 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
+import { useMfaStatus } from "@/hooks/useMfaStatus";
+import { deveExigirAal2Admin } from "@/lib/aal2";
 import EmpresaQuerySync from "@/components/EmpresaQuerySync";
 
 interface NavItem {
@@ -38,9 +40,10 @@ const adminNav: NavItem[] = [
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   const location = useLocation();
   const { isSuperAdmin, loading, user, signOut } = useAuth();
+  const mfa = useMfaStatus();
   const [mobileOpen, setMobileOpen] = useState(false);
 
-  if (loading) {
+  if (loading || (isSuperAdmin && mfa.loading)) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-background">
         <div className="w-full max-w-3xl px-6"><div className="h-7 w-48 animate-pulse rounded-md bg-muted" /><div className="mt-4 h-40 animate-pulse rounded-md bg-muted" /></div>
@@ -50,6 +53,13 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   if (!isSuperAdmin) {
     return <Navigate to="/" replace />;
+  }
+
+  if (deveExigirAal2Admin(mfa)) {
+    if (!location.pathname.startsWith("/setup-mfa")) {
+      return <Navigate to="/setup-mfa" state={{ from: location.pathname }} replace />;
+    }
+    return null;
   }
 
   return (

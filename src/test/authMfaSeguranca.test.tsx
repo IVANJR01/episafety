@@ -6,7 +6,13 @@ import path from "node:path";
 import Auth from "../pages/Auth";
 import ResetPassword from "../pages/ResetPassword";
 import { getPasswordResetRedirectUrl, clearPasswordRecoveryPending, markPasswordRecoveryPending } from "../lib/authState";
-import { exigirAal2SeMfaAtivo } from "../../supabase/functions/_shared/aal2";
+import {
+  hasVerifiedMfaFactor,
+  isCurrentLevelAal2,
+  deveExigirAal2Admin,
+  deveReterNoChallengeLogin,
+} from "../lib/aal2";
+import { exigirAal2Obrigatorio, exigirAal2SeMfaAtivo } from "../../supabase/functions/_shared/aal2";
 
 const mocks = vi.hoisted(() => ({
   signInWithPassword: vi.fn(),
@@ -229,10 +235,86 @@ describe("Segurança de Autenticação, Recuperação de Senha e MFA TOTP", () =
     const r2 = await exigirAal2SeMfaAtivo(adminMock, "u1", mkToken("aal2"));
     expect(r2).toEqual({ ok: true });
 
-    // Edge Functions sensíveis devem importar exigirAal2SeMfaAtivo
-    for (const fn of ["admin-set-password", "create-user", "google-drive", "backup-diario"]) {
+    // Edge Functions exclusivas de Super Admin devem exigir MFA/AAL2 estrito
+    for (const fn of ["admin-set-password", "google-drive", "backup-diario", "migrate-to-drive", "gdrive-storage"]) {
       const src = fs.readFileSync(path.resolve(__dirname, `../../supabase/functions/${fn}/index.ts`), "utf8");
-      expect(src).toContain("exigirAal2SeMfaAtivo");
+      expect(src).toContain("exigirAal2Obrigatorio");
     }
+    const createUserSrc = fs.readFileSync(
+      path.resolve(__dirname, "../../supabase/functions/create-user/index.ts"),
+      "utf8",
+    );
+    expect(createUserSrc).toContain("exigirAal2SeMfaAtivo");
+  });
+
+  it("exigirAal2Obrigatorio rejeita usuário sem MFA, fator pendente (unverified) e AAL1, liberando apenas AAL2 verificado", async () => {
+    const mkToken = (aal?: string) => {
+      const payload = Buffer.from(JSON.stringify(aal ? { sub: "u1", aal } : { sub: "u1" })).toString("base64url");
+      return `h.${payload}.s`;
+    };
+
+    const semFatorMock = {
+      auth: {
+        admin: {
+          getUserById: vi.fn(async () => ({
+            data: { user: { id: "u1", factors: [] } },
+            error: null,
+          })),
+        },
+      },
+    } as any;
+    const resSem = await exigirAal2Obrigatorio(semFatorMock, "u1", mkToken("aal1"));
+    expect(resSem.ok).toBe(false);
+    if (resSem.ok === false) expect(resSem.status).toBe(403);
+
+    const pendenteMock = {
+      auth: {
+        admin: {
+          getUserById: vi.fn(async () => ({
+            data: { user: { id: "u1", factors: [{ status: "unverified" }] } },
+            error: null,
+          })),
+        },
+      },
+    } as any;
+    const resPend = await exigirAal2Obrigatorio(pendenteMock, "u1", mkToken("aal1"));
+    expect(resPend.ok).toBe(false);
+    if (resPend.ok === false) expect(resPend.status).toBe(403);
+
+    const verificadoMock = {
+      auth: {
+        admin: {
+          getUserById: vi.fn(async () => ({
+            data: { user: { id: "u1", factors: [{ status: "verified" }] } },
+            error: null,
+          })),
+        },
+      },
+    } as any;
+    const resAal1 = await exigirAal2Obrigatorio(verificadoMock, "u1", mkToken("aal1"));
+    expect(resAal1.ok).toBe(false);
+    if (resAal1.ok === false) expect(resAal1.status).toBe(403);
+
+    const resAal2 = await exigirAal2Obrigatorio(verificadoMock, "u1", mkToken("aal2"));
+    expect(resAal2).toEqual({ ok: true });
+  });
+
+  it("helpers AAL2 ignoram fator pendente e exigem AAL2 em AdminLayout, MfaGate e AuthPage", () => {
+    expect(hasVerifiedMfaFactor({ totp: [{ status: "unverified" }] })).toBe(false);
+    expect(hasVerifiedMfaFactor({ totp: [{ status: "verified" }] })).toBe(true);
+    expect(isCurrentLevelAal2({ currentLevel: "aal1" })).toBe(false);
+    expect(isCurrentLevelAal2({ currentLevel: "aal2" })).toBe(true);
+    expect(deveReterNoChallengeLogin({ hasMfa: true, isAal2: false })).toBe(true);
+    expect(deveReterNoChallengeLogin({ hasMfa: true, isAal2: true })).toBe(false);
+    expect(deveExigirAal2Admin({ hasMfa: false, isAal2: false })).toBe(true);
+    expect(deveExigirAal2Admin({ hasMfa: true, isAal2: false })).toBe(true);
+    expect(deveExigirAal2Admin({ hasMfa: true, isAal2: true })).toBe(false);
+
+    const adminLayoutSrc = fs.readFileSync(path.resolve(__dirname, "../components/AdminLayout.tsx"), "utf8");
+    const mfaGateSrc = fs.readFileSync(path.resolve(__dirname, "../components/MfaGate.tsx"), "utf8");
+    const appSrc = fs.readFileSync(path.resolve(__dirname, "../App.tsx"), "utf8");
+    expect(adminLayoutSrc).toContain("deveExigirAal2Admin");
+    expect(mfaGateSrc).toContain("deveReterNoChallengeLogin");
+    expect(appSrc).toContain("deveReterNoChallengeLogin");
   });
 });

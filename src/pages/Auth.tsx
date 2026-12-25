@@ -55,6 +55,29 @@ export default function Auth() {
     return () => window.removeEventListener("beforeinstallprompt", handler);
   }, []);
 
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const sessionRes = await supabase.auth.getSession?.();
+        if (!alive || !sessionRes?.data?.session) return;
+        const [{ data: aal }, { data: factors }] = await Promise.all([
+          supabase.auth.mfa.getAuthenticatorAssuranceLevel(),
+          supabase.auth.mfa.listFactors(),
+        ]);
+        if (!alive) return;
+        const verifiedTotp = (factors?.totp ?? []).find((f: any) => f.status === "verified");
+        if (verifiedTotp && (aal as any)?.currentLevel !== "aal2") {
+          setMfaFactorId(verifiedTotp.id);
+          setMode("mfa");
+        }
+      } catch {
+        /* mantém fluxo padrão de login */
+      }
+    })();
+    return () => { alive = false; };
+  }, []);
+
   const handleInstallClick = async () => {
     if (!installPrompt) return;
     const resultado = await pedirInstalacao(installPrompt);
@@ -105,6 +128,7 @@ export default function Auth() {
           code: totpCode,
         });
         if (vErr) throw new Error("Código de verificação inválido ou expirado.");
+        await supabase.auth.refreshSession?.().catch(() => {});
         setTotpCode("");
       } else {
         const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });

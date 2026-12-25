@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -11,6 +11,8 @@ import { ShieldCheck } from "lucide-react";
 
 export default function SetupMfa() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const destinoPosMfa = (location.state as { from?: string } | null)?.from || "/";
   const { toast } = useToast();
   const status = useMfaStatus();
   const [enrolling, setEnrolling] = useState(false);
@@ -44,9 +46,10 @@ export default function SetupMfa() {
         code,
       });
       if (vErr) throw vErr;
+      await supabase.auth.refreshSession?.().catch(() => {});
       setCode("");
       toast({ title: "Sessão elevada para 2FA (AAL2)!" });
-      setTimeout(() => navigate("/"), 600);
+      setTimeout(() => navigate(destinoPosMfa, { replace: true }), 600);
     } catch (e: any) {
       toast({ title: "Código inválido", description: e?.message || "Verifique o código TOTP.", variant: "destructive" });
     } finally {
@@ -95,7 +98,7 @@ export default function SetupMfa() {
   };
 
   const verifyCode = async () => {
-    if (!factorId || !code) return;
+    if (!factorId || code.length !== 6) return;
     setVerifying(true);
     try {
       const { data: challenge, error: cErr } = await supabase.auth.mfa.challenge({ factorId });
@@ -106,8 +109,9 @@ export default function SetupMfa() {
         code,
       });
       if (vErr) throw vErr;
+      await supabase.auth.refreshSession?.().catch(() => {});
       toast({ title: "2FA ativado com sucesso!" });
-      setTimeout(() => navigate("/"), 800);
+      setTimeout(() => navigate(destinoPosMfa, { replace: true }), 800);
     } catch (e: any) {
       toast({ title: "Código inválido", description: e.message, variant: "destructive" });
     } finally {
