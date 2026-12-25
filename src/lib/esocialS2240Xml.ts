@@ -14,26 +14,18 @@ import {
   parseSupabaseStorageRef,
   SUPABASE_STORAGE_REF_PREFIX,
 } from "@/lib/secureStorage";
+import { baixarArquivoDrive } from "@/lib/armazenamentoDrive";
 
 export const ESOCIAL_S2240_AVISO =
   "XML gerado apenas para validação técnica. Não enviado ao Ambiente Nacional.";
 export const ESOCIAL_S2240_VERSAO_LAYOUT = "S-1.3";
 
-// ---------- Download do XML (Supabase Storage default; Drive BYOK legado) ----
-async function getDriveAccessToken(folder: string): Promise<string> {
-  await supabase.auth.refreshSession();
-  const { data, error } = await supabase.functions.invoke("gdrive-token", { body: { folder } });
-  if (error) throw new Error(error.message || "Falha ao obter token Drive");
-  if (!data?.accessToken) throw new Error("Token Drive ausente");
-  return data.accessToken as string;
-}
-
 /**
  * Baixa o XML técnico do storage configurado.
  * - Se `ref` começa com `sb://` → Supabase Storage privado via signed URL temporária.
- * - Caso contrário → Google Drive BYOK (legado).
+ * - Caso contrário → Google Drive autenticado via backend (`gdrive-storage`/`gdrive-proxy`).
  */
-export async function downloadXmlS2240(ref: string, pppId: string): Promise<string> {
+export async function downloadXmlS2240(ref: string, _pppId?: string): Promise<string> {
   if (ref?.startsWith(SUPABASE_STORAGE_REF_PREFIX)) {
     const parsed = parseSupabaseStorageRef(ref);
     if (!parsed) throw new Error("Referência Supabase Storage inválida");
@@ -42,13 +34,8 @@ export async function downloadXmlS2240(ref: string, pppId: string): Promise<stri
     if (!res.ok) throw new Error(`Storage ${res.status}: não foi possível baixar o XML`);
     return await res.text();
   }
-  const token = await getDriveAccessToken(`eSocial/S2240/${pppId}`);
-  const res = await fetch(
-    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(ref)}?alt=media`,
-    { headers: { Authorization: `Bearer ${token}` } },
-  );
-  if (!res.ok) throw new Error(`Drive ${res.status}: não foi possível baixar o XML`);
-  return await res.text();
+  const blob = await baixarArquivoDrive(ref);
+  return await blob.text();
 }
 
 /** @deprecated use downloadXmlS2240 — mantido para compatibilidade. */

@@ -1,4 +1,10 @@
 import { supabase } from "@/integrations/supabase/client";
+import {
+  enviarArquivoDrive,
+  excluirArquivoDrive,
+  isGDriveRef,
+  obterUrlTemporariaDrive,
+} from "@/lib/armazenamentoDrive";
 
 export const BUCKET_DOCS = "documentos-internos";
 
@@ -308,7 +314,7 @@ export async function publicarVersao(p: EnvioDocumento) {
     .eq("documento_id", p.documentoId);
   const proxima = (count || 0) + 1;
 
-  const caminho = caminhoDocumento({
+  let caminho = caminhoDocumento({
     empresaId: p.empresaId,
     colaboradorId: p.colaboradorId,
     documentoId: p.documentoId,
@@ -316,10 +322,28 @@ export async function publicarVersao(p: EnvioDocumento) {
     nomeOriginal: p.file.name,
   });
 
-  const { error: erroUpload } = await supabase.storage
-    .from(BUCKET_DOCS)
-    .upload(caminho, p.file, { contentType: p.file.type || undefined, upsert: false });
-  if (erroUpload) throw erroUpload;
+  let enviadoParaDrive = false;
+  try {
+    const resDrive = await enviarArquivoDrive({
+      file: p.file,
+      fileName: p.file.name,
+      empresaId: p.empresaId,
+      modulo: p.origemTabela && /aso/i.test(p.origemTabela) ? "ASO" : "DOCUMENTOS",
+      referenciaTabela: p.origemTabela || "internal_document_versions",
+      referenciaId: p.documentoId,
+    });
+    caminho = resDrive.ref;
+    enviadoParaDrive = true;
+  } catch (driveErr) {
+    const msg = driveErr instanceof Error ? driveErr.message : String(driveErr ?? "");
+    if (!/conectado no Vault|Failed to send a request|404|Not Found/i.test(msg)) {
+      console.warn("[arquivoDigital] Drive indisponível na transição; usando bucket documentos-internos:", msg);
+    }
+    const { error: erroUpload } = await supabase.storage
+      .from(BUCKET_DOCS)
+      .upload(caminho, p.file, { contentType: p.file.type || undefined, upsert: false });
+    if (erroUpload) throw erroUpload;
+  }
 
   const { data, error } = await (supabase.from as any)("internal_document_versions")
     .insert({
@@ -341,9 +365,12 @@ export async function publicarVersao(p: EnvioDocumento) {
     .single();
 
   if (error) {
-    // A linha não entrou: deixar o arquivo órfão no bucket é lixo que
-    // ninguém encontra depois. Falha ao limpar não piora o resultado.
-    await supabase.storage.from(BUCKET_DOCS).remove([caminho]).catch(() => {});
+    // A linha não entrou: deixar o arquivo órfão no bucket ou Drive é lixo.
+    if (enviadoParaDrive) {
+      await excluirArquivoDrive(caminho, false).catch(() => {});
+    } else {
+      await supabase.storage.from(BUCKET_DOCS).remove([caminho]).catch(() => {});
+    }
     throw error;
   }
   return data;
@@ -352,12 +379,20 @@ export async function publicarVersao(p: EnvioDocumento) {
 /**
  * Endereço temporário para abrir o arquivo.
  *
- * O bucket é privado e continua privado: nunca gerar URL pública para
- * documento de saúde ou pessoal — quem tiver o endereço leria sem login e
- * sem deixar registro.
+ * Nunca gera URL pública para documento de saúde ou pessoal — usa URL
+ * assinada HMAC (Google Drive) ou signed URL temporária (Supabase legado).
  */
 export async function urlTemporaria(caminho: string, segundos = 300): Promise<string | null> {
   if (!caminho) return null;
+  if (isGDriveRef(caminho)) {
+    try {
+      const { signedUrl } = await obterUrlTemporariaDrive(caminho, segundos);
+      return signedUrl;
+    } catch (e) {
+      console.warn("[arquivo-digital] falha ao gerar URL temporária Drive", e);
+      return null;
+    }
+  }
   const { data, error } = await supabase.storage
     .from(BUCKET_DOCS)
     .createSignedUrl(caminho, segundos);

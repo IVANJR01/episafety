@@ -3,7 +3,13 @@ import { supabase } from "@/integrations/supabase/client";
 import type { User, Session } from "@supabase/supabase-js";
 import { setCacheUserScope, setCacheEmpresaScope, clearAllCachedData } from "@/lib/offlineStorage";
 import { clearCachedSession, loadCachedSession, saveCachedSession } from "@/lib/authSessionCache";
-import { resolveOfflineSession } from "@/lib/authState";
+import {
+  resolveOfflineSession,
+  hasRecoveryAmr,
+  markPasswordRecoveryPending,
+  isPasswordRecoveryPending,
+  clearPasswordRecoveryPending,
+} from "@/lib/authState";
 import { purgeQueryCache } from "@/lib/queryClient";
 import { fecharTodosOsCanais } from "@/lib/realtimeTabelas";
 
@@ -17,6 +23,8 @@ interface AuthContextType {
   contratoId: string | null;
   isSuperAdmin: boolean;
   isPrincipal: boolean;
+  isPasswordRecovery: boolean;
+  clearPasswordRecovery: () => void;
   signOut: () => Promise<void>;
   /** All empresa IDs this user can access (multi-empresa) */
   empresasIds: string[];
@@ -29,7 +37,7 @@ interface AuthContextType {
 }
 
 const AuthContext = createContext<AuthContextType>({
-  user: null, session: null, loading: true, authorized: true, modulosPermitidos: [], empresaId: null, contratoId: null, isSuperAdmin: false, isPrincipal: false, signOut: async () => {},
+  user: null, session: null, loading: true, authorized: true, modulosPermitidos: [], empresaId: null, contratoId: null, isSuperAdmin: false, isPrincipal: false, isPasswordRecovery: false, clearPasswordRecovery: () => {}, signOut: async () => {},
   empresasIds: [], setActiveEmpresaId: () => {}, empresaScopeIds: [],
 });
 
@@ -55,6 +63,13 @@ function getAuthCacheKey(email?: string | null) {
 function saveAuthCache(email: string | undefined, data: AuthCache) {
   if (!email) return;
   try { localStorage.setItem(getAuthCacheKey(email), JSON.stringify(data)); } catch {}
+}
+
+function clearAuthCache(email?: string | null) {
+  try {
+    if (email) localStorage.removeItem(getAuthCacheKey(email));
+    clearLegacyAuthCache();
+  } catch {}
 }
 
 function loadAuthCache(email: string | undefined): AuthCache | null {
@@ -148,7 +163,7 @@ async function loadUserEmpresas(email: string | undefined): Promise<string[]> {
   return [];
 }
 
-async function checkSuperAdmin(userId: string, email?: string): Promise<boolean> {
+async function checkSuperAdmin(userId: string): Promise<boolean> {
   // Prefer the server-side RPC so malformed PostgREST role filters cannot
   // block the dashboard for an otherwise valid super administrator.
   try {
@@ -165,15 +180,6 @@ async function checkSuperAdmin(userId: string, email?: string): Promise<boolean>
       .in("role", ["super_admin", "superadmin", "admin"])
       .limit(1);
     if (data && data.length > 0) return true;
-
-    if (email) {
-      const { data: ul } = await (supabase.from as any)("usuarios_liberados")
-        .select("is_principal")
-        .eq("email", email.toLowerCase())
-        .eq("is_principal", true)
-        .limit(1);
-      if (ul && ul.length > 0) return true;
-    }
   } catch {}
   return false;
 }
@@ -200,8 +206,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [contratoId, setContratoId] = useState<string | null>(null);
   const [isSuperAdmin, setIsSuperAdmin] = useState(false);
   const [isPrincipal, setIsPrincipal] = useState(false);
+  const [isPasswordRecovery, setIsPasswordRecovery] = useState(() => isPasswordRecoveryPending());
   const [empresasIds, setEmpresasIds] = useState<string[]>([]);
   const [empresaScopeIds, setEmpresaScopeIds] = useState<string[]>([]);
+
+  const clearPasswordRecovery = useCallback(() => {
+    clearPasswordRecoveryPending();
+    setIsPasswordRecovery(false);
+  }, []);
 
   const setActiveEmpresaId = useCallback((id: string) => {
     if (!id) return;
@@ -346,7 +358,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             Promise.all([
               checkAuthorized(currentUser.email),
               loadProfile(currentUser.id, currentUser.email),
-              checkSuperAdmin(currentUser.id, currentUser.email),
+              checkSuperAdmin(currentUser.id),
               loadUserEmpresas(currentUser.email),
             ]),
             authCheckTimeout.then(() => { throw new Error("timeout"); }),
@@ -358,8 +370,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             ...userEmpresas,
           ]));
 
-          const isSuper = superAdmin || authResult.isPrincipal;
-          if (isSuper || allEmpresas.length === 0) {
+          const isSuper = superAdmin;
+          const isEmpresaAdmin = isSuper || authResult.isPrincipal;
+          if (isSuper || (authResult.isPrincipal && allEmpresas.length === 0) || allEmpresas.length === 0) {
             try {
               const { data: allEmp } = await (supabase.from as any)("empresa_config")
                 .select("id")
@@ -376,15 +389,40 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             ? saved
             : (profileResult.empresaId || allEmpresas[0] || null);
 
+          const isAuthorized = isSuper || authResult.authorized;
           const nextState: AuthCache = {
-            authorized: isSuper || authResult.authorized,
-            modulos: isSuper ? [] : authResult.modulos,
+            authorized: isAuthorized,
+            modulos: isEmpresaAdmin ? [] : authResult.modulos,
             empresaId: activeEmpresa,
-            contratoId: authResult.contratoId,
+            contratoId: isEmpresaAdmin ? null : authResult.contratoId,
             isSuperAdmin: isSuper,
             isPrincipal: authResult.isPrincipal,
             empresasIds: allEmpresas,
           };
+
+          const prevCache = loadAuthCache(currentUser.email);
+          const mudouEscopoOuPermissao = Boolean(
+            prevCache && (
+              prevCache.authorized !== nextState.authorized ||
+              prevCache.isSuperAdmin !== nextState.isSuperAdmin ||
+              prevCache.isPrincipal !== nextState.isPrincipal ||
+              prevCache.contratoId !== nextState.contratoId ||
+              JSON.stringify(prevCache.modulos || []) !== JSON.stringify(nextState.modulos)
+            )
+          );
+
+          if (!isAuthorized) {
+            clearAuthCache(currentUser.email);
+            clearAllCachedData();
+            purgeQueryCache();
+            saveActiveEmpresaId(null);
+          } else {
+            if (mudouEscopoOuPermissao) {
+              clearAllCachedData();
+              purgeQueryCache();
+            }
+            saveAuthCache(currentUser.email, nextState);
+          }
 
           setAuthorized(nextState.authorized);
           setModulosPermitidos(nextState.modulos);
@@ -393,7 +431,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setIsSuperAdmin(nextState.isSuperAdmin);
           setIsPrincipal(nextState.isPrincipal);
           setEmpresasIds(allEmpresas);
-          saveAuthCache(currentUser.email, nextState);
 
           // Each visited screen now warms its own scoped cache. Preloading the whole
           // application here created dozens of concurrent requests during login and
@@ -463,12 +500,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       if (event === "SIGNED_OUT") {
         usuarioAtualIdRef.current = null;
+        clearPasswordRecoveryPending();
+        setIsPasswordRecovery(false);
         clearCachedSession();
         saveActiveEmpresaId(null);
         setCacheUserScope(null);
         setLoading(false);
         applySignedOutState();
         return;
+      }
+
+      if (event === "PASSWORD_RECOVERY" || hasRecoveryAmr(next.session?.access_token)) {
+        markPasswordRecoveryPending();
+        setIsPasswordRecovery(true);
       }
 
       if (next.session) {
@@ -513,6 +557,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
         if (next.session) {
           saveCachedSession(next.session);
+          if (hasRecoveryAmr(next.session.access_token) || isPasswordRecoveryPending()) {
+            markPasswordRecoveryPending();
+            setIsPasswordRecovery(true);
+          }
+        } else {
+          clearPasswordRecoveryPending();
+          setIsPasswordRecovery(false);
         }
 
         setCacheUserScope(next.user?.id ?? null);
@@ -553,6 +604,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signOut = async () => {
     // Limpa estado local PRIMEIRO para garantir que a UI reage mesmo se o
     // servidor retornar 403 (sessão já invalidada) ou estiver offline.
+    clearAuthCache(user?.email);
     clearCachedSession();
     saveActiveEmpresaId(null);
     clearAllCachedData();
@@ -577,7 +629,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, session, loading, authorized, modulosPermitidos, empresaId, contratoId, isSuperAdmin, isPrincipal, signOut, empresasIds, setActiveEmpresaId, empresaScopeIds }}>
+    <AuthContext.Provider value={{ user, session, loading, authorized, modulosPermitidos, empresaId, contratoId, isSuperAdmin, isPrincipal, isPasswordRecovery, clearPasswordRecovery, signOut, empresasIds, setActiveEmpresaId, empresaScopeIds }}>
       {children}
     </AuthContext.Provider>
   );

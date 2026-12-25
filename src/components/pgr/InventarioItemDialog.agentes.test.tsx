@@ -95,6 +95,7 @@ describe("vários agentes no mesmo GES", () => {
   it("'Salvar e adicionar outro agente' grava, não fecha e prepara o próximo no mesmo GES", async () => {
     montar({ ghe_id: "g2", grupo: "acidente" });
     await waitFor(() => expect(screen.getByRole("combobox", { name: "GES" })).toHaveTextContent("GES-02"));
+    await screen.findByText("COSTURA", { selector: "b" });
     fireEvent.change(perigo(), { target: { value: "Máquina de costura" } });
     fireEvent.change(lesoes(), { target: { value: "Perfuração nos dedos" } });
     fireEvent.click(screen.getByRole("button", { name: "Salvar e adicionar outro agente" }));

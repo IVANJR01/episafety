@@ -3,7 +3,7 @@ import { useState, useEffect, useMemo } from "react";
 import { Shield, UserPlus, Trash2, Save, Eye, EyeOff, Building2, Crown, GitBranch, Pencil, UserX, UserCheck, Power, Copy, AlertTriangle } from "lucide-react";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { supabase } from "@/integrations/supabase/client";
-import { isOnline, getCachedData, setCachedData, addToSyncQueue } from "@/lib/offlineStorage";
+import { isOnline, getCachedData, setCachedData } from "@/lib/offlineStorage";
 import { useAuth } from "@/contexts/AuthContext";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -256,11 +256,11 @@ export default function UsuariosLiberados() {
 
   const handleRemoveUser = async (id: string) => {
     if (!isOnline()) {
-      addToSyncQueue({ table: "usuarios_liberados", type: "delete", payload: { id } });
-      const cached = getCachedData<UsuarioLiberado>("usuarios_liberados") || [];
-      setCachedData("usuarios_liberados", cached.filter(u => u.id !== id));
-      setUsuarios(prev => prev.filter(u => u.id !== id));
-      toast({ title: "Removido offline" });
+      toast({
+        title: "Operação disponível apenas online",
+        description: "Remover usuários liberados exige conexão com o servidor.",
+        variant: "destructive",
+      });
       return;
     }
     const { error } = await (supabase.from as any)("usuarios_liberados").delete().eq("id", id);
@@ -302,8 +302,11 @@ export default function UsuariosLiberados() {
     if (!user) return;
 
     if (!isOnline()) {
-      addToSyncQueue({ table: "usuarios_liberados", type: "update", payload: { id: userId, modulos_permitidos: user.modulos_permitidos || [] } });
-      toast({ title: "Permissões salvas offline" });
+      toast({
+        title: "Operação disponível apenas online",
+        description: "Alterar permissões de usuários exige conexão com o servidor.",
+        variant: "destructive",
+      });
       setSavingPerms(null);
       return;
     }
@@ -443,17 +446,23 @@ export default function UsuariosLiberados() {
     if (!source) return;
     const permsToClone = source.modulos_permitidos || [];
 
-    if (isOnline()) {
-      const { error } = await (supabase.from as any)("usuarios_liberados")
-        .update({ modulos_permitidos: permsToClone })
-        .eq("id", cloneTargetId);
-      if (error) {
-        toast({ title: "Erro ao clonar permissões", description: error.message, variant: "destructive" });
-        setCloneConfirmOpen(false);
-        return;
-      }
-    } else {
-      addToSyncQueue({ table: "usuarios_liberados", type: "update", payload: { id: cloneTargetId, modulos_permitidos: permsToClone } });
+    if (!isOnline()) {
+      toast({
+        title: "Operação disponível apenas online",
+        description: "Clonar permissões exige conexão com o servidor.",
+        variant: "destructive",
+      });
+      setCloneConfirmOpen(false);
+      return;
+    }
+
+    const { error } = await (supabase.from as any)("usuarios_liberados")
+      .update({ modulos_permitidos: permsToClone })
+      .eq("id", cloneTargetId);
+    if (error) {
+      toast({ title: "Erro ao clonar permissões", description: error.message, variant: "destructive" });
+      setCloneConfirmOpen(false);
+      return;
     }
 
     setUsuarios(prev => prev.map(u => u.id === cloneTargetId ? { ...u, modulos_permitidos: permsToClone } : u));

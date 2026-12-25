@@ -65,6 +65,83 @@ export type Database = {
           },
         ]
       }
+      arquivos_drive_metadados: {
+        Row: {
+          caminho_logico: string
+          created_at: string
+          drive_file_id: string
+          drive_folder_id: string | null
+          empresa_id: string
+          hash_sha256: string
+          id: string
+          migrado_validado: boolean
+          mime_type: string
+          modulo: string
+          nome_armazenado: string
+          nome_original: string
+          origem_bucket: string | null
+          origem_path: string | null
+          referencia_id: string | null
+          referencia_tabela: string | null
+          status: string
+          tamanho_bytes: number
+          updated_at: string
+          usuario_upload: string | null
+        }
+        Insert: {
+          caminho_logico: string
+          created_at?: string
+          drive_file_id: string
+          drive_folder_id?: string | null
+          empresa_id: string
+          hash_sha256: string
+          id?: string
+          migrado_validado?: boolean
+          mime_type: string
+          modulo: string
+          nome_armazenado: string
+          nome_original: string
+          origem_bucket?: string | null
+          origem_path?: string | null
+          referencia_id?: string | null
+          referencia_tabela?: string | null
+          status?: string
+          tamanho_bytes: number
+          updated_at?: string
+          usuario_upload?: string | null
+        }
+        Update: {
+          caminho_logico?: string
+          created_at?: string
+          drive_file_id?: string
+          drive_folder_id?: string | null
+          empresa_id?: string
+          hash_sha256?: string
+          id?: string
+          migrado_validado?: boolean
+          mime_type?: string
+          modulo?: string
+          nome_armazenado?: string
+          nome_original?: string
+          origem_bucket?: string | null
+          origem_path?: string | null
+          referencia_id?: string | null
+          referencia_tabela?: string | null
+          status?: string
+          tamanho_bytes?: number
+          updated_at?: string
+          usuario_upload?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "arquivos_drive_metadados_empresa_id_fkey"
+            columns: ["empresa_id"]
+            isOneToOne: false
+            referencedRelation: "empresa_config"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       aso_assinaturas: {
         Row: {
           aso_id: string
@@ -2367,6 +2444,7 @@ export type Database = {
       entregas: {
         Row: {
           assinatura_colaborador: string | null
+          contrato_id: string | null
           created_at: string
           created_by: string | null
           data: string
@@ -2384,6 +2462,7 @@ export type Database = {
         }
         Insert: {
           assinatura_colaborador?: string | null
+          contrato_id?: string | null
           created_at?: string
           created_by?: string | null
           data?: string
@@ -2401,6 +2480,7 @@ export type Database = {
         }
         Update: {
           assinatura_colaborador?: string | null
+          contrato_id?: string | null
           created_at?: string
           created_by?: string | null
           data?: string
@@ -3773,6 +3853,7 @@ export type Database = {
       fichas_entrega: {
         Row: {
           assinatura_colaborador: string | null
+          contrato_id: string | null
           created_at: string
           created_by: string | null
           data_assinatura: string | null
@@ -3784,6 +3865,7 @@ export type Database = {
         }
         Insert: {
           assinatura_colaborador?: string | null
+          contrato_id?: string | null
           created_at?: string
           created_by?: string | null
           data_assinatura?: string | null
@@ -3795,6 +3877,7 @@ export type Database = {
         }
         Update: {
           assinatura_colaborador?: string | null
+          contrato_id?: string | null
           created_at?: string
           created_by?: string | null
           data_assinatura?: string | null
@@ -3994,6 +4077,7 @@ export type Database = {
           created_at: string
           descricao_atividade: string | null
           empresa_id: string
+          funcao_id: string | null
           ghe_id: string
           id: string
           nome_funcao: string
@@ -4009,6 +4093,7 @@ export type Database = {
           created_at?: string
           descricao_atividade?: string | null
           empresa_id: string
+          funcao_id?: string | null
           ghe_id: string
           id?: string
           nome_funcao: string
@@ -4024,6 +4109,7 @@ export type Database = {
           created_at?: string
           descricao_atividade?: string | null
           empresa_id?: string
+          funcao_id?: string | null
           ghe_id?: string
           id?: string
           nome_funcao?: string
@@ -4497,6 +4583,63 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      internal_document_versions: {
+        Row: {
+          caminho_arquivo: string
+          created_at: string
+          created_by: string | null
+          data_emissao: string | null
+          data_validade: string | null
+          documento_id: string
+          empresa_id: string
+          hash_sha256: string | null
+          id: string
+          mime_type: string | null
+          nome_original: string | null
+          observacao: string | null
+          origem_id: string | null
+          origem_tabela: string | null
+          tamanho_bytes: number | null
+          versao: number
+        }
+        Insert: {
+          caminho_arquivo: string
+          created_at?: string
+          created_by?: string | null
+          data_emissao?: string | null
+          data_validade?: string | null
+          documento_id: string
+          empresa_id: string
+          hash_sha256?: string | null
+          id?: string
+          mime_type?: string | null
+          nome_original?: string | null
+          observacao?: string | null
+          origem_id?: string | null
+          origem_tabela?: string | null
+          tamanho_bytes?: number | null
+          versao: number
+        }
+        Update: {
+          caminho_arquivo?: string
+          created_at?: string
+          created_by?: string | null
+          data_emissao?: string | null
+          data_validade?: string | null
+          documento_id?: string
+          empresa_id?: string
+          hash_sha256?: string | null
+          id?: string
+          mime_type?: string | null
+          nome_original?: string | null
+          observacao?: string | null
+          origem_id?: string | null
+          origem_tabela?: string | null
+          tamanho_bytes?: number | null
+          versao?: number
+        }
+        Relationships: []
       }
       laudos_insalubridade: {
         Row: {

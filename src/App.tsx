@@ -32,6 +32,7 @@ import { queryClient, storagePersister, QUERY_PERSIST_MAX_AGE } from "@/lib/quer
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
 import { AuthProvider, useAuth } from "@/contexts/AuthContext";
 import { canAccessModule } from "@/lib/permissions";
+import { RouteGuard } from "@/components/RouteGuard";
 import AppLayout from "@/components/AppLayout";
 import OfflineBanner from "@/components/OfflineBanner";
 import UpdateBanner from "@/components/UpdateBanner";
@@ -142,14 +143,14 @@ function QueryProvider({ children }: { children: ReactNode }) {
 }
 
 function DashboardGuard() {
-  const { modulosPermitidos, isSuperAdmin, loading } = useAuth();
+  const { modulosPermitidos, isSuperAdmin, isPrincipal, loading } = useAuth();
 
   // Wait for permissions to load before deciding
   if (loading) {
     return <EsqueletoTelaCheia />;
   }
 
-  if (isSuperAdmin || canAccessModule(modulosPermitidos, "dashboard")) {
+  if (isSuperAdmin || isPrincipal || canAccessModule(modulosPermitidos, "dashboard")) {
     return <Dashboard />;
   }
   // Redirect to first accessible route — Portal RH primeiro para perfis RH-only.
@@ -307,22 +308,22 @@ function ProtectedRoute() {
       <Suspense fallback={<EsqueletoDePagina />}>
       <Routes>
         <Route path="/" element={<NetworkErrorBoundary><DashboardGuard /></NetworkErrorBoundary>} />
-        <Route path="/documentacao-sst" element={<NetworkErrorBoundary><DocumentacaoSst /></NetworkErrorBoundary>} />
-        <Route path="/epis" element={<NetworkErrorBoundary><EPIs /></NetworkErrorBoundary>} />
-        <Route path="/epis/controle-contrato" element={<NetworkErrorBoundary><ControleEstoqueContrato /></NetworkErrorBoundary>} />
-        <Route path="/epis/solicitacoes-materiais" element={<NetworkErrorBoundary><SolicitacoesMateriais /></NetworkErrorBoundary>} />
-        <Route path="/entregas" element={<NetworkErrorBoundary><Entregas /></NetworkErrorBoundary>} />
-        <Route path="/relatorios" element={<NetworkErrorBoundary><Relatorios /></NetworkErrorBoundary>} />
-        <Route path="/cadastro" element={<NetworkErrorBoundary><CadastroDashboard /></NetworkErrorBoundary>} />
-        <Route path="/cadastro/empresas" element={<NetworkErrorBoundary><Empresas /></NetworkErrorBoundary>} />
+        <Route path="/documentacao-sst" element={<RouteGuard moduleKey="pgr"><NetworkErrorBoundary><DocumentacaoSst /></NetworkErrorBoundary></RouteGuard>} />
+        <Route path="/epis" element={<RouteGuard moduleKey="epis"><NetworkErrorBoundary><EPIs /></NetworkErrorBoundary></RouteGuard>} />
+        <Route path="/epis/controle-contrato" element={<RouteGuard moduleKey="estoque_contrato"><NetworkErrorBoundary><ControleEstoqueContrato /></NetworkErrorBoundary></RouteGuard>} />
+        <Route path="/epis/solicitacoes-materiais" element={<RouteGuard moduleKey="solicitacoes_materiais"><NetworkErrorBoundary><SolicitacoesMateriais /></NetworkErrorBoundary></RouteGuard>} />
+        <Route path="/entregas" element={<RouteGuard moduleKey="entregas"><NetworkErrorBoundary><Entregas /></NetworkErrorBoundary></RouteGuard>} />
+        <Route path="/relatorios" element={<RouteGuard moduleKey="relatorios"><NetworkErrorBoundary><Relatorios /></NetworkErrorBoundary></RouteGuard>} />
+        <Route path="/cadastro" element={<RouteGuard moduleKey="cadastro_empresas"><NetworkErrorBoundary><CadastroDashboard /></NetworkErrorBoundary></RouteGuard>} />
+        <Route path="/cadastro/empresas" element={<RouteGuard moduleKey="cadastro_empresas"><NetworkErrorBoundary><Empresas /></NetworkErrorBoundary></RouteGuard>} />
         <Route path="/cadastro/filiais" element={<Navigate to="/cadastro/empresas" replace />} />
-        <Route path="/cadastro/funcionarios" element={<NetworkErrorBoundary><Funcionarios /></NetworkErrorBoundary>} />
+        <Route path="/cadastro/funcionarios" element={<RouteGuard moduleKey="cadastro_funcionarios"><NetworkErrorBoundary><Funcionarios /></NetworkErrorBoundary></RouteGuard>} />
         {/* O dossiê morava sob /cadastro/funcionarios; agora tem casa própria
             no Arquivo Digital. A rota antiga segue redirecionando para não
             quebrar link que alguém já tenha salvo. */}
         <Route path="/cadastro/funcionarios/:id/dossie" element={<Navigate to="/arquivo-digital/dossies" replace />} />
         
-        <Route path="/arquivo-digital" element={<ArquivoDigitalModule />}>
+        <Route path="/arquivo-digital" element={<RouteGuard moduleKey="arquivo_digital"><ArquivoDigitalModule /></RouteGuard>}>
           <Route path="dossies" element={<NetworkErrorBoundary><DossieColaboradores /></NetworkErrorBoundary>} />
           <Route path="vencimentos" element={<NetworkErrorBoundary><PainelVencimentos /></NetworkErrorBoundary>} />
           <Route path="historico" element={<NetworkErrorBoundary><HistoricoVersoes /></NetworkErrorBoundary>} />
@@ -332,81 +333,81 @@ function ProtectedRoute() {
         </Route>
         
         {/* Standalone detail page without tabs */}
-        <Route path="/arquivo-digital/dossie/:id" element={<NetworkErrorBoundary><DossieColaborador /></NetworkErrorBoundary>} />
+        <Route path="/arquivo-digital/dossie/:id" element={<RouteGuard moduleKey="arquivo_digital"><NetworkErrorBoundary><DossieColaborador /></NetworkErrorBoundary></RouteGuard>} />
         
-        <Route path="/cadastro/estrutura" element={<NetworkErrorBoundary><EstruturaOcupacionalPage /></NetworkErrorBoundary>} />
+        <Route path="/cadastro/estrutura" element={<RouteGuard moduleKey="pgr"><NetworkErrorBoundary><EstruturaOcupacionalPage /></NetworkErrorBoundary></RouteGuard>} />
         <Route path="/cadastro/estrutura-ocupacional" element={<Navigate to="/cadastro/estrutura" replace />} />
         <Route path="/estrutura-ocupacional" element={<Navigate to="/cadastro/estrutura" replace />} />
         
         {/* A tela de GES era duplicada: /cadastro/ghe montava o mesmo
             componente da aba GES em Documentação. Redireciona para o Cadastro Mestre. */}
         <Route path="/cadastro/ghe" element={<Navigate to="/cadastro/estrutura?aba=ges" replace />} />
-        <Route path="/cadastro/ghe/:id/estrutura" element={<EstruturaGhePage />} />
-        <Route path="/cadastro/limpeza" element={<NetworkErrorBoundary><LimpezaCadastros /></NetworkErrorBoundary>} />
-        <Route path="/cadastro/usuarios" element={<UsuariosLiberados />} />
-        <Route path="/dds" element={<DDS />} />
-        <Route path="/inspecoes-se" element={<InspecoesModule />} />
-        <Route path="/inspecoes-se/dashboard" element={<InspecoesDashboard />} />
+        <Route path="/cadastro/ghe/:id/estrutura" element={<RouteGuard moduleKey="pgr"><EstruturaGhePage /></RouteGuard>} />
+        <Route path="/cadastro/limpeza" element={<RouteGuard moduleKey="cadastro_funcionarios"><NetworkErrorBoundary><LimpezaCadastros /></NetworkErrorBoundary></RouteGuard>} />
+        <Route path="/cadastro/usuarios" element={<RouteGuard moduleKey="cadastro_usuarios"><UsuariosLiberados /></RouteGuard>} />
+        <Route path="/dds" element={<RouteGuard moduleKey="dds"><DDS /></RouteGuard>} />
+        <Route path="/inspecoes-se" element={<RouteGuard moduleKey="inspecoes_se"><InspecoesModule /></RouteGuard>} />
+        <Route path="/inspecoes-se/dashboard" element={<RouteGuard moduleKey="inspecoes_se"><InspecoesDashboard /></RouteGuard>} />
         {/* Rota antiga do cadastro de locais: abre a aba, para link e favorito continuarem valendo. */}
-        <Route path="/inspecoes-se/obras" element={<InspecoesModule abaInicial="locais" />} />
-        <Route path="/extintores" element={<ExtintoresDashboard />} />
+        <Route path="/inspecoes-se/obras" element={<RouteGuard moduleKey="inspecoes_se"><InspecoesModule abaInicial="locais" /></RouteGuard>} />
+        <Route path="/extintores" element={<RouteGuard moduleKey="extintores"><ExtintoresDashboard /></RouteGuard>} />
         <Route path="/treinamentos" element={<Navigate to="/arquivo-digital" replace />} />
         <Route path="/exames" element={<Navigate to="/aso" replace />} />
-        <Route path="/aso" element={<AsoModule />} />
-        <Route path="/rh/asos" element={<PortalRH />} />
-        <Route path="/pgr" element={<PgrModule />} />
-        <Route path="/pgr/dashboard" element={<PgrDashboard />} />
+        <Route path="/aso" element={<RouteGuard moduleKey="aso"><AsoModule /></RouteGuard>} />
+        <Route path="/rh/asos" element={<RouteGuard moduleKey="portal_rh"><PortalRH /></RouteGuard>} />
+        <Route path="/pgr" element={<RouteGuard moduleKey="pgr"><PgrModule /></RouteGuard>} />
+        <Route path="/pgr/dashboard" element={<RouteGuard moduleKey="pgr"><PgrDashboard /></RouteGuard>} />
         
         {/* --- PCMSO Documentos --- */}
-        <Route path="/pcmso/dashboard" element={<PcmsoDashboard />} />
-        <Route path="/pcmso/elaborar/:id" element={<PcmsoElaboracao />} />
-        <Route path="/pgr/matriz" element={<MatrizRiscoAdmin />} />
-        <Route path="/pgr/novo" element={<PgrNovo />} />
+        <Route path="/pcmso/dashboard" element={<RouteGuard moduleKey="pgr"><PcmsoDashboard /></RouteGuard>} />
+        <Route path="/pcmso/elaborar/:id" element={<RouteGuard moduleKey="pgr"><PcmsoElaboracao /></RouteGuard>} />
+        <Route path="/pgr/matriz" element={<RouteGuard moduleKey="pgr"><MatrizRiscoAdmin /></RouteGuard>} />
+        <Route path="/pgr/novo" element={<RouteGuard moduleKey="pgr"><PgrNovo /></RouteGuard>} />
         {/* Três modos de uso do mesmo PGR: assistente guiado (padrão),
             estrutura técnica em árvore e coleta de campo pelo celular. */}
-        <Route path="/pgr/:id" element={<PgrWizard />} />
-        <Route path="/pgr/:id/estrutura" element={<PgrEstruturaTecnica />} />
-        <Route path="/pgr/:id/comparar" element={<PgrComparar />} />
-        <Route path="/campo" element={<LevantamentoCampo />} />
-        <Route path="/pgr/:id/editar" element={<PgrNovo />} />
-        <Route path="/ltcat" element={<LtcatModule />} />
-        <Route path="/ltcat/dashboard" element={<LtcatDashboard />} />
-        <Route path="/ltcat/novo" element={<LtcatNovo />} />
-        <Route path="/ltcat/:id" element={<LtcatDetalhe />} />
-        <Route path="/ltcat/:id/editar" element={<LtcatNovo />} />
-        <Route path="/ltcat/validar/:id" element={<LtcatValidar />} />
+        <Route path="/pgr/:id" element={<RouteGuard moduleKey="pgr"><PgrWizard /></RouteGuard>} />
+        <Route path="/pgr/:id/estrutura" element={<RouteGuard moduleKey="pgr"><PgrEstruturaTecnica /></RouteGuard>} />
+        <Route path="/pgr/:id/comparar" element={<RouteGuard moduleKey="pgr"><PgrComparar /></RouteGuard>} />
+        <Route path="/campo" element={<RouteGuard moduleKey="pgr"><LevantamentoCampo /></RouteGuard>} />
+        <Route path="/pgr/:id/editar" element={<RouteGuard moduleKey="pgr"><PgrNovo /></RouteGuard>} />
+        <Route path="/ltcat" element={<RouteGuard moduleKey="ltcat"><LtcatModule /></RouteGuard>} />
+        <Route path="/ltcat/dashboard" element={<RouteGuard moduleKey="ltcat"><LtcatDashboard /></RouteGuard>} />
+        <Route path="/ltcat/novo" element={<RouteGuard moduleKey="ltcat"><LtcatNovo /></RouteGuard>} />
+        <Route path="/ltcat/:id" element={<RouteGuard moduleKey="ltcat"><LtcatDetalhe /></RouteGuard>} />
+        <Route path="/ltcat/:id/editar" element={<RouteGuard moduleKey="ltcat"><LtcatNovo /></RouteGuard>} />
+        <Route path="/ltcat/validar/:id" element={<RouteGuard moduleKey="ltcat"><LtcatValidar /></RouteGuard>} />
 
         {/* Módulo Programas — landing consolidada na Central de Documentação SST */}
         <Route path="/programas" element={<Navigate to="/documentacao-sst?aba=elaborar" replace />} />
-        <Route path="/programas/gerar" element={<GerarDocumentos />} />
+        <Route path="/programas/gerar" element={<RouteGuard moduleKey="pgr"><GerarDocumentos /></RouteGuard>} />
         <Route path="/programas/pgr" element={<Navigate to="/pgr" replace />} />
         <Route path="/programas/pcmso" element={<Navigate to="/pcmso/dashboard" replace />} />
         <Route path="/programas/ltcat" element={<Navigate to="/ltcat" replace />} />
         <Route path="/programas/ppp" element={<Navigate to="/central-ppp" replace />} />
-        <Route path="/programas/ordem-servico" element={<OrdemServico />} />
-        <Route path="/programas/ordem-servico/novo" element={<OrdemServicoNovo />} />
-        <Route path="/programas/ordem-servico/:id" element={<OrdemServicoDetalhe />} />
-        <Route path="/programas/ordem-servico/:id/editar" element={<OrdemServicoNovo />} />
-        <Route path="/programas/laudo-insalubridade" element={<LaudoInsalubridade />} />
-        <Route path="/programas/laudo-periculosidade" element={<LaudoPericulosidade />} />
+        <Route path="/programas/ordem-servico" element={<RouteGuard moduleKey="pgr"><OrdemServico /></RouteGuard>} />
+        <Route path="/programas/ordem-servico/novo" element={<RouteGuard moduleKey="pgr"><OrdemServicoNovo /></RouteGuard>} />
+        <Route path="/programas/ordem-servico/:id" element={<RouteGuard moduleKey="pgr"><OrdemServicoDetalhe /></RouteGuard>} />
+        <Route path="/programas/ordem-servico/:id/editar" element={<RouteGuard moduleKey="pgr"><OrdemServicoNovo /></RouteGuard>} />
+        <Route path="/programas/laudo-insalubridade" element={<RouteGuard moduleKey="pgr"><LaudoInsalubridade /></RouteGuard>} />
+        <Route path="/programas/laudo-periculosidade" element={<RouteGuard moduleKey="pgr"><LaudoPericulosidade /></RouteGuard>} />
 
 
         <Route path="/ppp" element={<Navigate to="/central-ppp" replace />} />
-        <Route path="/ppp/dashboard" element={<PppDashboard />} />
-        <Route path="/ppp/novo" element={<PppNovo />} />
-        <Route path="/ppp/:id" element={<PppDetalhe />} />
-        <Route path="/ppp/:id/editar" element={<PppNovo />} />
-        <Route path="/ppp/validar/:id" element={<PppValidar />} />
+        <Route path="/ppp/dashboard" element={<RouteGuard moduleKey="ppp"><PppDashboard /></RouteGuard>} />
+        <Route path="/ppp/novo" element={<RouteGuard moduleKey="ppp"><PppNovo /></RouteGuard>} />
+        <Route path="/ppp/:id" element={<RouteGuard moduleKey="ppp"><PppDetalhe /></RouteGuard>} />
+        <Route path="/ppp/:id/editar" element={<RouteGuard moduleKey="ppp"><PppNovo /></RouteGuard>} />
+        <Route path="/ppp/validar/:id" element={<RouteGuard moduleKey="ppp"><PppValidar /></RouteGuard>} />
 
-        <Route path="/esocial/s2240/mapeamentos" element={<S2240Mapeamentos />} />
-        <Route path="/esocial/s2240/dashboard" element={<S2240Dashboard />} />
+        <Route path="/esocial/s2240/mapeamentos" element={<RouteGuard moduleKey="esocial"><S2240Mapeamentos /></RouteGuard>} />
+        <Route path="/esocial/s2240/dashboard" element={<RouteGuard moduleKey="esocial"><S2240Dashboard /></RouteGuard>} />
 
-        <Route path="/central-ppp" element={<CentralPPP />} />
-        <Route path="/video-treinamentos" element={<VideoTreinamentos />} />
+        <Route path="/central-ppp" element={<RouteGuard moduleKey="ppp"><CentralPPP /></RouteGuard>} />
+        <Route path="/video-treinamentos" element={<RouteGuard moduleKey="video_treinamentos"><VideoTreinamentos /></RouteGuard>} />
         {/* P0 #3 — /admin/empresas só existe em AdminLayout (guard Super Admin).
             A rota top-level abaixo (linha ~275) intercepta primeiro; nada aqui. */}
-        <Route path="/faturas" element={<Faturas />} />
-        <Route path="/backups" element={isSuperAdmin ? <Backups /> : <Navigate to="/" replace />} />
+        <Route path="/faturas" element={<RouteGuard requireAdmin><Faturas /></RouteGuard>} />
+        <Route path="/backups" element={<RouteGuard requireSuperAdmin><Backups /></RouteGuard>} />
         <Route path="/configuracoes" element={<Navigate to="/cadastro/empresas" replace />} />
         <Route path="/funcionarios" element={<Navigate to="/cadastro/funcionarios" replace />} />
         <Route path="*" element={<NotFound />} />

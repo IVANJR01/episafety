@@ -201,9 +201,12 @@ export default function Entregas() {
    * Ações que o administrador pode bloquear uma a uma em Usuários →
    * Permissões (ACOES_FINAS em src/lib/permissions.ts). Liberadas por padrão.
    */
+  const podeAbaFichas = pode("fichas_aba");
+  const podeAbaHistorico = pode("historico_aba");
   const podeFicha = pode("gerar_ficha");
   const podeDevolver = pode("registrar_devolucao");
   const podeDesfazerDevolucao = pode("desfazer_devolucao");
+  const podeAssinarHistorico = pode("assinar_historico");
   const podeLinkAssinatura = pode("link_assinatura");
   const { user, empresaId, contratoId, isSuperAdmin, isPrincipal } = useAuth();
   const [historicoAberto, setHistoricoAberto] = useState(false);
@@ -226,7 +229,7 @@ export default function Entregas() {
   const [fichaImportadas, setFichaImportadas] = useState<number | null>(null);
   useEffect(() => {
     setFichaImportadas(null);
-    if (!fichaFuncId || !isOnline()) return;
+    if (!podeFicha || !fichaFuncId || !isOnline()) return;
     let vivo = true;
     void (supabase.from as any)("entregas_importadas")
       .select("id", { count: "exact", head: true })
@@ -755,13 +758,14 @@ export default function Entregas() {
   }, [entregas]);
 
   const fichaFilteredFuncs = useMemo(() => {
+    if (!podeAbaFichas && !podeFicha) return [];
     const base = fichaSearch ? funcionarios.filter(f => matchFunc(f, fichaSearch)) : funcionarios;
     return [...base].sort((a, b) => {
       const countA = entregaCountByFunc.get(a.id) || 0;
       const countB = entregaCountByFunc.get(b.id) || 0;
       return countB - countA;
     });
-  }, [funcionarios, fichaSearch, entregaCountByFunc]);
+  }, [funcionarios, fichaSearch, entregaCountByFunc, podeAbaFichas, podeFicha]);
 
   const [formFuncSearch, setFormFuncSearch] = useState("");
   const formFilteredFuncs = useMemo(() => {
@@ -834,7 +838,7 @@ export default function Entregas() {
       for (const item of epiList) {
         const tempId = crypto.randomUUID();
         const payload = registroOffline({
-          form, item, status, empresaId, idProvisorio: tempId,
+          form, item, status, empresaId, idProvisorio: tempId, contratoId,
         });
 
         const queued = addToSyncQueue({ table: "entregas", type: "insert", payload });
@@ -909,7 +913,7 @@ export default function Entregas() {
       epiList.map(async (item) => {
         const insertResult = await (supabase.from as any)("entregas")
           .insert(registroDeEntrega({
-            form, item, status, empresaId, usuarioId: currentUserId,
+            form, item, status, empresaId, usuarioId: currentUserId, contratoId,
           }))
           .select("id")
           .single();
@@ -955,7 +959,7 @@ export default function Entregas() {
           const guardada = addToSyncQueue({
             table: "entregas",
             type: "insert",
-            payload: registroOffline({ form, item, status, empresaId, idProvisorio: tempId }),
+            payload: registroOffline({ form, item, status, empresaId, idProvisorio: tempId, contratoId }),
           });
           if (!guardada) {
             toast({
@@ -1868,6 +1872,12 @@ export default function Entregas() {
     setFichaOpen(false);
   };
 
+  const temAbasSecundarias = podeAbaFichas || podeAbaHistorico;
+  const abaEfetiva: "entregas" | "fichas" | "historico" =
+    (abaAtiva === "fichas" && !podeAbaFichas) || (abaAtiva === "historico" && !podeAbaHistorico)
+      ? "entregas"
+      : abaAtiva;
+
   const temFiltrosAtivos = Boolean(searchTerm) || filtroTipo !== "todos" || filtroAssinatura !== "todas";
 
   return (
@@ -1910,33 +1920,39 @@ export default function Entregas() {
       />
 
       <Tabs
-        value={abaAtiva}
+        value={abaEfetiva}
         onValueChange={(v) => setAbaAtiva(v as "entregas" | "fichas" | "historico")}
         className="space-y-4"
       >
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-          <TabsList className="w-full sm:w-auto grid grid-cols-3 sm:inline-flex h-11 lg:h-10">
-            <TabsTrigger value="entregas" className="text-xs sm:text-sm font-medium gap-1.5">
-              <PackageOpen className="w-4 h-4 hidden sm:inline" aria-hidden="true" />
-              Entregas
-              <span className="hidden sm:inline text-xs text-muted-foreground tabular-nums">({entregas.length})</span>
-            </TabsTrigger>
-            <TabsTrigger value="fichas" className="text-xs sm:text-sm font-medium gap-1.5">
-              <FileText className="w-4 h-4 hidden sm:inline" aria-hidden="true" />
-              Fichas de EPI
-            </TabsTrigger>
-            <TabsTrigger value="historico" className="text-xs sm:text-sm font-medium gap-1.5">
-              <History className="w-4 h-4 hidden sm:inline" aria-hidden="true" />
-              Histórico
-            </TabsTrigger>
-          </TabsList>
+        {temAbasSecundarias && (
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <TabsList className={`w-full sm:w-auto grid ${podeAbaFichas && podeAbaHistorico ? "grid-cols-3" : "grid-cols-2"} sm:inline-flex h-11 lg:h-10`}>
+              <TabsTrigger value="entregas" className="text-xs sm:text-sm font-medium gap-1.5">
+                <PackageOpen className="w-4 h-4 hidden sm:inline" aria-hidden="true" />
+                Entregas
+                <span className="hidden sm:inline text-xs text-muted-foreground tabular-nums">({entregas.length})</span>
+              </TabsTrigger>
+              {podeAbaFichas && (
+                <TabsTrigger value="fichas" className="text-xs sm:text-sm font-medium gap-1.5">
+                  <FileText className="w-4 h-4 hidden sm:inline" aria-hidden="true" />
+                  Fichas de EPI
+                </TabsTrigger>
+              )}
+              {podeAbaHistorico && (
+                <TabsTrigger value="historico" className="text-xs sm:text-sm font-medium gap-1.5">
+                  <History className="w-4 h-4 hidden sm:inline" aria-hidden="true" />
+                  Histórico
+                </TabsTrigger>
+              )}
+            </TabsList>
 
-          {abaAtiva === "entregas" && (
-            <p className="text-xs text-muted-foreground tabular-nums">
-              {filteredEntregas.length} de {entregas.length} movimentações
-            </p>
-          )}
-        </div>
+            {abaEfetiva === "entregas" && (
+              <p className="text-xs text-muted-foreground tabular-nums">
+                {filteredEntregas.length} de {entregas.length} movimentações
+              </p>
+            )}
+          </div>
+        )}
 
         {/* ==================== ABA 1: ENTREGAS ==================== */}
         <TabsContent value="entregas" className="space-y-4 mt-0">
@@ -2237,6 +2253,7 @@ export default function Entregas() {
         </TabsContent>
 
         {/* ==================== ABA 2: FICHAS DE EPI ==================== */}
+        {podeAbaFichas && (
         <TabsContent value="fichas" className="space-y-4 mt-0">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="relative flex-1 max-w-md">
@@ -2418,10 +2435,12 @@ export default function Entregas() {
             </>
           )}
         </TabsContent>
+        )}
 
         {/* ==================== ABA 3: HISTÓRICO ==================== */}
+        {podeAbaHistorico && (
         <TabsContent value="historico" className="space-y-4 mt-0">
-          {!canEdit && !(isSuperAdmin || isPrincipal) ? (
+          {!(canEdit && podeAssinarHistorico) && !(isSuperAdmin || isPrincipal) ? (
             <EmptyState
               icon={History}
               title="Acesso restrito ao histórico"
@@ -2429,7 +2448,7 @@ export default function Entregas() {
             />
           ) : (
             <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-              {canEdit && (
+              {canEdit && podeAssinarHistorico && (
                 <Card className="border-border shadow-[var(--shadow-card)] flex flex-col">
                   <CardContent className="p-5 flex-1 flex flex-col justify-between gap-4">
                     <div className="space-y-2">
@@ -2441,7 +2460,7 @@ export default function Entregas() {
                         Colha ciência complementar dos colaboradores para entregas importadas do sistema anterior que chegaram sem assinatura.
                       </p>
                     </div>
-                    {canEdit && (
+                    {canEdit && podeAssinarHistorico && (
                       <Button variant="outline" onClick={() => setAssinarHistoricoAberto(true)} className="w-full h-11 lg:h-9 text-xs sm:text-sm" title="Colher ciência das entregas do histórico que vieram sem assinatura">
                         <PenLine className="w-4 h-4 mr-1.5" />Assinar histórico
                       </Button>
@@ -2513,13 +2532,16 @@ export default function Entregas() {
                 <Button variant="outline" size="sm" className="h-11 lg:h-8 text-xs" onClick={() => setAbaAtiva("entregas")}>
                   Ver entregas
                 </Button>
-                <Button variant="outline" size="sm" className="h-11 lg:h-8 text-xs" onClick={() => setAbaAtiva("fichas")}>
-                  Consultar fichas
-                </Button>
+                {podeAbaFichas && (
+                  <Button variant="outline" size="sm" className="h-11 lg:h-8 text-xs" onClick={() => setAbaAtiva("fichas")}>
+                    Consultar fichas
+                  </Button>
+                )}
               </div>
             </CardContent>
           </Card>
         </TabsContent>
+        )}
       </Tabs>
 
       {/*
@@ -3277,9 +3299,13 @@ export default function Entregas() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-      <ImportarHistoricoEpiDialog open={historicoAberto} onOpenChange={setHistoricoAberto} empresaId={empresaId} />
-      <ImportarFichasAssinadasDialog open={fichasPdfAberto} onOpenChange={setFichasPdfAberto} empresaId={empresaId} />
-      {canEdit && (
+      {(isSuperAdmin || isPrincipal) && podeAbaHistorico && (
+        <>
+          <ImportarHistoricoEpiDialog open={historicoAberto} onOpenChange={setHistoricoAberto} empresaId={empresaId} />
+          <ImportarFichasAssinadasDialog open={fichasPdfAberto} onOpenChange={setFichasPdfAberto} empresaId={empresaId} />
+        </>
+      )}
+      {canEdit && podeAbaHistorico && podeAssinarHistorico && (
         <AssinarHistoricoDialog open={assinarHistoricoAberto} onOpenChange={setAssinarHistoricoAberto} empresaId={empresaId} />
       )}
     </div>

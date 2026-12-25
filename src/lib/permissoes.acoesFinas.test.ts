@@ -25,4 +25,23 @@ describe("ações finas (liberadas por padrão, bloqueáveis)", () => {
   it("ação que não existe não é liberada", () => {
     expect(podeAcaoFina(["entregas"], "entregas", "apagar_tudo")).toBe(false);
   });
+  it("separa Entregas, Fichas de EPI e Histórico para perfil restrito (ex.: Encarregado)", () => {
+    const encarregado = [
+      "entregas:view",
+      "entregas:create",
+      "entregas:edit",
+      chaveDeBloqueio("entregas", "fichas_aba"),
+      chaveDeBloqueio("entregas", "historico_aba"),
+      chaveDeBloqueio("entregas", "gerar_ficha"),
+      chaveDeBloqueio("entregas", "desfazer_devolucao"),
+      chaveDeBloqueio("entregas", "assinar_historico"),
+    ];
+    expect(hasPermission(encarregado, "entregas", "view")).toBe(true);
+    expect(hasPermission(encarregado, "entregas", "create")).toBe(true);
+    expect(podeAcaoFina(encarregado, "entregas", "registrar_devolucao")).toBe(true);
+    expect(podeAcaoFina(encarregado, "entregas", "fichas_aba")).toBe(false);
+    expect(podeAcaoFina(encarregado, "entregas", "historico_aba")).toBe(false);
+    expect(podeAcaoFina(encarregado, "entregas", "gerar_ficha")).toBe(false);
+    expect(podeAcaoFina(encarregado, "entregas", "assinar_historico")).toBe(false);
+  });
 });

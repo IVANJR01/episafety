@@ -172,6 +172,7 @@ export function registroDeEntrega(entrada: {
   status: string;
   empresaId: string;
   usuarioId?: string | null;
+  contratoId?: string | null;
 }) {
   const { form, item } = entrada;
   return {
@@ -183,6 +184,7 @@ export function registroDeEntrega(entrada: {
     status: statusDoItem(item, entrada.status),
     observacao: form.observacao || null,
     empresa_id: entrada.empresaId,
+    ...(entrada.contratoId ? { contrato_id: entrada.contratoId } : {}),
     created_by: entrada.usuarioId ?? null,
     unidade_origem_id: form.unidade_origem_id || null,
     ...vidaUtil(item),
@@ -202,6 +204,7 @@ export function registroOffline(entrada: {
   status: string;
   empresaId: string;
   idProvisorio: string;
+  contratoId?: string | null;
 }) {
   const { form, item } = entrada;
   return {
@@ -214,6 +217,7 @@ export function registroOffline(entrada: {
     status: statusDoItem(item, entrada.status),
     observacao: form.observacao || null,
     empresa_id: entrada.empresaId,
+    ...(entrada.contratoId ? { contrato_id: entrada.contratoId } : {}),
     unidade_origem_id: form.unidade_origem_id || null,
     ...vidaUtil(item),
   };

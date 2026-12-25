@@ -9,6 +9,7 @@ import { PasswordInput } from "@/components/ui/password-input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
+import { getPasswordResetRedirectUrl } from "@/lib/authState";
 import InstallBanner from "@/components/InstallBanner";
 import { pedirInstalacao } from "@/lib/instalarPwa";
 
@@ -22,12 +23,15 @@ import { pedirInstalacao } from "@/lib/instalarPwa";
  *
  * Sobraram entrar e recuperar senha.
  */
-type AuthMode = "login" | "forgot";
+type AuthMode = "login" | "forgot" | "mfa";
 
 export default function Auth() {
   const [mode, setMode] = useState<AuthMode>("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [totpCode, setTotpCode] = useState("");
+  const [mfaFactorId, setMfaFactorId] = useState<string | null>(null);
+  const [forgotCooldownUntil, setForgotCooldownUntil] = useState(0);
   const [loading, setLoading] = useState(false);
   const [installPrompt, setInstallPrompt] = useState<any>(null);
   const [showInstallButton, setShowInstallButton] = useState(false);
@@ -64,27 +68,74 @@ export default function Auth() {
 
     try {
       if (mode === "forgot") {
-        const { error } = await supabase.auth.resetPasswordForEmail(email, {
-          redirectTo: `${window.location.origin}/reset-password`
+        const agora = Date.now();
+        if (agora < forgotCooldownUntil) {
+          const restam = Math.ceil((forgotCooldownUntil - agora) / 1000);
+          toast({
+            title: "Aguarde antes de tentar novamente",
+            description: `Você poderá solicitar outro link em ${restam}s.`,
+            variant: "destructive",
+          });
+          setLoading(false);
+          return;
+        }
+        const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+          redirectTo: getPasswordResetRedirectUrl(),
         });
-        if (error) throw error;
+        setForgotCooldownUntil(Date.now() + 60_000);
+        if (error && /rate limit|too many/i.test(error.message)) {
+          throw new Error("Muitas solicitações. Aguarde alguns minutos antes de tentar novamente.");
+        }
         toast({
-          title: "E-mail enviado!",
-          description: "Verifique sua caixa de entrada para redefinir a senha."
+          title: "Solicitação recebida",
+          description: "Se o e-mail estiver cadastrado, enviaremos as instruções para redefinir a senha.",
         });
         setMode("login");
+      } else if (mode === "mfa") {
+        if (!mfaFactorId || totpCode.length !== 6) {
+          toast({ title: "Informe o código de 6 dígitos", variant: "destructive" });
+          setLoading(false);
+          return;
+        }
+        const { data: ch, error: cErr } = await supabase.auth.mfa.challenge({ factorId: mfaFactorId });
+        if (cErr) throw cErr;
+        const { error: vErr } = await supabase.auth.mfa.verify({
+          factorId: mfaFactorId,
+          challengeId: ch.id,
+          code: totpCode,
+        });
+        if (vErr) throw new Error("Código de verificação inválido ou expirado.");
+        setTotpCode("");
       } else {
-        const { error } = await supabase.auth.signInWithPassword({ email, password });
+        const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
         if (error) throw error;
+        const [{ data: aal }, { data: factors }] = await Promise.all([
+          supabase.auth.mfa.getAuthenticatorAssuranceLevel(),
+          supabase.auth.mfa.listFactors(),
+        ]);
+        const verifiedTotp = (factors?.totp ?? []).find((f: any) => f.status === "verified");
+        if (verifiedTotp && (aal as any)?.nextLevel === "aal2" && (aal as any)?.currentLevel !== "aal2") {
+          setMfaFactorId(verifiedTotp.id);
+          setTotpCode("");
+          setMode("mfa");
+          toast({
+            title: "Verificação em duas etapas",
+            description: "Digite o código de 6 dígitos do seu aplicativo autenticador.",
+          });
+          setLoading(false);
+          return;
+        }
       }
 
     } catch (error: any) {
       const rawMessage = error instanceof Error ? error.message : String(error ?? "");
       const description = /failed to fetch|networkerror|load failed/i.test(rawMessage)
         ? "Não foi possível conectar ao Supabase. Verifique as variáveis VITE_SUPABASE_URL e VITE_SUPABASE_PUBLISHABLE_KEY no ambiente Preview da Vercel."
+        : /invalid login credentials/i.test(rawMessage)
+        ? "E-mail ou senha inválidos."
         : rawMessage || "Não foi possível concluir a autenticação.";
-      console.error("[AUTH_LOGIN_ERROR]", { name: error?.name, message: rawMessage });
-      toast({ title: "Erro de conexão", description, variant: "destructive" });
+      console.error("[AUTH_LOGIN_ERROR]", { name: error?.name });
+      toast({ title: "Falha na autenticação", description, variant: "destructive" });
     } finally {
       setLoading(false);
     }
@@ -102,16 +153,33 @@ export default function Auth() {
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSubmit} className="space-y-4">
-            <div>
-              <Label>Email</Label>
-              <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="seu@email.com" required />
-            </div>
-            {mode !== "forgot" &&
-            <div>
-                <Label>Senha</Label>
-                <PasswordInput value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" required minLength={6} autoComplete="current-password" />
+            {mode !== "mfa" ? (
+              <>
+                <div>
+                  <Label>Email</Label>
+                  <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="seu@email.com" required />
+                </div>
+                {mode === "login" && (
+                  <div>
+                    <Label>Senha</Label>
+                    <PasswordInput value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" required minLength={6} autoComplete="current-password" />
+                  </div>
+                )}
+              </>
+            ) : (
+              <div>
+                <Label>Código do autenticador (TOTP)</Label>
+                <Input
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={6}
+                  value={totpCode}
+                  onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                  placeholder="000000"
+                  required
+                />
               </div>
-            }
+            )}
             {mode === "login" &&
             <div className="flex justify-end">
                 <button
@@ -125,8 +193,8 @@ export default function Auth() {
             }
             {/* O aceite dos termos é pedido no primeiro acesso pelo
                 TermsAcceptanceBanner, dentro do aplicativo. */}
-            <Button type="submit" className="w-full" disabled={loading}>
-              {loading ? "Aguarde..." : mode === "login" ? "Entrar" : "Enviar Link de Recuperação"}
+            <Button type="submit" className="w-full" disabled={loading || (mode === "mfa" && totpCode.length !== 6)}>
+              {loading ? "Aguarde..." : mode === "login" ? "Entrar" : mode === "mfa" ? "Verificar código" : "Enviar Link de Recuperação"}
             </Button>
 
           </form>
@@ -146,8 +214,17 @@ export default function Auth() {
             Instalar App
           </Button>
           <div className="mt-4 text-center">
-            {mode === "forgot" ? (
-              <button type="button" onClick={() => setMode("login")} className="text-sm text-primary hover:underline">
+            {mode === "forgot" || mode === "mfa" ? (
+              <button
+                type="button"
+                onClick={async () => {
+                  if (mode === "mfa") await supabase.auth.signOut().catch(() => {});
+                  setTotpCode("");
+                  setMfaFactorId(null);
+                  setMode("login");
+                }}
+                className="text-sm text-primary hover:underline"
+              >
                 Voltar ao login
               </button>
             ) : (

@@ -7,6 +7,7 @@ import { format, parseISO, differenceInDays } from "date-fns";
 
 function maskCpf(c?: string | null) {
   if (!c) return "—";
+  if (c.includes("*")) return c;
   const d = c.replace(/\D/g, "");
   if (d.length < 11) return "***";
   return `***.${d.slice(3, 6)}.${d.slice(6, 9)}-**`;
@@ -21,13 +22,13 @@ export default function VerificarAso() {
   useEffect(() => {
     (async () => {
       if (!hash) { setNotFound(true); setLoading(false); return; }
-      const { data: v } = await supabase.from("aso_verificacao").select("aso_id").eq("hash", hash).maybeSingle();
-      if (!v) { setNotFound(true); setLoading(false); return; }
-      const { data: a } = await supabase
-        .from("asos")
-        .select("numero_aso, tipo_exame, data_emissao, data_vencimento, status, status_aptidao, funcionarios:funcionario_id (nome, cpf), empresa_config:empresa_id (nome, cnpj)")
-        .eq("id", v.aso_id).maybeSingle();
-      setData(a);
+      const { data: rpcData, error } = await (supabase.rpc as any)("verificar_aso_por_hash", { p_hash: hash });
+      if (error || !rpcData) {
+        setNotFound(true);
+        setLoading(false);
+        return;
+      }
+      setData(rpcData);
       setLoading(false);
     })();
   }, [hash]);
@@ -69,7 +70,7 @@ export default function VerificarAso() {
           <div className="text-sm space-y-1 border-t pt-3">
             <div><span className="text-muted-foreground">Número:</span> <strong className="font-mono">{data.numero_aso}</strong></div>
             <div><span className="text-muted-foreground">Empresa:</span> <strong>{data.empresa_config?.nome}</strong></div>
-            <div><span className="text-muted-foreground">Funcionário:</span> <strong>{data.funcionarios?.nome}</strong> ({maskCpf(data.funcionarios?.cpf)})</div>
+            <div><span className="text-muted-foreground">Funcionário:</span> <strong>{data.funcionarios?.nome}</strong> ({maskCpf(data.funcionarios?.cpf_mascarado ?? data.funcionarios?.cpf)})</div>
             <div><span className="text-muted-foreground">Tipo:</span> {data.tipo_exame}</div>
             <div><span className="text-muted-foreground">Emissão:</span> {data.data_emissao && format(parseISO(data.data_emissao), "dd/MM/yyyy")}</div>
             <div><span className="text-muted-foreground">Vencimento:</span> {data.data_vencimento && format(parseISO(data.data_vencimento), "dd/MM/yyyy")}</div>

@@ -38,7 +38,7 @@ import ObraCombobox from "@/components/inspecoes/ObraCombobox";
 import ReferenciasNormativas from "@/components/inspecoes/ReferenciasNormativas";
 import { criarObra } from "@/lib/obras";
 import jsPDF from "jspdf";
-import { getGDriveImageProxyUrl } from "@/lib/googleDrive";
+import { preAssinarFotosDrive, resolverFotoInspecaoPdf } from "@/lib/inspecoesPdfDrive";
 import { mapearComLimite } from "@/lib/limitarConcorrencia";
 
 const GRAVIDADE_OPTIONS = ["LEVE", "MODERADO", "GRAVE", "RISCO CRÍTICO"];
@@ -1184,12 +1184,21 @@ export default function InspecoesSE() {
      * A função gdrive-proxy já existe e resolve isso — busca no servidor e
      * devolve com CORS. Só não estava sendo usada aqui.
      */
-    const resolvePhotoSrc = (path: string | null, legacy: string | null): string | null => {
-      if (path) return locais.get(path) || assinadas.get(path) || null;
-      if (isOfflinePhotoMarker(legacy)) return pendentesLocais.get(legacy) || null;
-      if (!isValidPdfImageUrl(legacy)) return null;
-      return getGDriveImageProxyUrl(legacy) || legacy;
-    };
+    const driveAssinadas = isOnline()
+      ? await preAssinarFotosDrive(filtered)
+      : new Map<string, string>();
+
+    const resolvePhotoSrc = (path: string | null, legacy: string | null) =>
+      resolverFotoInspecaoPdf({
+        path,
+        legacy,
+        locais,
+        assinadas,
+        pendentesLocais,
+        driveAssinadas,
+        isOfflineMarker: isOfflinePhotoMarker,
+        isValidUrl: isValidPdfImageUrl,
+      });
 
     /** Quantas fotos existiam no cadastro e não entraram no PDF. */
     let fotosQueFalharam = 0;
@@ -1208,24 +1217,24 @@ export default function InspecoesSE() {
      * por domínio do navegador.
      */
     await mapearComLimite(filtered, 6, async (item) => {
-      const antesSrc = resolvePhotoSrc(item.foto_antes_path, item.foto_antes);
-      const depoisSrc = resolvePhotoSrc(item.foto_depois_path, item.foto_depois);
+      const antesRes = resolvePhotoSrc(item.foto_antes_path, item.foto_antes);
+      const depoisRes = resolvePhotoSrc(item.foto_depois_path, item.foto_depois);
       const [antes, depois] = await Promise.all([
-        antesSrc ? loadImageAsDataUrl(antesSrc) : Promise.resolve(null),
-        depoisSrc ? loadImageAsDataUrl(depoisSrc) : Promise.resolve(null),
+        antesRes.src ? loadImageAsDataUrl(antesRes.src) : Promise.resolve(null),
+        depoisRes.src ? loadImageAsDataUrl(depoisRes.src) : Promise.resolve(null),
       ]);
-      if (antesSrc && !antes) fotosQueFalharam++;
-      if (depoisSrc && !depois) fotosQueFalharam++;
+      if ((antesRes.src && !antes) || antesRes.driveFalhou) fotosQueFalharam++;
+      if ((depoisRes.src && !depois) || depoisRes.driveFalhou) fotosQueFalharam++;
       photoCache[item.id] = {
-        antes: antesSrc ? (antes || placeholderDataUrl) : null,
-        depois: depoisSrc ? (depois || placeholderDataUrl) : null,
+        antes: (antesRes.src || antesRes.driveFalhou) ? (antes || placeholderDataUrl) : null,
+        depois: (depoisRes.src || depoisRes.driveFalhou) ? (depois || placeholderDataUrl) : null,
         // Foto registrada sem internet que ainda não chegou ao servidor e não
         // está neste aparelho: dizer isso, e não "Sem foto".
-        antesPendente: !antesSrc && isOfflinePhotoMarker(item.foto_antes),
-        depoisPendente: !depoisSrc && isOfflinePhotoMarker(item.foto_depois),
+        antesPendente: !antesRes.src && !antesRes.driveFalhou && isOfflinePhotoMarker(item.foto_antes),
+        depoisPendente: !depoisRes.src && !depoisRes.driveFalhou && isOfflinePhotoMarker(item.foto_depois),
       };
-      if (!antesSrc && isOfflinePhotoMarker(item.foto_antes)) fotosQueFalharam++;
-      if (!depoisSrc && isOfflinePhotoMarker(item.foto_depois)) fotosQueFalharam++;
+      if (!antesRes.src && !antesRes.driveFalhou && isOfflinePhotoMarker(item.foto_antes)) fotosQueFalharam++;
+      if (!depoisRes.src && !depoisRes.driveFalhou && isOfflinePhotoMarker(item.foto_depois)) fotosQueFalharam++;
     });
     // ======================================================================
     // RELATÓRIO FOTOGRÁFICO DE INSPEÇÕES — formato laudo profissional

@@ -10,6 +10,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 import { resolveCors } from "../_shared/cors.ts";
+import { exigirAal2SeMfaAtivo } from "../_shared/aal2.ts";
 import { checkRateLimit, clientKey } from "../_shared/rateLimit.ts";
 import {
   identificarPedinte,
@@ -53,10 +54,15 @@ Deno.serve(async (req) => {
     const consultas: ConsultasDeUsuario = consultasSupabase(adminClient);
 
     // Quem pede e se pode administrar a empresa informada.
-    const pedinte = await identificarPedinte(req.headers.get("Authorization"), consultas);
+    const authHeader = req.headers.get("Authorization");
+    const pedinte = await identificarPedinte(authHeader, consultas);
     if (!pedinte.ok) return json({ error: pedinte.erro }, pedinte.status, corsHeaders);
     const naEmpresa = await podeAdministrarEmpresa(pedinte, empresa_id, consultas);
     if (naEmpresa !== true) return json({ error: naEmpresa.erro }, naEmpresa.status, corsHeaders);
+
+    const token = (authHeader || "").replace(/^Bearer\s+/i, "");
+    const aalCheck = await exigirAal2SeMfaAtivo(adminClient, pedinte.userId, token);
+    if (!aalCheck.ok) return json({ error: aalCheck.error }, aalCheck.status, corsHeaders);
 
     const emailLimpo = String(email).toLowerCase().trim();
     const { data: newUser, error: createError } = await adminClient.auth.admin.createUser({

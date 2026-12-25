@@ -19,12 +19,55 @@ export default function SetupMfa() {
   const [factorId, setFactorId] = useState<string | null>(null);
   const [code, setCode] = useState("");
   const [verifying, setVerifying] = useState(false);
+  const [activeFactorId, setActiveFactorId] = useState<string | null>(null);
+  const [removing, setRemoving] = useState(false);
 
   useEffect(() => {
-    if (!status.loading && status.hasMfa && status.isAal2) {
-      // Already configured & current session is AAL2 — nothing else to do.
+    let cancelled = false;
+    supabase.auth.mfa.listFactors().then(({ data }) => {
+      if (cancelled) return;
+      const verified = (data?.totp ?? []).find((f: any) => f.status === "verified");
+      setActiveFactorId(verified?.id ?? null);
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [status.hasMfa, status.isAal2]);
+
+  const verifyExistingFactor = async () => {
+    if (!activeFactorId || code.length !== 6) return;
+    setVerifying(true);
+    try {
+      const { data: challenge, error: cErr } = await supabase.auth.mfa.challenge({ factorId: activeFactorId });
+      if (cErr) throw cErr;
+      const { error: vErr } = await supabase.auth.mfa.verify({
+        factorId: activeFactorId,
+        challengeId: challenge.id,
+        code,
+      });
+      if (vErr) throw vErr;
+      setCode("");
+      toast({ title: "Sessão elevada para 2FA (AAL2)!" });
+      setTimeout(() => navigate("/"), 600);
+    } catch (e: any) {
+      toast({ title: "Código inválido", description: e?.message || "Verifique o código TOTP.", variant: "destructive" });
+    } finally {
+      setVerifying(false);
     }
-  }, [status]);
+  };
+
+  const removeActiveFactor = async () => {
+    if (!activeFactorId) return;
+    setRemoving(true);
+    try {
+      const { error } = await supabase.auth.mfa.unenroll({ factorId: activeFactorId });
+      if (error) throw error;
+      setActiveFactorId(null);
+      toast({ title: "Autenticador removido", description: "Você já pode cadastrar um novo dispositivo TOTP." });
+    } catch (e: any) {
+      toast({ title: "Não foi possível remover", description: e?.message || "Faça login com 2FA antes de remover.", variant: "destructive" });
+    } finally {
+      setRemoving(false);
+    }
+  };
 
   const startEnroll = async () => {
     setEnrolling(true);
@@ -97,22 +140,61 @@ export default function SetupMfa() {
         <CardContent className="space-y-4">
           {!qrSvg ? (
             <>
-              <p className="text-sm text-muted-foreground">
-                Use um app autenticador (Google Authenticator, Authy, 1Password, Microsoft Authenticator).
-              </p>
-              <Button className="w-full" onClick={startEnroll} disabled={enrolling}>
-                {enrolling ? "Gerando QR Code..." : "Configurar 2FA agora"}
-              </Button>
-              {status.hasMfa && (
-                <p className="text-xs text-center text-muted-foreground">
-                  Você já tem 2FA. Para sair do login atual e voltar com 2FA, faça logout e login novamente.
-                </p>
+              {status.hasMfa && !status.isAal2 && activeFactorId ? (
+                <div className="space-y-3">
+                  <p className="text-sm text-muted-foreground">
+                    Seu 2FA já está cadastrado. Confirme o código atual para elevar esta sessão para AAL2:
+                  </p>
+                  <Input
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={code}
+                    onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                    placeholder="000000"
+                  />
+                  <Button className="w-full" onClick={verifyExistingFactor} disabled={verifying || code.length !== 6}>
+                    {verifying ? "Validando..." : "Confirmar código 2FA"}
+                  </Button>
+                </div>
+              ) : status.hasMfa && status.isAal2 ? (
+                <div className="space-y-3 text-center">
+                  <p className="text-sm font-medium text-emerald-600">
+                    Autenticação em duas etapas ativa e verificada (AAL2).
+                  </p>
+                  {activeFactorId && (
+                    <Button variant="outline" className="w-full" onClick={removeActiveFactor} disabled={removing}>
+                      {removing ? "Removendo..." : "Remover e reconfigurar autenticador"}
+                    </Button>
+                  )}
+                  <Button variant="ghost" className="w-full" onClick={() => navigate("/")}>
+                    Voltar ao painel
+                  </Button>
+                </div>
+              ) : (
+                <>
+                  <p className="text-sm text-muted-foreground">
+                    Use um app autenticador (Google Authenticator, Authy, 1Password, Microsoft Authenticator).
+                  </p>
+                  <Button className="w-full" onClick={startEnroll} disabled={enrolling}>
+                    {enrolling ? "Gerando QR Code..." : "Configurar 2FA agora"}
+                  </Button>
+                </>
               )}
+              <div className="pt-2 border-t text-xs text-muted-foreground space-y-1">
+                <p className="font-medium text-foreground">Recuperação de acesso:</p>
+                <p>
+                  Caso perca o dispositivo autenticador, outro Super Administrador deve remover o fator no painel de Autenticação do Supabase para permitir novo pareamento.
+                </p>
+              </div>
             </>
           ) : (
             <>
               <div className="flex justify-center">
-                <div className="bg-white p-3 rounded" dangerouslySetInnerHTML={{ __html: qrSvg }} />
+                {qrSvg.startsWith("data:image/") ? (
+                  <img src={qrSvg} alt="QR Code MFA TOTP" className="bg-white p-3 rounded w-48 h-48 object-contain" />
+                ) : (
+                  <div className="bg-white p-3 rounded" dangerouslySetInnerHTML={{ __html: qrSvg }} />
+                )}
               </div>
               {secret && (
                 <div className="text-xs text-center text-muted-foreground break-all">

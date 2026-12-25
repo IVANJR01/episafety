@@ -82,6 +82,26 @@ export function getGDriveImageProxyUrl(url: string): string | null {
 }
 
 /**
+ * Solicita à Edge Function `gdrive-proxy` uma URL temporária assinada com HMAC-SHA256
+ * vinculada ao `fileId`, `empresa_id` e expiração (sem expor JWT ou service_role na URL).
+ */
+export async function signGDriveProxyUrl(url: string, raw = true): Promise<string | null> {
+  const fileId = extractGDriveFileId(url);
+  if (!fileId) return null;
+
+  try {
+    const { supabase } = await import("@/integrations/supabase/client");
+    const { data, error } = await supabase.functions.invoke("gdrive-proxy", {
+      body: { action: "sign", id: fileId, raw },
+    });
+    if (error || !data?.signedUrl) return null;
+    return data.signedUrl as string;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Resolve a Google Drive video URL through the edge function proxy.
  * Returns a direct CDN URL that can be used in <video src="...">.
  * This avoids streaming through the edge function (which causes timeout on large files).
@@ -90,13 +110,12 @@ export async function resolveGDriveVideoUrl(url: string): Promise<string | null>
   const fileId = extractGDriveFileId(url);
   if (!fileId) return null;
 
-  const proxyUrl = buildProxyUrl(fileId, "metadata.json", false);
-  if (!proxyUrl) return null;
-
   try {
-    const response = await fetch(proxyUrl);
-    if (!response.ok) return null;
-    const data = await response.json();
+    const { supabase } = await import("@/integrations/supabase/client");
+    const { data, error } = await supabase.functions.invoke("gdrive-proxy", {
+      body: { id: fileId, raw: false },
+    });
+    if (error) return null;
     return data?.url || null;
   } catch {
     return null;

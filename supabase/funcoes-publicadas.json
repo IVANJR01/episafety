@@ -31,10 +31,19 @@
     "gdrive-proxy": {
       "verify_jwt": false
     },
+    "gdrive-storage": {
+      "verify_jwt": true
+    },
+    "gdrive-token": {
+      "verify_jwt": true
+    },
     "google-drive": {
       "verify_jwt": false
     },
     "importacao-assistida": {
+      "verify_jwt": true
+    },
+    "migrate-to-drive": {
       "verify_jwt": true
     },
     "nr-chatbot": {
@@ -70,10 +79,7 @@
     }
   },
   "nao_publicadas": {
-    "alertas-vencimento-sst": "O agendamento diário (cron 'arquivo-digital-alertas-vencimento') chama este endereço, que responde 404.",
-    "gdrive-storage": "Nenhuma tela chama.",
-    "gdrive-token": "A tela chama; responde 404 (ALTO-04).",
-    "migrate-to-drive": "Nenhuma tela chama.",
+    "alertas-vencimento-sst": "O agendamento diário (cron 'arquivo-digital-alertas-vencimento') chama este endereço, que responde 404. Aguarda secret CRON_ALERTAS_SECRET extraído do Vault pelo SQL Editor.",
     "scheduled-backup": "Nenhuma tela chama; substituída por backup-diario."
   }
 }

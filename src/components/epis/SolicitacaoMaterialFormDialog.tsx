@@ -634,11 +634,11 @@ export default function SolicitacaoMaterialFormDialog({ open, onOpenChange, soli
               ? { blob: i.imagem_blob, type: i.imagem_tipo || "image/jpeg", ext: i.imagem_ext || "jpg" }
               : await compressImage(i.imagem_file);
             const path = buildItemImagePath(empresaId, solicId!, i._key, ext);
-            await uploadItemImage(path, blob, type);
-            if (i.imagem_path && i.imagem_path !== path) {
+            const storedRef = await uploadItemImage(path, blob, type);
+            if (i.imagem_path && i.imagem_path !== storedRef) {
               removeItemImage(i.imagem_path).catch(() => {});
             }
-            newPath = path;
+            newPath = storedRef;
             newNome = i.imagem_nome || i.imagem_file.name;
             newTipo = type;
             newTam = blob.size;

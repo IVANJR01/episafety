@@ -1,6 +1,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 import { resolveCors } from "../_shared/cors.ts";
+import { exigirAal2SeMfaAtivo } from "../_shared/aal2.ts";
 
 /*
  * Troca a senha de um usuário. Só o Super Administrador pode chamar.
@@ -38,6 +39,11 @@ Deno.serve(async (req) => {
     });
     if (erroSuper || ehSuper !== true) {
       return json(403, { error: "Somente o Super Administrador pode alterar senhas" });
+    }
+
+    const aalCheck = await exigirAal2SeMfaAtivo(admin, quem.user.id, token);
+    if (!aalCheck.ok) {
+      return json(aalCheck.status, { error: aalCheck.error });
     }
 
     const { email, password } = await req.json();

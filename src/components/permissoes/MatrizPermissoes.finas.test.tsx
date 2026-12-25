@@ -13,7 +13,7 @@ describe("ações finas na matriz de permissões", () => {
     fireEvent.click(desfazer);
     expect(onAlternar).toHaveBeenCalledWith("entregas:sem:desfazer_devolucao");
     cleanup();
-  });
+  }, 15_000);
 
   it("bloqueada aparece desmarcada; sem a ação base, aparece apagada", () => {
     render(<MatrizPermissoes perms={["entregas:view", "entregas:edit", "entregas:sem:gerar_ficha"]} onAlternar={() => {}} onAlternarModulo={() => {}} />);

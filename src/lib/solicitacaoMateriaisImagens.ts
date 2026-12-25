@@ -1,4 +1,11 @@
 import { supabase } from "@/integrations/supabase/client";
+import {
+  enviarArquivoDrive,
+  excluirArquivoDrive,
+  extrairDriveFileIdDeRef,
+  isGDriveRef,
+  obterUrlTemporariaDrive,
+} from "@/lib/armazenamentoDrive";
 
 export const SOLIC_MAT_IMG_BUCKET = "solicitacoes-materiais-imagens";
 export const MAX_IMG_BYTES = 20 * 1024 * 1024; // 20MB antes da compressão
@@ -146,7 +153,28 @@ export function buildItemImagePath(empresaId: string, solicitacaoId: string, ite
   return `${empresaId}/solicitacoes/${solicitacaoId}/itens/${itemKey}/${stamp}.${safeExt}`;
 }
 
-export async function uploadItemImage(path: string, blob: Blob, contentType: string) {
+export async function uploadItemImage(path: string, blob: Blob, contentType: string): Promise<string> {
+  const firstSegment = (path.split("/")[0] || "").trim();
+  const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(firstSegment);
+  if (isUuid) {
+    try {
+      const fileName = path.split("/").pop() || `item_${Date.now()}.jpg`;
+      const res = await enviarArquivoDrive({
+        file: blob,
+        fileName,
+        empresaId: firstSegment,
+        modulo: "FOTOS",
+        referenciaTabela: "solicitacoes_materiais_itens",
+      });
+      return res.ref;
+    } catch (driveErr) {
+      const msg = driveErr instanceof Error ? driveErr.message : String(driveErr ?? "");
+      if (!/conectado no Vault|Failed to send a request|404|Not Found/i.test(msg)) {
+        console.warn("[solic-mat-img] Drive indisponível na transição; usando bucket legado:", msg);
+      }
+    }
+  }
+
   const { error } = await supabase.storage
     .from(SOLIC_MAT_IMG_BUCKET)
     .upload(path, blob, { contentType, upsert: true, cacheControl: "3600" });
@@ -156,6 +184,15 @@ export async function uploadItemImage(path: string, blob: Blob, contentType: str
 
 export async function getSignedImageUrl(path: string, ttl = 600): Promise<string | null> {
   if (!path) return null;
+  if (isGDriveRef(path)) {
+    try {
+      const { signedUrl } = await obterUrlTemporariaDrive(path, ttl);
+      return signedUrl;
+    } catch (e) {
+      console.warn("[solic-mat-img] sign Drive failed", e);
+      return null;
+    }
+  }
   const { data, error } = await supabase.storage.from(SOLIC_MAT_IMG_BUCKET).createSignedUrl(path, ttl);
   if (error) {
     console.warn("[solic-mat-img] signed url failed", error.message);
@@ -166,6 +203,10 @@ export async function getSignedImageUrl(path: string, ttl = 600): Promise<string
 
 export async function removeItemImage(path?: string | null) {
   if (!path) return;
+  if (isGDriveRef(path)) {
+    await excluirArquivoDrive(extrairDriveFileIdDeRef(path) || path, false).catch(() => {});
+    return;
+  }
   try {
     const { error } = await supabase.storage.from(SOLIC_MAT_IMG_BUCKET).remove([path]);
     if (error) console.warn("[solic-mat-img] remove failed", error.message);

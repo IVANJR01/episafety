@@ -30,7 +30,9 @@ describe("vocabulário da interface", () => {
     const achados: string[] = [];
     for (const arquivo of arquivos(RAIZ)) {
       if (PERMITIDO.test(arquivo)) continue;
-      const linhas = fs.readFileSync(arquivo, "utf8").split("\n");
+      const conteudo = fs.readFileSync(arquivo, "utf8");
+      if (!/\bGHEs?\b/.test(conteudo)) continue;
+      const linhas = conteudo.split("\n");
       linhas.forEach((linha, i) => {
         if (!/\bGHEs?\b/.test(linha)) return;
         if (PERMITIDO.test(linha)) return;

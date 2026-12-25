@@ -109,7 +109,6 @@ describe("repositório × retrato das publicadas", () => {
     // "nao_publicadas" do retrato. Apareceu outra? É chamada nova para nada.
     expect(quebradas).toEqual([
       "alertas-vencimento-sst",
-      "gdrive-token",
     ]);
   });
 });

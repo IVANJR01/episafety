@@ -74,9 +74,12 @@ export type Acao = typeof ACOES[number]["key"];
  */
 export const ACOES_FINAS: Record<string, { key: string; label: string; base: Acao }[]> = {
   entregas: [
+    { key: "fichas_aba", label: "Consultar aba Fichas de EPI", base: "view" },
+    { key: "historico_aba", label: "Consultar aba Histórico de EPI", base: "view" },
     { key: "gerar_ficha", label: "Gerar a Ficha de EPI", base: "edit" },
     { key: "registrar_devolucao", label: "Registrar devolução", base: "create" },
     { key: "desfazer_devolucao", label: "Desfazer devolução", base: "edit" },
+    { key: "assinar_historico", label: "Assinar histórico importado", base: "edit" },
     { key: "link_assinatura", label: "Copiar link de assinatura (WhatsApp)", base: "edit" },
   ],
 };

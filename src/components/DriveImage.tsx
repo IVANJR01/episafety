@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { ImageOff } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { getGDriveImageProxyUrl, getGDriveThumbnailUrl } from "@/lib/googleDrive";
+import { getGDriveThumbnailUrl, signGDriveProxyUrl } from "@/lib/googleDrive";
 import { Skeleton } from "@/components/ui/skeleton";
 
 interface DriveImageProps {
@@ -43,15 +43,11 @@ export default function DriveImage({ src, alt, className, thumbnail = false }: D
       return;
     }
 
-    const proxyUrl = getGDriveImageProxyUrl(src);
-    if (!proxyUrl) {
-      setResolvedUrl(src);
+    void (async () => {
+      const signed = await signGDriveProxyUrl(src, true);
+      setResolvedUrl(signed || src);
       setLoading(false);
-      return;
-    }
-
-    setResolvedUrl(proxyUrl);
-    setLoading(false);
+    })();
   }, [src, thumbnail]);
 
   const handleError = () => {
@@ -60,14 +56,15 @@ export default function DriveImage({ src, alt, className, thumbnail = false }: D
       return;
     }
 
-    const proxyUrl = getGDriveImageProxyUrl(src);
-    if (!proxyUrl || proxyUrl === resolvedUrl) {
-      setError(true);
-      return;
-    }
-
     setUsedFallback(true);
-    setResolvedUrl(proxyUrl);
+    void (async () => {
+      const signed = await signGDriveProxyUrl(src, true);
+      if (!signed || signed === resolvedUrl) {
+        setError(true);
+        return;
+      }
+      setResolvedUrl(signed);
+    })();
   };
 
   if (!src) return null;

@@ -23,8 +23,9 @@ import { STATUS_COLETA_COR, STATUS_COLETA_LABEL, StatusColetaCampo } from "@/typ
 import { GRUPO_LABEL } from "@/lib/pgrMatriz";
 import { mensagemErro } from "@/lib/erroSupabase";
 import {
-  SST_BUCKET, SUPABASE_STORAGE_REF_PREFIX, sanitizeStorageFileName,
+  SST_BUCKET, SUPABASE_STORAGE_REF_PREFIX, sanitizeStorageFileName, openDocumentoSeguro,
 } from "@/lib/secureStorage";
+import { enviarArquivoDrive } from "@/lib/armazenamentoDrive";
 
 const CATEGORIAS = [
   { id: "fisico", rotulo: "Físico" },
@@ -163,6 +164,23 @@ export default function LevantamentoCampo() {
     setEnviando(true);
     try {
       const nomeSeguro = sanitizeStorageFileName(arquivo.name);
+      try {
+        const resDrive = await enviarArquivoDrive({
+          file: arquivo,
+          fileName: nomeSeguro,
+          empresaId: activeEmpresaId,
+          modulo: "FOTOS",
+          referenciaTabela: "sst_coletas_campo",
+        });
+        setAnexos((a) => [...a, { nome: arquivo.name, url: resDrive.ref }]);
+        toast.success("Foto anexada");
+        return;
+      } catch (driveErr) {
+        const msg = driveErr instanceof Error ? driveErr.message : String(driveErr ?? "");
+        if (!/conectado no Vault|Failed to send a request|404|Not Found/i.test(msg)) {
+          throw driveErr;
+        }
+      }
       const caminho = `${activeEmpresaId}/coletas-campo/${crypto.randomUUID()}-${nomeSeguro}`;
       const { error } = await supabase.storage.from(SST_BUCKET).upload(caminho, arquivo);
       if (error) throw error;
@@ -345,9 +363,29 @@ export default function LevantamentoCampo() {
                     </Button>
                   </div>
                   {anexos.length > 0 && (
-                    <p className="text-xs text-muted-foreground">
-                      {anexos.length} arquivo(s) anexado(s).
-                    </p>
+                    <div className="space-y-1">
+                      <p className="text-xs text-muted-foreground">
+                        {anexos.length} arquivo(s) anexado(s):
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {anexos.map((a, idx) => (
+                          <Button
+                            key={`${a.url}-${idx}`}
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            className="h-7 text-xs"
+                            onClick={() =>
+                              void openDocumentoSeguro({ driveFileId: a.url }).catch((e) =>
+                                toast.error(e instanceof Error ? e.message : "Não foi possível abrir o anexo"),
+                              )
+                            }
+                          >
+                            {a.nome}
+                          </Button>
+                        ))}
+                      </div>
+                    </div>
                   )}
                 </div>
 
@@ -413,6 +451,28 @@ export default function LevantamentoCampo() {
                     {c.categoria && <span>· {GRUPO_LABEL[c.categoria] || c.categoria}</span>}
                     {c.qtd_expostos != null && <span>· {c.qtd_expostos} exposto(s)</span>}
                   </div>
+                  {Array.isArray(c.anexos) && c.anexos.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {c.anexos.map((a: { nome?: string; url?: string }, idx: number) =>
+                        a?.url ? (
+                          <Button
+                            key={`${a.url}-${idx}`}
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="h-6 px-2 text-[11px]"
+                            onClick={() =>
+                              void openDocumentoSeguro({ driveFileId: a.url }).catch((e) =>
+                                toast.error(e instanceof Error ? e.message : "Não foi possível abrir o anexo"),
+                              )
+                            }
+                          >
+                            {a.nome || `Anexo ${idx + 1}`}
+                          </Button>
+                        ) : null,
+                      )}
+                    </div>
+                  )}
                 </CardContent>
               </Card>
             ))}

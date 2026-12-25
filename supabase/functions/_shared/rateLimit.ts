@@ -10,6 +10,13 @@ export interface RateLimitOptions {
   limit: number;
   /** Window length in seconds. */
   windowSeconds: number;
+  /** When true, DB errors/exceptions block the request instead of allowing. */
+  failClosed?: boolean;
+}
+
+export interface RateLimitStrictResult {
+  allowed: boolean;
+  reason?: "rate_limit" | "unavailable";
 }
 
 let _admin: ReturnType<typeof createClient> | null = null;
@@ -24,10 +31,9 @@ function admin() {
 }
 
 /**
- * Returns true if the request is allowed, false if rate-limited.
- * On internal errors (DB down) returns true (fail-open) to avoid lockout.
+ * Fail-closed/configurable rate limit check returning detailed reason.
  */
-export async function checkRateLimit(opts: RateLimitOptions): Promise<boolean> {
+export async function checkRateLimitStrict(opts: RateLimitOptions): Promise<RateLimitStrictResult> {
   try {
     const { data, error } = await admin().rpc("check_rate_limit", {
       _key: opts.key,
@@ -36,13 +42,24 @@ export async function checkRateLimit(opts: RateLimitOptions): Promise<boolean> {
     });
     if (error) {
       console.error("[rate-limit] rpc error", error);
-      return true;
+      return opts.failClosed ? { allowed: false, reason: "unavailable" } : { allowed: true };
     }
-    return data === true;
+    if (data === true) {
+      return { allowed: true };
+    }
+    return { allowed: false, reason: "rate_limit" };
   } catch (e) {
     console.error("[rate-limit] exception", e);
-    return true;
+    return opts.failClosed ? { allowed: false, reason: "unavailable" } : { allowed: true };
   }
+}
+
+/**
+ * Returns true if the request is allowed, false if rate-limited (or unavailable when failClosed).
+ */
+export async function checkRateLimit(opts: RateLimitOptions): Promise<boolean> {
+  const res = await checkRateLimitStrict(opts);
+  return res.allowed;
 }
 
 export function clientKey(req: Request, userId: string | null, fnName: string): string {

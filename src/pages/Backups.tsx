@@ -82,14 +82,16 @@ export default function Backups() {
   }, [toast]);
 
   /** Guarda as chaves (no cofre do banco) e abre o Google para clicar em "Permitir". */
-  const conectarDrive = async () => {
+  const conectarDrive = async (trocarConta = false) => {
     setLigando(true);
     try {
       if (clientId.trim() && clientSecret.trim()) {
         const { error } = await (supabase.rpc as any)("drive_salvar_credenciais", { client_id: clientId, client_secret: clientSecret });
         if (error) throw error;
       }
-      const { data, error } = await supabase.functions.invoke("google-drive", { body: { acao: "iniciar" } });
+      const { data, error } = await supabase.functions.invoke("google-drive", {
+        body: { acao: trocarConta ? "trocar_conta" : "iniciar", trocar_conta: trocarConta },
+      });
       if (error || !(data as any)?.url) throw new Error((data as any)?.error || error?.message || "falhou");
       window.location.href = (data as any).url;
     } catch (e: any) {
@@ -102,9 +104,14 @@ export default function Backups() {
     setLigando(true);
     try {
       const { data, error } = await supabase.functions.invoke("backup-diario", { body: { modo: "drive" } });
-      if (error || !(data as any)?.ok) throw new Error((data as any)?.erro || error?.message || "falhou");
       const d = data as any;
-      toast({ title: "Enviado ao Google Drive", description: `${d.dias} dia(s) e ${d.arquivos} arquivo(s). ${d.pendentes ? `Faltam ${d.pendentes}, seguem no próximo envio.` : ""}` });
+      if (error || !d?.ok || d?.conectado === false) {
+        throw new Error(d?.erro || error?.message || "Google Drive não conectado ou falhou no envio.");
+      }
+      toast({
+        title: "Enviado ao Google Drive",
+        description: `${d.dias} dia(s) e ${d.arquivos} arquivo(s) validados com SHA-256.${d.pendentes ? ` Faltam ${d.pendentes}, seguem na próxima execução.` : ""}`,
+      });
     } catch (e: any) {
       toast({ title: "Falhou o envio ao Drive", description: e.message, variant: "destructive" });
     } finally {
@@ -256,31 +263,42 @@ export default function Backups() {
                 <CheckCircle2 className="h-4 w-4" /> Conectado{drive.conta_email ? ` a ${drive.conta_email}` : ""}
               </p>
               <p className="text-muted-foreground">
-                Pasta "SafetySoluções - Backups" no seu Drive. Envio automático a cada 2 horas.
-                {" "}{drive.dias_no_drive} dia(s) e {drive.arquivos_no_drive} arquivo(s) já estão lá.
+                Pasta "SafetySoluções - Backups" no seu Drive. Envio automático sem duplicar arquivos no Supabase Storage.
+                {" "}{drive.dias_validados_no_drive ?? drive.dias_no_drive} dia(s) e {drive.arquivos_validados_no_drive ?? drive.arquivos_no_drive} arquivo(s) validados no Drive.
                 {drive.ultimo_envio_em && ` Último envio: ${dataBr(drive.ultimo_envio_em)}.`}
+                {drive.ultima_recuperacao_ok_em && ` Última verificação de recuperação: ${dataBr(drive.ultima_recuperacao_ok_em)}.`}
               </p>
               {drive.ultimo_erro && <p className="text-red-600">Último problema: {drive.ultimo_erro}</p>}
               <div className="flex flex-wrap gap-2">
                 <Button size="sm" onClick={() => void enviarAoDriveAgora()} disabled={ligando}>
                   {ligando ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Cloud className="mr-1.5 h-4 w-4" />} Enviar agora
                 </Button>
-                <Button size="sm" variant="outline" onClick={() => void conectarDrive()} disabled={ligando}>Conectar outra conta</Button>
+                <Button size="sm" variant="outline" onClick={() => void conectarDrive(false)} disabled={ligando}>Renovar conexão</Button>
+                <Button size="sm" variant="outline" onClick={() => void conectarDrive(true)} disabled={ligando}>Conectar outra conta</Button>
               </div>
             </>
           ) : (
             <>
               <p className="text-muted-foreground">
-                Ainda não conectado. Siga o passo a passo para criar as chaves no Google, cole aqui e clique em Conectar —
-                o Google vai pedir para você clicar em "Permitir". O sistema só enxerga os arquivos que ele mesmo criar no seu Drive.
+                Ainda não conectado. Configure no Google Cloud Console a URI de redirecionamento exata{" "}
+                <code className="rounded bg-muted px-1.5 py-0.5 text-xs">
+                  {`${import.meta.env.VITE_SUPABASE_URL || "https://<seu-projeto>.supabase.co"}/functions/v1/google-drive`}
+                </code>
+                , salve as credenciais no cofre e autorize o acesso.
               </p>
+              {drive?.diagnostico_oauth && (
+                <p className="text-xs font-medium text-amber-700 dark:text-amber-300">
+                  Diagnóstico atual: {drive.diagnostico_oauth}
+                </p>
+              )}
+              {drive?.ultimo_erro && <p className="text-xs text-red-600">Último erro OAuth/Drive: {drive.ultimo_erro}</p>}
               {!drive?.tem_credenciais && (
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div><Label htmlFor="gcid">Client ID</Label><Input id="gcid" value={clientId} onChange={(e) => setClientId(e.target.value)} placeholder="….apps.googleusercontent.com" /></div>
                   <div><Label htmlFor="gcs">Client Secret</Label><Input id="gcs" type="password" value={clientSecret} onChange={(e) => setClientSecret(e.target.value)} placeholder="GOCSPX-…" /></div>
                 </div>
               )}
-              <Button size="sm" onClick={() => void conectarDrive()}
+              <Button size="sm" onClick={() => void conectarDrive(false)}
                 disabled={ligando || (!drive?.tem_credenciais && (!clientId.trim() || !clientSecret.trim()))}>
                 {ligando ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Cloud className="mr-1.5 h-4 w-4" />} Conectar ao Google Drive
               </Button>
@@ -292,8 +310,9 @@ export default function Backups() {
       <div className="flex items-start gap-3 rounded-lg border p-4 text-sm text-muted-foreground">
         <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0" />
         <p>
-          A cópia diária fica numa área privada separada dentro da Supabase (protege contra apagar por engano) e, com o
-          Google Drive conectado, também no seu Drive (protege contra perder a conta inteira).
+          Com o Google Drive conectado, as tabelas e arquivos operacionais são enviados diretamente ao Drive com
+          conferência SHA-256 e sem manter espelhos redundantes em{" "}
+          <code className="rounded bg-muted px-1 py-0.5 text-xs">backups-sistema/arquivos</code>.
         </p>
       </div>
     </div>

@@ -1,8 +1,14 @@
 // Storage helpers para fotos do módulo de Inspeções.
-// Storage helpers para fotos do módulo de Inspeções.
-// Bucket: inspecoes-fotos
-// Path canônico: <empresa_id>/inspecoes/<inspection_id>/<label>_<ts>_<rand>.<ext>
+// Provider principal: Google Drive (`gdrive://<fileId>`) via gdrive-storage.
+// Retrocompatibilidade: paths legados no bucket `inspecoes-fotos`.
 import { supabase } from "@/integrations/supabase/client";
+import {
+  enviarArquivoDrive,
+  excluirArquivoDrive,
+  extrairDriveFileIdDeRef,
+  isGDriveRef,
+  obterUrlTemporariaDrive,
+} from "@/lib/armazenamentoDrive";
 
 export const INSPECOES_BUCKET = "inspecoes-fotos";
 export const MAX_INSPECAO_PHOTO_BYTES = 8 * 1024 * 1024; // 8 MB
@@ -38,6 +44,25 @@ export async function uploadInspecaoPhoto(
   const ext = type.includes("png") ? "png" : type.includes("webp") ? "webp" : "jpg";
   const path = buildInspecaoPath(empresaId, inspectionId, label, ext);
 
+  try {
+    const res = await enviarArquivoDrive({
+      file,
+      fileName: `${label}_${inspectionId}.${ext}`,
+      empresaId,
+      modulo: "INSPECOES",
+      referenciaTabela: "conformidades",
+      referenciaId: inspectionId,
+      maxBytes: MAX_INSPECAO_PHOTO_BYTES,
+    });
+    const signedUrl = await getInspecaoPhotoSignedUrl(res.ref);
+    return { path: res.ref, signedUrl };
+  } catch (driveErr) {
+    const msg = driveErr instanceof Error ? driveErr.message : String(driveErr ?? "");
+    if (!/conectado no Vault|Failed to send a request|404|Not Found/i.test(msg)) {
+      console.warn("[inspecoesStorage] falha Drive, tentando bucket legado:", msg);
+    }
+  }
+
   const { error } = await supabase.storage.from(INSPECOES_BUCKET).upload(path, file, {
     contentType: type,
     upsert: false,
@@ -56,6 +81,15 @@ export async function getInspecaoPhotoSignedUrl(
   ttlSec = 600,
 ): Promise<string | null> {
   if (!path) return null;
+  if (isGDriveRef(path)) {
+    try {
+      const { signedUrl } = await obterUrlTemporariaDrive(path, ttlSec);
+      return signedUrl;
+    } catch (e) {
+      console.warn("[inspecoesStorage] sign Drive failed", e, path);
+      return null;
+    }
+  }
   try {
     const { data, error } = await supabase.storage
       .from(INSPECOES_BUCKET)
@@ -91,10 +125,28 @@ export async function getInspecaoPhotoSignedUrls(
   const limpos = [...new Set(paths.filter(Boolean))];
   if (limpos.length === 0) return mapa;
 
+  const drivePaths = limpos.filter((p) => isGDriveRef(p));
+  const storagePaths = limpos.filter((p) => !isGDriveRef(p));
+
+  if (drivePaths.length > 0) {
+    await Promise.all(
+      drivePaths.map(async (p) => {
+        try {
+          const { signedUrl } = await obterUrlTemporariaDrive(p, ttlSec);
+          if (signedUrl) mapa.set(p, signedUrl);
+        } catch {
+          // ignora falha pontual mantendo os demais
+        }
+      }),
+    );
+  }
+
+  if (storagePaths.length === 0) return mapa;
+
   try {
     const { data, error } = await supabase.storage
       .from(INSPECOES_BUCKET)
-      .createSignedUrls(limpos, ttlSec);
+      .createSignedUrls(storagePaths, ttlSec);
     if (error) {
       console.warn("[inspecoesStorage] createSignedUrls falhou", error.message);
       return mapa;
@@ -110,6 +162,10 @@ export async function getInspecaoPhotoSignedUrls(
 
 export async function deleteInspecaoPhoto(path: string): Promise<void> {
   if (!path) return;
+  if (isGDriveRef(path)) {
+    await excluirArquivoDrive(extrairDriveFileIdDeRef(path) || path, false).catch(() => {});
+    return;
+  }
   const { error } = await supabase.storage.from(INSPECOES_BUCKET).remove([path]);
   if (error && !/not.*found/i.test(error.message)) {
     console.warn("[inspecoesStorage] delete failed", error.message, path);
@@ -119,6 +175,7 @@ export async function deleteInspecaoPhoto(path: string): Promise<void> {
 /** Detecta um path canônico do bucket inspecoes-fotos (não é URL http nem data URI). */
 export function isInspecaoStoragePath(value: string | null | undefined): value is string {
   if (!value || typeof value !== "string") return false;
+  if (isGDriveRef(value)) return true;
   if (value.startsWith("http://") || value.startsWith("https://")) return false;
   if (value.startsWith("data:") || value.startsWith("blob:")) return false;
   return /^[0-9a-fA-F-]{8,}\/inspecoes\//.test(value);
